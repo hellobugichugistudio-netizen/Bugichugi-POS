@@ -1,0 +1,6 @@
+{
+  "name": "Bugichugi POS",
+  "description": "One Brand. One Central Super Admin. Multiple Business Solutions. An all-in-one cloud-based multi-industry SaaS ecosystem and offline-first Restaurant POS developed by Bugichugi Studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,590 @@
+{
+  "entities": {
+    "PlatformMeta": {
+      "title": "PlatformMeta",
+      "description": "Singleton administrative claim lock preventing duplicate Super Admin initialization.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["CLAIMED"] },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["status", "claimedUid", "claimedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Production Super Admin authorization record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "createdAt"]
+    },
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public-safe user identity metadata without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["OWNER", "MANAGER", "CASHIER", "KITCHEN_STAFF"] },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "tenantId", "isActive", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated private user PII document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "updatedAt"]
+    },
+    "SaaSProduct": {
+      "title": "SaaSProduct",
+      "description": "Multi-industry Bugichugi POS SaaS product catalog item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "maxLength": 64 },
+        "indexNumber": { "type": "string", "maxLength": 8 },
+        "name": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["LIVE", "LIVE_DEMO", "COMING_SOON"] },
+        "isEnabled": { "type": "boolean" },
+        "features": { "type": "array" },
+        "plannedCapabilities": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "indexNumber", "name", "tagline", "description", "status", "isEnabled", "features", "plannedCapabilities"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "SaaS pricing plan definition in BDT minor units.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "audience": { "type": "string", "maxLength": 160 },
+        "monthlyPriceMinor": { "type": "number" },
+        "features": { "type": "array" },
+        "limits": { "type": "object" }
+      },
+      "required": ["id", "name", "audience", "features", "limits"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global platform configuration settings.",
+      "type": "object",
+      "properties": {
+        "annualDiscountPercent": { "type": "number" },
+        "annualDiscountLabel": { "type": "string", "maxLength": 160 },
+        "defaultTrialDays": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "supportEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["annualDiscountPercent", "annualDiscountLabel", "defaultTrialDays", "maintenanceMode", "supportEmail"]
+    },
+    "TenantBusiness": {
+      "title": "TenantBusiness",
+      "description": "Isolated tenant business record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "industryId": { "type": "string", "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 240 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "planId": { "type": "string", "enum": ["starter", "growth", "professional", "enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "subscriptionStatus": { "type": "string", "enum": ["TRIAL", "ACTIVE", "SUSPENDED", "EXPIRED"] },
+        "trialStartDate": { "type": "string", "format": "date-time" },
+        "trialEndDate": { "type": "string", "format": "date-time" },
+        "renewalDate": { "type": "string", "format": "date-time" },
+        "vatRateBps": { "type": "number" },
+        "serviceChargeBps": { "type": "number" },
+        "businessHours": { "type": "string", "maxLength": 160 },
+        "receiptFooter": { "type": "string", "maxLength": 300 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerUid", "ownerName", "email", "phone", "industryId", "address", "currency", "planId", "billingCycle", "subscriptionStatus", "vatRateBps", "serviceChargeBps", "memberUids", "createdAt", "updatedAt"]
+    },
+    "TenantMember": {
+      "title": "TenantMember",
+      "description": "Authorized staff or owner membership inside a tenant.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["OWNER", "MANAGER", "CASHIER", "KITCHEN_STAFF"] },
+        "isActive": { "type": "boolean" },
+        "shift": { "type": "string", "maxLength": 80 },
+        "todayAttendance": { "type": "string", "enum": ["PRESENT", "OFF_DUTY", "LATE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tenantId", "ownerUid", "name", "email", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Email-matched staff invitation automatically linked on first verified Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "tenantName": { "type": "string", "maxLength": 160 },
+        "emailLower": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["OWNER", "MANAGER", "CASHIER", "KITCHEN_STAFF"] },
+        "shift": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["PENDING", "CLAIMED", "REVOKED"] },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "tenantName", "emailLower", "name", "phone", "role", "shift", "status", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "MenuCategory": {
+      "title": "MenuCategory",
+      "description": "Menu category scoped to a tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "name": { "type": "string", "maxLength": 100 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "name", "sortOrder", "isActive", "updatedAt"]
+    },
+    "MenuProduct": {
+      "title": "MenuProduct",
+      "description": "Restaurant menu item with pricing, variations, addons, and recipe BOM.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 400 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "regularPriceMinor": { "type": "number" },
+        "sellingPriceMinor": { "type": "number" },
+        "costPriceMinor": { "type": "number" },
+        "variations": { "type": "array" },
+        "addons": { "type": "array" },
+        "recipe": { "type": "array" },
+        "isAvailable": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "categoryId", "name", "regularPriceMinor", "sellingPriceMinor", "costPriceMinor", "variations", "addons", "recipe", "isAvailable", "isArchived", "updatedAt"]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Kitchen ingredient inventory item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "name": { "type": "string", "maxLength": 120 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "currentStock": { "type": "number" },
+        "minStockLevel": { "type": "number" },
+        "costPerUnitMinor": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "name", "unit", "currentStock", "minStockLevel", "costPerUnitMinor", "updatedAt"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Immutable inventory ledger movement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "ingredientId": { "type": "string", "maxLength": 128 },
+        "ingredientName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["STOCK_IN", "STOCK_OUT", "ADJUSTMENT", "ORDER_DEDUCTION", "REFUND_REVERSAL", "WASTE", "PURCHASE_RECEIPT", "PURCHASE_RETURN"] },
+        "quantityDelta": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "ingredientId", "ingredientName", "type", "quantityDelta", "unit", "referenceId", "reason", "createdBy", "createdAt"]
+    },
+    "RestaurantTable": {
+      "title": "RestaurantTable",
+      "description": "Restaurant dining floor table.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "tableNumber": { "type": "string", "maxLength": 32 },
+        "section": { "type": "string", "maxLength": 80 },
+        "capacity": { "type": "number" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "OCCUPIED", "BILL_PENDING", "RESERVED"] },
+        "guestCount": { "type": "number" },
+        "activeOrderId": { "type": "string", "maxLength": 128 },
+        "reservationName": { "type": "string", "maxLength": 120 },
+        "reservationTime": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "tableNumber", "section", "capacity", "status", "guestCount", "updatedAt"]
+    },
+    "PosOrder": {
+      "title": "PosOrder",
+      "description": "Tenant POS order persisted atomically with idempotency lock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "clientUuid": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "orderType": { "type": "string", "enum": ["DINE_IN", "TAKEAWAY", "DELIVERY"] },
+        "guestCount": { "type": "number" },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "subtotalMinor": { "type": "number" },
+        "itemDiscountsMinor": { "type": "number" },
+        "billDiscountMinor": { "type": "number" },
+        "taxMinor": { "type": "number" },
+        "serviceChargeMinor": { "type": "number" },
+        "totalMinor": { "type": "number" },
+        "paidMinor": { "type": "number" },
+        "changeMinor": { "type": "number" },
+        "payments": { "type": "array" },
+        "status": { "type": "string", "enum": ["OPEN", "PAID", "PARTIAL", "VOIDED", "REFUNDED"] },
+        "kitchenStatus": { "type": "string", "enum": ["PENDING", "PREPARING", "READY", "SERVED", "CANCELLED"] },
+        "priority": { "type": "string", "enum": ["NORMAL", "HIGH"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "stockDeducted": { "type": "boolean" },
+        "stockReversed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clientUuid", "orderNumber", "tenantId", "ownerUid", "memberUids", "orderType", "staffId", "staffName", "items", "subtotalMinor", "totalMinor", "paidMinor", "payments", "status", "kitchenStatus", "priority", "stockDeducted", "stockReversed", "createdAt", "updatedAt"]
+    },
+    "OrderIdempotency": {
+      "title": "OrderIdempotency",
+      "description": "Immutable idempotency lock preventing duplicate sync order insertion and double stock deduction.",
+      "type": "object",
+      "properties": {
+        "clientUuid": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientUuid", "tenantId", "orderId", "orderNumber", "createdAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor supplier record for tenant purchasing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "name": { "type": "string", "maxLength": 140 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 240 },
+        "outstandingBalanceMinor": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "name", "contactPerson", "phone", "outstandingBalanceMinor", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Supplier purchase order with receiving and return states.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "poNumber": { "type": "string", "maxLength": 40 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "items": { "type": "array" },
+        "totalMinor": { "type": "number" },
+        "paidMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["DRAFT", "ORDERED", "RECEIVED", "RETURNED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "poNumber", "tenantId", "ownerUid", "memberUids", "supplierId", "supplierName", "items", "totalMinor", "status", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Tenant customer CRM profile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "loyaltyPoints": { "type": "number" },
+        "segment": { "type": "string", "enum": ["VIP", "REGULAR", "NEW"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "name", "phone", "loyaltyPoints", "segment", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operational expense ledger item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "category": { "type": "string", "enum": ["UTILITIES", "RENT", "SALARIES", "INGREDIENTS", "MAINTENANCE", "OTHER"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "amountMinor": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "incurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "category", "title", "amountMinor", "recordedBy", "incurredAt"]
+    },
+    "BillingInvoice": {
+      "title": "BillingInvoice",
+      "description": "SaaS subscription invoice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "tenantName": { "type": "string", "maxLength": 160 },
+        "planId": { "type": "string", "maxLength": 64 },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "amountMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["TRIAL", "PAID", "DUE"] },
+        "issuedAt": { "type": "string", "format": "date-time" },
+        "dueDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "invoiceNumber", "tenantId", "ownerUid", "tenantName", "planId", "billingCycle", "amountMinor", "status", "issuedAt", "dueDate"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Tenant support ticket for Central Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "tenantName": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "tenantName", "subject", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Public contact or enterprise pricing request.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "company": { "type": "string", "maxLength": 160 },
+        "topic": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "topic", "message", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable operational or platform audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorName", "actorRole", "action", "entityType", "entityId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/platformMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/PlatformMeta" },
+      "description": "Singleton adminClaim lock document."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Production Super Admin privilege documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public-safe user metadata (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private user PII document."
+    },
+    "/saasProducts/{productId}": {
+      "schema": { "$ref": "#/entities/SaaSProduct" },
+      "description": "10 SaaS product catalog definitions."
+    },
+    "/subscriptionPlans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "4 SaaS pricing plans."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global platform configuration."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantBusiness" },
+      "description": "Tenant business records."
+    },
+    "/tenants/{tenantId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/TenantMember" },
+      "description": "Tenant staff and owner role memberships."
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Email-matched staff invitations for automatic onboarding."
+    },
+    "/tenants/{tenantId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/MenuCategory" },
+      "description": "Tenant menu categories."
+    },
+    "/tenants/{tenantId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/MenuProduct" },
+      "description": "Tenant menu products."
+    },
+    "/tenants/{tenantId}/ingredients/{ingredientId}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Tenant ingredient inventory."
+    },
+    "/tenants/{tenantId}/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Tenant inventory movement ledger."
+    },
+    "/tenants/{tenantId}/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/RestaurantTable" },
+      "description": "Tenant dining floor tables."
+    },
+    "/tenants/{tenantId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PosOrder" },
+      "description": "Tenant POS orders."
+    },
+    "/tenants/{tenantId}/idempotency/{clientUuid}": {
+      "schema": { "$ref": "#/entities/OrderIdempotency" },
+      "description": "Idempotency keys for duplicate-free order synchronization."
+    },
+    "/tenants/{tenantId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Tenant suppliers."
+    },
+    "/tenants/{tenantId}/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Tenant purchase orders."
+    },
+    "/tenants/{tenantId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Tenant customer CRM."
+    },
+    "/tenants/{tenantId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Tenant operational expenses."
+    },
+    "/tenants/{tenantId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Tenant audit logs."
+    },
+    "/billingInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/BillingInvoice" },
+      "description": "SaaS subscription billing invoices."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Tenant support tickets."
+    },
+    "/contactInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Public contact and enterprise requests."
+    },
+    "/globalAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Central Super Admin audit trail."
+    }
+  }
+}
