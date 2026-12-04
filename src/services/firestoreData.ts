@@ -1492,9 +1492,10 @@ export async function createOrderAtomicInFirestore(
       const ingMap = new Map<string, DocumentData>();
       for (const ingId of ingredientDeductions.keys()) {
         const iSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'ingredients', ingId));
-        if (iSnap.exists()) {
-          ingMap.set(ingId, iSnap.data());
+        if (!iSnap.exists()) {
+          throw new ApiError(`Recipe ingredient ${ingId} is missing from this workspace. Update the recipe or restore the ingredient before completing this sale.`, 409);
         }
+        ingMap.set(ingId, iSnap.data());
       }
 
       // Compute deterministic totals
@@ -1511,9 +1512,11 @@ export async function createOrderAtomicInFirestore(
         .map((rp) => {
           const amt = Math.max(0, Math.round(Number(rp.amountMinor) || 0));
           if (amt <= 0) return null;
-          const method = ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'].includes(String(rp.method))
-            ? String(rp.method)
-            : 'CASH';
+          const allowedMethods = ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'];
+          if (!allowedMethods.includes(String(rp.method))) {
+            throw new ApiError(`Unsupported payment method: ${String(rp.method)}.`, 400);
+          }
+          const method = String(rp.method);
           paidMinor += amt;
           return {
             id: `pay_${crypto.randomUUID().slice(0, 8)}`,
@@ -1529,7 +1532,8 @@ export async function createOrderAtomicInFirestore(
       const orderStatus = !holdOpen && paidMinor >= totalMinor ? 'PAID' : 'OPEN';
       const changeMinor = orderStatus === 'PAID' ? Math.max(0, paidMinor - totalMinor) : 0;
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-      const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
+      // Timestamp prefix keeps receipts readable; random suffix prevents same-millisecond collisions.
+      const orderNumber = `ORD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       const warnings: string[] = [];
 
       // 3. Execute atomic writes
