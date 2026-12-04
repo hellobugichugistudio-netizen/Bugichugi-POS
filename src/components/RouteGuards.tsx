@@ -64,11 +64,14 @@ export function RequirePosAuth({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (workspaceError && !user && firebaseUser) {
+  if (!firebaseUser || !firebaseUser.emailVerified) {
+    return <Navigate to="/auth/login" replace />;
+  }
+  if (workspaceError && !user) {
     return <WorkspaceSyncRecoveryCard title="Unable to Load Restaurant Workspace" />;
   }
-  if (!firebaseUser || !firebaseUser.emailVerified || !user) {
-    return <Navigate to={firebaseUser?.emailVerified ? '/workspaces' : '/auth/login'} replace />;
+  if (!user) {
+    return <Navigate to="/workspaces" replace />;
   }
   if (user.role === 'SUPER_ADMIN' && !user.tenantId) {
     return <Navigate to="/admin" replace />;
@@ -85,11 +88,14 @@ export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (workspaceError && !user && firebaseUser) {
+  if (!firebaseUser || !firebaseUser.emailVerified) {
+    return <Navigate to="/auth/login" replace />;
+  }
+  if (workspaceError && !user) {
     return <WorkspaceSyncRecoveryCard title="Unable to Verify Super Admin Session" />;
   }
-  if (!firebaseUser || !firebaseUser.emailVerified || !user) {
-    return <Navigate to={firebaseUser?.emailVerified ? '/workspaces' : '/auth/login'} replace />;
+  if (!user) {
+    return <Navigate to="/workspaces" replace />;
   }
   const isVerifiedBootstrapOwner =
     Boolean(firebaseUser.emailVerified) &&
