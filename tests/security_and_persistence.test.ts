@@ -533,6 +533,57 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     );
   });
 
+  it('rejects missing recipe ingredients and unsupported payment methods, and generates unique order numbers', async () => {
+    const owner = makeUser('OWNER');
+    const cashier = makeUser('CASHIER');
+    await handleFirestoreRequest('/pos/starter-menu', { method: 'POST' }, owner);
+    const snap = await handleFirestoreRequest<{
+      products: Array<{ id: string; recipe: Array<{ ingredientId: string; quantity: number }> }>;
+    }>('/pos/bootstrap', { method: 'GET' }, cashier);
+    const recipeProduct = snap.products.find((product) => product.recipe.length > 0);
+    assert.ok(recipeProduct);
+    const missingIngredientId = recipeProduct.recipe[0].ingredientId;
+    mem.store.delete(`tenants/tenant_dhaka_real/ingredients/${missingIngredientId}`);
+
+    await assert.rejects(
+      () => createOrderAtomicInFirestore(cashier, 'tenant_dhaka_real', {
+        clientUuid: 'missing_recipe_ingredient_order',
+        orderType: 'TAKEAWAY',
+        items: [{ productId: recipeProduct.id, quantity: 1 }],
+        payments: [{ method: 'CASH', amountMinor: 100000 }],
+      }),
+      (err: unknown) => (err as { status?: number })?.status === 409
+    );
+    assert.equal(mem.store.has('tenants/tenant_dhaka_real/orders/'), false);
+
+    await assert.rejects(
+      () => createOrderAtomicInFirestore(cashier, 'tenant_dhaka_real', {
+        clientUuid: 'unsupported_payment_order',
+        orderType: 'TAKEAWAY',
+        items: [{ productId: snap.products.find((product) => product.recipe.length === 0)!.id, quantity: 1 }],
+        payments: [{ method: 'CRYPTO', amountMinor: 100000 }],
+      }),
+      (err: unknown) => (err as { status?: number })?.status === 400
+    );
+
+    const simpleProduct = snap.products.find((product) => product.recipe.length === 0)!;
+    const first = await createOrderAtomicInFirestore(cashier, 'tenant_dhaka_real', {
+      clientUuid: 'unique_order_number_1',
+      orderType: 'TAKEAWAY',
+      items: [{ productId: simpleProduct.id, quantity: 1 }],
+      payments: [],
+      holdOpen: true,
+    });
+    const second = await createOrderAtomicInFirestore(cashier, 'tenant_dhaka_real', {
+      clientUuid: 'unique_order_number_2',
+      orderType: 'TAKEAWAY',
+      items: [{ productId: simpleProduct.id, quantity: 1 }],
+      payments: [],
+      holdOpen: true,
+    });
+    assert.notEqual(first.orderNumber, second.orderNumber);
+  });
+
   it('computes minor-unit BDT order totals deterministically without floating point drift', () => {
     const totals = calculateOrderTotals({
       items: [
