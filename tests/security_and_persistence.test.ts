@@ -687,7 +687,18 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
   const authContextTsx = fs.readFileSync(path.join(rootDir, 'src/context/AuthContext.tsx'), 'utf8');
   const posContextTsx = fs.readFileSync(path.join(rootDir, 'src/context/PosContext.tsx'), 'utf8');
   const firestoreDataTs = fs.readFileSync(path.join(rootDir, 'src/services/firestoreData.ts'), 'utf8');
+  const routeGuardsTsx = fs.readFileSync(path.join(rootDir, 'src/components/RouteGuards.tsx'), 'utf8');
   const headersPath = path.join(rootDir, 'public/_headers');
+
+  it('requires a ready, verified Firebase identity before protected workspace and admin routes', () => {
+    assert.match(routeGuardsTsx, /if \(!isAuthReady\)/);
+    assert.match(routeGuardsTsx, /if \(!firebaseUser \|\| !firebaseUser\.emailVerified\)/);
+    assert.match(routeGuardsTsx, /export function RequireAuthenticatedGoogle/);
+    assert.match(routeGuardsTsx, /export function RequirePosAuth/);
+    assert.match(routeGuardsTsx, /export function RequireSuperAdmin/);
+    assert.match(routeGuardsTsx, /normalizeEmailLower\(firebaseUser\.email\) === BOOTSTRAP_OWNER_EMAIL/);
+    assert.match(routeGuardsTsx, /user\.role !== 'SUPER_ADMIN'/);
+  });
 
   it('enforces default-deny, strict verified hello.bugichugistudio@gmail.com admin claim, and tenant isolation in firestore.rules', () => {
     assert.match(rulesText, /match \/\{document=\*\*\} \{\s*allow read, write: if false;\s*\}/);
