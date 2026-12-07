@@ -220,7 +220,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       }
       const mergedOrders = [...pendingLocal, ...data.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setOrders(mergedOrders);
-      setSyncQueue(queue);
+      // Use the latest queue: sync may have completed while bootstrap was in flight.
+      setSyncQueue(await getSyncQueueByTenant(user.tenantId));
 
       await saveCatalogSnapshot({
         tenantId: data.tenant.id,
