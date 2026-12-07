@@ -13,7 +13,8 @@ import { getFirestore, doc, getDocFromServer, type Firestore } from 'firebase/fi
 import productionFirebaseConfig from '../../firebase-applet-config.json';
 import stagingFirebaseConfig from '../../firebase-staging-config.json';
 
-const firebaseEnvironment = import.meta.env.VITE_FIREBASE_ENV === 'staging' ? 'staging' : 'production';
+// Vite provides import.meta.env in browser builds; Node-based tests do not.
+const firebaseEnvironment = import.meta.env?.VITE_FIREBASE_ENV === 'staging' ? 'staging' : 'production';
 const firebaseConfig = firebaseEnvironment === 'staging' ? stagingFirebaseConfig : productionFirebaseConfig;
 
 export enum OperationType {
