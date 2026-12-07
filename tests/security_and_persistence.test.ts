@@ -12,6 +12,15 @@ import {
   type FirestoreDriver,
 } from '../src/services/firestoreData';
 import { calculateOrderTotals } from '../src/utils/money';
+import {
+  getCatalogSnapshot,
+  getLocalOrdersByTenant,
+  getSyncQueueByTenant,
+  persistOfflineOrderWithStockDeduction,
+  reconcileOfflineStock,
+  saveCatalogSnapshot,
+  type CachedTenantCatalog,
+} from '../src/services/indexedDb';
 import { isFirestoreTransientNetworkError } from '../src/utils/networkErrors';
 import type { SaaSProduct, TenantBusiness, UserAccount } from '../src/types/domain';
 
@@ -754,5 +763,94 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
         `Found forbidden demo reference in ${file}`
       );
     }
+  });
+});
+
+
+describe('5. Offline IndexedDB Inventory Persistence & Reconciliation', () => {
+  it('deducts 5 + 3 once, survives reload, retries safely, and reconciles cloud-confirmed orders', async (t) => {
+    if (typeof indexedDB === 'undefined') {
+      t.skip('This runtime does not expose the IndexedDB API.');
+      return;
+    }
+
+    const tenantId = `offline_test_${crypto.randomUUID()}`;
+    const ingredient = {
+      id: 'ingredient_flour',
+      tenantId,
+      name: 'Flour',
+      unit: 'kg',
+      currentStock: 100,
+      minStockLevel: 5,
+      costPerUnitMinor: 100,
+      updatedAt: new Date().toISOString(),
+    };
+    const snapshot = {
+      tenantId,
+      tenant: {},
+      categories: [],
+      products: [],
+      tables: [],
+      ingredients: [ingredient],
+      customers: [],
+      cachedAt: new Date().toISOString(),
+    } as unknown as CachedTenantCatalog;
+    await saveCatalogSnapshot(snapshot);
+
+    const makeOrder = (clientUuid: string) => ({
+      id: clientUuid,
+      clientUuid,
+      tenantId,
+      createdAt: new Date().toISOString(),
+    }) as never;
+    const makeQueueItem = (clientUuid: string) => ({
+      clientUuid,
+      tenantId,
+      type: 'CREATE_ORDER',
+      payload: { clientUuid },
+      status: 'PENDING',
+      retryCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }) as never;
+
+    await persistOfflineOrderWithStockDeduction(makeOrder('offline_order_A'), makeQueueItem('offline_order_A'), [
+      { ingredientId: ingredient.id, quantity: 5 },
+    ]);
+    await persistOfflineOrderWithStockDeduction(makeOrder('offline_order_B'), makeQueueItem('offline_order_B'), [
+      { ingredientId: ingredient.id, quantity: 3 },
+    ]);
+
+    let cached = await getCatalogSnapshot(tenantId);
+    assert.equal(cached?.ingredients[0].currentStock, 92);
+    assert.equal((await getLocalOrdersByTenant(tenantId)).length, 2);
+    assert.equal((await getSyncQueueByTenant(tenantId)).length, 2);
+
+    // Replaying the same local write must not apply the same deduction twice.
+    await persistOfflineOrderWithStockDeduction(makeOrder('offline_order_A'), makeQueueItem('offline_order_A'), [
+      { ingredientId: ingredient.id, quantity: 5 },
+    ]);
+    cached = await getCatalogSnapshot(tenantId);
+    assert.equal(cached?.ingredients[0].currentStock, 92);
+
+    // A refresh with cloud stock 100 and neither order synced reapplies both local deductions.
+    let reconciled = await reconcileOfflineStock(tenantId, [ingredient], new Set());
+    assert.equal(reconciled[0].currentStock, 92);
+
+    // Server has accepted A (cloud stock 95); only B remains to be overlaid locally.
+    reconciled = await reconcileOfflineStock(
+      tenantId,
+      [{ ...ingredient, currentStock: 95 }],
+      new Set(['offline_order_A'])
+    );
+    assert.equal(reconciled[0].currentStock, 92);
+
+    // Once both orders are present in the authoritative cloud snapshot, no local delta is replayed.
+    reconciled = await reconcileOfflineStock(
+      tenantId,
+      [{ ...ingredient, currentStock: 92 }],
+      new Set(['offline_order_A', 'offline_order_B'])
+    );
+    assert.equal(reconciled[0].currentStock, 92);
   });
 });
