@@ -112,7 +112,7 @@ export async function persistOfflineOrderWithStockDeduction(
 
   let ingredients = snapshot?.ingredients ?? [];
   if (!existing && snapshot) {
-    const byId = new Map(normalized.map((d) => [d.ingredientId, d.quantity]));
+    const byId = new Map<string, number>(normalized.map((d) => [d.ingredientId, d.quantity] as const));
     ingredients = ingredients.map((ingredient) => {
       const deduction = byId.get(ingredient.id) ?? 0;
       return deduction > 0
@@ -154,7 +154,7 @@ export async function reconcileOfflineStock(
   ]);
   const remaining = records.filter((record) => !serverClientUuids.has(record.clientUuid));
   const confirmed = records.filter((record) => serverClientUuids.has(record.clientUuid));
-  const stock = new Map(cloudIngredients.map((ingredient) => [ingredient.id, { ...ingredient }]));
+  const stock = new Map<string, Ingredient>(cloudIngredients.map((ingredient) => [ingredient.id, { ...ingredient }] as const));
   for (const record of remaining) {
     for (const delta of record.deltas) {
       const ingredient = stock.get(delta.ingredientId);
