@@ -848,5 +848,12 @@ describe('5. Offline IndexedDB Inventory Persistence & Reconciliation', () => {
       new Set(['offline_order_A', 'offline_order_B'])
     );
     assert.equal(reconciled[0].currentStock, 92);
+
+    // Even after cloud acknowledgement, replaying A's clientUuid must remain a no-op.
+    await persistOfflineOrderWithStockDeduction(makeOrder('offline_order_A'), makeQueueItem('offline_order_A'), [
+      { ingredientId: ingredient.id, quantity: 5 },
+    ]);
+    cached = await getCatalogSnapshot(tenantId);
+    assert.equal(cached?.ingredients[0].currentStock, 92);
   });
 });
