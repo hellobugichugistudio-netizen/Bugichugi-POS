@@ -13,9 +13,22 @@ import { getFirestore, doc, getDocFromServer, type Firestore } from 'firebase/fi
 import productionFirebaseConfig from '../../firebase-applet-config.json';
 import stagingFirebaseConfig from '../../firebase-staging-config.json';
 
+interface FirebaseEnvironmentConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  measurementId?: string;
+  firestoreDatabaseId?: string;
+}
+
 // Vite provides import.meta.env in browser builds; Node-based tests do not.
 const firebaseEnvironment = import.meta.env?.VITE_FIREBASE_ENV === 'staging' ? 'staging' : 'production';
-const firebaseConfig = firebaseEnvironment === 'staging' ? stagingFirebaseConfig : productionFirebaseConfig;
+const firebaseConfig: FirebaseEnvironmentConfig = firebaseEnvironment === 'staging'
+  ? stagingFirebaseConfig
+  : productionFirebaseConfig;
 
 export enum OperationType {
   CREATE = 'create',
@@ -65,7 +78,7 @@ try {
 
 export const app: FirebaseApp = firebaseApp;
 export const auth: Auth = firebaseAuthInstance;
-export const db: Firestore = 'firestoreDatabaseId' in firebaseConfig && firebaseConfig.firestoreDatabaseId
+export const db: Firestore = firebaseConfig.firestoreDatabaseId
   ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
   : getFirestore(firebaseApp);
 export const googleProvider = new GoogleAuthProvider();
@@ -73,9 +86,7 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const BOOTSTRAP_OWNER_EMAIL = 'hello.bugichugistudio@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
-export const FIRESTORE_DATABASE_ID = 'firestoreDatabaseId' in firebaseConfig
-  ? firebaseConfig.firestoreDatabaseId
-  : '(default)';
+export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId ?? '(default)';
 
 let persistencePromise: Promise<void> | null = null;
 export function ensureAuthPersistence(): Promise<void> {
