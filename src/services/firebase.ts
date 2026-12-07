@@ -10,7 +10,11 @@ import {
   type Auth,
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, type Firestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import productionFirebaseConfig from '../../firebase-applet-config.json';
+import stagingFirebaseConfig from '../../firebase-staging-config.json';
+
+const firebaseEnvironment = import.meta.env.VITE_FIREBASE_ENV === 'staging' ? 'staging' : 'production';
+const firebaseConfig = firebaseEnvironment === 'staging' ? stagingFirebaseConfig : productionFirebaseConfig;
 
 export enum OperationType {
   CREATE = 'create',
@@ -60,13 +64,17 @@ try {
 
 export const app: FirebaseApp = firebaseApp;
 export const auth: Auth = firebaseAuthInstance;
-export const db: Firestore = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+export const db: Firestore = 'firestoreDatabaseId' in firebaseConfig && firebaseConfig.firestoreDatabaseId
+  ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
+  : getFirestore(firebaseApp);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const BOOTSTRAP_OWNER_EMAIL = 'hello.bugichugistudio@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
-export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
+export const FIRESTORE_DATABASE_ID = 'firestoreDatabaseId' in firebaseConfig
+  ? firebaseConfig.firestoreDatabaseId
+  : '(default)';
 
 let persistencePromise: Promise<void> | null = null;
 export function ensureAuthPersistence(): Promise<void> {
