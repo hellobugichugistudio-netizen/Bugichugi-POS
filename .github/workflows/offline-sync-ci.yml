@@ -28,3 +28,5 @@ jobs:
         run: npm run lint
       - name: Production build
         run: npm run build
+      - name: Staging build
+        run: VITE_FIREBASE_ENV=staging npm run build -- --outDir dist-staging
