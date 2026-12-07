@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -769,11 +770,6 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
 
 describe('5. Offline IndexedDB Inventory Persistence & Reconciliation', () => {
   it('deducts 5 + 3 once, survives reload, retries safely, and reconciles cloud-confirmed orders', async (t) => {
-    if (typeof indexedDB === 'undefined') {
-      t.skip('This runtime does not expose the IndexedDB API.');
-      return;
-    }
-
     const tenantId = `offline_test_${crypto.randomUUID()}`;
     const ingredient = {
       id: 'ingredient_flour',
