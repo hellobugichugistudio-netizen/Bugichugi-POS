@@ -38,7 +38,7 @@ interface BugichugiOfflineSchema extends DBSchema {
   };
   stock_deductions: {
     key: string; // clientUuid — one local deduction per order
-    value: { clientUuid: string; tenantId: string; deltas: Array<{ ingredientId: string; quantity: number }>; createdAt: string };
+    value: { clientUuid: string; tenantId: string; deltas: Array<{ ingredientId: string; quantity: number }>; createdAt: string; confirmedAt?: string };
     indexes: { 'by-tenant': string };
   };
 }
@@ -152,8 +152,8 @@ export async function reconcileOfflineStock(
     tx.objectStore('catalog_snapshots').get(tenantId),
     ledger.index('by-tenant').getAll(tenantId),
   ]);
-  const remaining = records.filter((record) => !serverClientUuids.has(record.clientUuid));
-  const confirmed = records.filter((record) => serverClientUuids.has(record.clientUuid));
+  const remaining = records.filter((record) => !record.confirmedAt && !serverClientUuids.has(record.clientUuid));
+  const newlyConfirmed = records.filter((record) => !record.confirmedAt && serverClientUuids.has(record.clientUuid));
   const stock = new Map<string, Ingredient>(cloudIngredients.map((ingredient) => [ingredient.id, { ...ingredient }] as const));
   for (const record of remaining) {
     for (const delta of record.deltas) {
@@ -163,7 +163,9 @@ export async function reconcileOfflineStock(
       }
     }
   }
-  await Promise.all(confirmed.map((record) => ledger.delete(record.clientUuid)));
+  // Keep a compact confirmation tombstone so replaying the same clientUuid
+  // can never apply its local deduction again after cloud acknowledgement.
+  await Promise.all(newlyConfirmed.map((record) => ledger.put({ ...record, deltas: [], confirmedAt: new Date().toISOString() })));
   const ingredients = Array.from(stock.values());
   if (snapshot) {
     await tx.objectStore('catalog_snapshots').put({ ...snapshot, ingredients, cachedAt: new Date().toISOString() });
