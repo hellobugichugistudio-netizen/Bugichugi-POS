@@ -297,7 +297,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       try {
         const queue = await getSyncQueueByTenant(user.tenantId);
         const candidates = queue.filter((q) =>
-          targetClientUuid ? q.clientUuid === targetClientUuid : q.status === 'PENDING' || q.status === 'FAILED'
+          targetClientUuid ? q.clientUuid === targetClientUuid : q.status === 'PENDING' || q.status === 'FAILED' || q.status === 'SYNCING'
         );
 
         const resolvedOrderIds = new Map<string, string>();
@@ -369,7 +369,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
   // Automatically retry pending synchronization when connectivity returns
   useEffect(() => {
-    if (isEffectivelyOnline && syncQueue.some((q) => q.status === 'PENDING')) {
+    if (isEffectivelyOnline && syncQueue.some((q) => q.status === 'PENDING' || q.status === 'SYNCING')) {
       void processSyncQueue();
     }
   }, [isEffectivelyOnline, syncQueue, processSyncQueue]);
