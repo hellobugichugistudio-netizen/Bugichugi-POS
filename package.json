@@ -11,7 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/security_and_persistence.test.ts",
-    "test:vitest": "vitest run"
+    "test:vitest": "vitest run",
+    "check:firebase-config": "node scripts/check-firebase-config.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
