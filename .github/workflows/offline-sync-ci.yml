@@ -20,6 +20,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Check Firebase environment separation
+        run: npm run check:firebase-config
       - name: Run persistence and security tests
         run: npm test
       - name: TypeScript check
