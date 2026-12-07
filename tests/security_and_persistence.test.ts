@@ -686,6 +686,7 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
   const firebaseTs = fs.readFileSync(path.join(rootDir, 'src/services/firebase.ts'), 'utf8');
   const authContextTsx = fs.readFileSync(path.join(rootDir, 'src/context/AuthContext.tsx'), 'utf8');
   const posContextTsx = fs.readFileSync(path.join(rootDir, 'src/context/PosContext.tsx'), 'utf8');
+  const indexedDbTs = fs.readFileSync(path.join(rootDir, 'src/services/indexedDb.ts'), 'utf8');
   const firestoreDataTs = fs.readFileSync(path.join(rootDir, 'src/services/firestoreData.ts'), 'utf8');
   const headersPath = path.join(rootDir, 'public/_headers');
 
@@ -718,7 +719,13 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
 
     assert.equal(isFirestoreTransientNetworkError({ code: 'unavailable', message: 'Service unavailable' }), true);
     assert.equal(isFirestoreTransientNetworkError({ code: 'permission-denied', message: 'Denied' }), false);
-    assert.match(posContextTsx, /syncQueue\.some\(\(q\) => q\.status === 'PENDING'\)/);
+    assert.match(posContextTsx, /syncQueue\.some\(\(q\) => q\.status === 'PENDING' \|\| q\.status === 'SYNCING'\)/);
+    assert.match(posContextTsx, /persistOfflineOrderWithStockDeduction\(/);
+    assert.match(posContextTsx, /reconcileOfflineStock\(/);
+    assert.match(indexedDbTs, /openDB<BugichugiOfflineSchema>\('bugichugi_pos_offline_v1', 2/);
+    assert.match(indexedDbTs, /stock_deductions/);
+    assert.match(indexedDbTs, /const tx = db\.transaction\(\s*\['catalog_snapshots', 'local_orders', 'sync_queue', 'stock_deductions'\]/);
+    assert.match(indexedDbTs, /serverClientUuids\.has\(record\.clientUuid\)/);
     assert.match(posContextTsx, /const resolvedOrderIds = new Map<string, string>\(\)/);
     assert.match(firestoreDataTs, /const resolveOrderDocRef = async/);
   });
