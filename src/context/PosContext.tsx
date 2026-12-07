@@ -29,6 +29,8 @@ import {
   getSyncQueueByTenant,
   updateSyncQueueItem,
   clearSyncedQueueItems,
+  persistOfflineOrderWithStockDeduction,
+  reconcileOfflineStock,
 } from '../services/indexedDb';
 import { calculateOrderTotals } from '../utils/money';
 import { useAuth } from './AuthContext';
@@ -195,7 +197,6 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setCategories(data.categories);
       setProducts(data.products);
       setTables(data.tables);
-      setIngredients(data.ingredients);
       setMovements(data.movements);
       setSuppliers(data.suppliers);
       setPurchaseOrders(data.purchaseOrders);
@@ -207,6 +208,8 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
       // Merge any unsynced local IndexedDB orders with server orders
       const serverUuids = new Set(data.orders.map((o) => o.clientUuid));
+      const reconciledIngredients = await reconcileOfflineStock(user.tenantId, data.ingredients, serverUuids);
+      setIngredients(reconciledIngredients);
       const pendingLocal: PosOrder[] = [];
       for (const lo of localOrders) {
         if (serverUuids.has(lo.clientUuid)) {
@@ -225,7 +228,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         categories: data.categories,
         products: data.products,
         tables: data.tables,
-        ingredients: data.ingredients,
+        ingredients: reconciledIngredients,
         customers: data.customers,
         cachedAt: new Date().toISOString(),
       });
@@ -508,8 +511,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Persist offline in IndexedDB and update local POS/KDS/Inventory state immediately
-      await saveLocalOrder(constructedOrder);
+      // Persist order, queue item, and recipe stock deduction in one IndexedDB transaction.
       const queueItem: SyncQueueItem = {
         clientUuid,
         tenantId: tenant.id,
@@ -520,25 +522,41 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         createdAt: nowIso,
         updatedAt: nowIso,
       };
-      await enqueueSyncItem(queueItem);
+      const deductionMap = new Map<string, number>();
+      for (const item of input.items) {
+        const product = products.find((p) => p.id === item.productId);
+        if (!product) continue;
+        for (const recipe of product.recipe) {
+          deductionMap.set(
+            recipe.ingredientId,
+            (deductionMap.get(recipe.ingredientId) ?? 0) + recipe.quantity * item.quantity
+          );
+        }
+      }
+      const localIngredients = await persistOfflineOrderWithStockDeduction(
+        constructedOrder,
+        queueItem,
+        Array.from(deductionMap, ([ingredientId, quantity]) => ({ ingredientId, quantity }))
+      );
       setSyncQueue(await getSyncQueueByTenant(tenant.id));
       setOrders((prev) => [constructedOrder, ...prev]);
 
-      // Update local ingredient cache for immediate offline stock visibility
-      setIngredients((prevIngs) => {
-        const nextIngs = prevIngs.map((ing) => ({ ...ing }));
-        for (const item of input.items) {
-          const prod = products.find((p) => p.id === item.productId);
-          if (!prod) continue;
-          for (const rec of prod.recipe) {
-            const target = nextIngs.find((i) => i.id === rec.ingredientId);
+      // Snapshot stock is durable across refresh; retain the in-memory fallback only
+      // when this browser has not yet cached a catalog snapshot.
+      if (localIngredients.length > 0) {
+        setIngredients(localIngredients);
+      } else {
+        setIngredients((prevIngs) => {
+          const nextIngs = prevIngs.map((ing) => ({ ...ing }));
+          for (const [ingredientId, quantity] of deductionMap) {
+            const target = nextIngs.find((ingredient) => ingredient.id === ingredientId);
             if (target) {
-              target.currentStock = Math.max(0, Number((target.currentStock - rec.quantity * item.quantity).toFixed(3)));
+              target.currentStock = Math.max(0, Number((target.currentStock - quantity).toFixed(3)));
             }
           }
-        }
-        return nextIngs;
-      });
+          return nextIngs;
+        });
+      }
 
       if (input.tableId && input.orderType === 'DINE_IN' && !isPaid) {
         setTables((prev) =>
