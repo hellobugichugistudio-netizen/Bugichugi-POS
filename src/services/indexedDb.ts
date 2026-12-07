@@ -8,6 +8,9 @@ import type {
   PosOrder,
   SyncQueueItem,
   CustomerProfile,
+  Ingredient,
+  PosOrder,
+  SyncQueueItem,
 } from '../types/domain';
 
 export interface CachedTenantCatalog {
@@ -36,13 +39,18 @@ interface BugichugiOfflineSchema extends DBSchema {
     value: SyncQueueItem;
     indexes: { 'by-tenant': string; 'by-status': string };
   };
+  stock_deductions: {
+    key: string; // clientUuid — one local deduction per order
+    value: { clientUuid: string; tenantId: string; deltas: Array<{ ingredientId: string; quantity: number }>; createdAt: string };
+    indexes: { 'by-tenant': string };
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<BugichugiOfflineSchema>> | null = null;
 
 function getDb(): Promise<IDBPDatabase<BugichugiOfflineSchema>> {
   if (!dbPromise) {
-    dbPromise = openDB<BugichugiOfflineSchema>('bugichugi_pos_offline_v1', 1, {
+    dbPromise = openDB<BugichugiOfflineSchema>('bugichugi_pos_offline_v1', 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('catalog_snapshots')) {
           db.createObjectStore('catalog_snapshots', { keyPath: 'tenantId' });
@@ -55,6 +63,10 @@ function getDb(): Promise<IDBPDatabase<BugichugiOfflineSchema>> {
           const syncStore = db.createObjectStore('sync_queue', { keyPath: 'clientUuid' });
           syncStore.createIndex('by-tenant', 'tenantId');
           syncStore.createIndex('by-status', 'status');
+        }
+        if (!db.objectStoreNames.contains('stock_deductions')) {
+          const deductionStore = db.createObjectStore('stock_deductions', { keyPath: 'clientUuid' });
+          deductionStore.createIndex('by-tenant', 'tenantId');
         }
       },
     });
@@ -75,6 +87,92 @@ export async function getCatalogSnapshot(tenantId: string): Promise<CachedTenant
 export async function saveLocalOrder(order: PosOrder): Promise<void> {
   const db = await getDb();
   await db.put('local_orders', order);
+}
+
+/**
+ * Atomically persists an offline order, its sync queue entry, and its local
+ * recipe deductions. The clientUuid key makes repeated calls idempotent.
+ */
+export async function persistOfflineOrderWithStockDeduction(
+  order: PosOrder,
+  queueItem: SyncQueueItem,
+  deltas: Array<{ ingredientId: string; quantity: number }>
+): Promise<Ingredient[]> {
+  const db = await getDb();
+  const tx = db.transaction(
+    ['catalog_snapshots', 'local_orders', 'sync_queue', 'stock_deductions'],
+    'readwrite'
+  );
+  const snapshots = tx.objectStore('catalog_snapshots');
+  const deductions = tx.objectStore('stock_deductions');
+  const [snapshot, existing] = await Promise.all([
+    snapshots.get(order.tenantId),
+    deductions.get(order.clientUuid),
+  ]);
+  const normalized = deltas
+    .filter((d) => d.ingredientId && Number.isFinite(d.quantity) && d.quantity > 0)
+    .map((d) => ({ ingredientId: d.ingredientId, quantity: Number(d.quantity.toFixed(3)) }));
+
+  let ingredients = snapshot?.ingredients ?? [];
+  if (!existing && snapshot) {
+    const byId = new Map(normalized.map((d) => [d.ingredientId, d.quantity]));
+    ingredients = ingredients.map((ingredient) => {
+      const deduction = byId.get(ingredient.id) ?? 0;
+      return deduction > 0
+        ? { ...ingredient, currentStock: Math.max(0, Number((ingredient.currentStock - deduction).toFixed(3))) }
+        : ingredient;
+    });
+    await snapshots.put({ ...snapshot, ingredients, cachedAt: new Date().toISOString() });
+  }
+  await Promise.all([
+    tx.objectStore('local_orders').put(order),
+    tx.objectStore('sync_queue').put(queueItem),
+    ...(!existing ? [deductions.put({
+      clientUuid: order.clientUuid,
+      tenantId: order.tenantId,
+      deltas: normalized,
+      createdAt: order.createdAt,
+    })] : []),
+  ]);
+  await tx.done;
+  return ingredients;
+}
+
+/**
+ * Rebuilds local stock from the latest authoritative cloud stock plus only
+ * offline deductions whose orders are not yet present in the cloud snapshot.
+ * This resolves the "server committed but response was lost" retry case.
+ */
+export async function reconcileOfflineStock(
+  tenantId: string,
+  cloudIngredients: Ingredient[],
+  serverClientUuids: ReadonlySet<string>
+): Promise<Ingredient[]> {
+  const db = await getDb();
+  const tx = db.transaction(['catalog_snapshots', 'stock_deductions'], 'readwrite');
+  const ledger = tx.objectStore('stock_deductions');
+  const [snapshot, records] = await Promise.all([
+    tx.objectStore('catalog_snapshots').get(tenantId),
+    ledger.index('by-tenant').getAll(tenantId),
+  ]);
+  const remaining = records.filter((record) => !serverClientUuids.has(record.clientUuid));
+  const confirmed = records.filter((record) => serverClientUuids.has(record.clientUuid));
+  const stock = new Map(cloudIngredients.map((ingredient) => [ingredient.id, { ...ingredient }]));
+  for (const record of remaining) {
+    for (const delta of record.deltas) {
+      const ingredient = stock.get(delta.ingredientId);
+      if (ingredient) {
+        ingredient.currentStock = Math.max(0, Number((ingredient.currentStock - delta.quantity).toFixed(3)));
+      }
+    }
+  }
+  await Promise.all(confirmed.map((record) => ledger.delete(record.clientUuid)));
+  const ingredients = Array.from(stock.values());
+  if (snapshot) {
+    await tx.objectStore('catalog_snapshots').put({ ...snapshot, ingredients, cachedAt: new Date().toISOString() });
+  }
+  await tx.done;
+  return ingredients;
 }
 
 export async function getLocalOrdersByTenant(tenantId: string): Promise<PosOrder[]> {
