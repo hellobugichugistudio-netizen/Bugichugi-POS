@@ -8,9 +8,6 @@ import type {
   PosOrder,
   SyncQueueItem,
   CustomerProfile,
-  Ingredient,
-  PosOrder,
-  SyncQueueItem,
 } from '../types/domain';
 
 export interface CachedTenantCatalog {
