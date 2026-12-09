@@ -223,6 +223,7 @@ function hydrateOrderDoc(d: DocumentData): PosOrder {
     changeMinor: Number(d.changeMinor || 0),
     payments: Array.isArray(d.payments) ? d.payments : [],
     status: (String(d.status || 'PAID') === 'PARTIAL' ? 'OPEN' : String(d.status || 'PAID')) as PosOrder['status'],
+    paymentStatus: (String(d.paymentStatus || (Number(d.paidMinor || 0) >= Number(d.totalMinor || 0) ? 'PAID' : Number(d.paidMinor || 0) > 0 ? 'PARTIALLY_PAID' : 'UNPAID'))) as PosOrder['paymentStatus'],
     kitchenStatus: String(d.kitchenStatus || 'PENDING') as KitchenStatus,
     priority: (d.priority === 'HIGH' ? 'HIGH' : 'NORMAL'),
     notes: String(d.notes || ''),
