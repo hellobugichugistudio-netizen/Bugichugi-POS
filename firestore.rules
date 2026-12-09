@@ -904,7 +904,7 @@ service cloud.firestore {
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
                 // Settle Payment Transition
-                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'updatedAt'])) ||
+                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'settlementRequestIds', 'updatedAt'])) ||
                 // Manager Refund / Void Transition
                 (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
               )
