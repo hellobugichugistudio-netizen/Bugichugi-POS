@@ -10,7 +10,15 @@ async function startServer() {
   initDatabase();
 
   const app = express();
-  const port = Number(process.env.PORT) || 3000;
+  const portArgIdx = process.argv.indexOf('--port');
+  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const envPort = Number(process.env.PORT);
+  const port =
+    Number.isFinite(cliPort) && cliPort > 0
+      ? cliPort
+      : Number.isFinite(envPort) && envPort > 0 && String(envPort) !== process.env.NGINX_PORT
+        ? envPort
+        : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);

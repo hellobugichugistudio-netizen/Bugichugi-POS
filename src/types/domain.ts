@@ -102,6 +102,56 @@ export interface RecipeComponent {
   quantity: number;
 }
 
+export type CostCalculationStatus = 'VERIFIED' | 'PARTIAL' | 'UNAVAILABLE';
+export type CostCalculationMethod = 'RECIPE_BOM' | 'LEGACY_ESTIMATE' | 'UNAVAILABLE';
+export type CostLineStatus =
+  | 'VERIFIED'
+  | 'MISSING_INGREDIENT'
+  | 'MISSING_COST'
+  | 'INVALID_UNIT'
+  | 'INCOMPATIBLE_UNIT'
+  | 'INVALID_QUANTITY';
+
+export type OfflineSnapshotValidationStatus =
+  | 'MATCHED'
+  | 'RECALCULATED_FROM_SERVER'
+  | 'STALE_CATALOG_DETECTED'
+  | 'NOT_PROVIDED';
+
+export interface OrderItemIngredientCostLine {
+  ingredientId: string;
+  ingredientName: string;
+  recipeQuantity: number;
+  recipeUnit: string;
+  ingredientStockUnit: string | null;
+  convertedQuantity: number | null;
+  conversionFactor: number | null;
+  unitCostPerStockUnitMinor: number | null;
+  lineCostMinor: number;
+  status: CostLineStatus;
+  reason?: string;
+}
+
+export interface OrderItemCostSnapshot {
+  unitCostMinor: number;
+  totalCostMinor: number;
+  currency: string;
+  method: CostCalculationMethod;
+  status: CostCalculationStatus;
+  completenessRatio: number;
+  verifiedComponentCount: number;
+  totalComponentCount: number;
+  recipeVersion: string;
+  calculatedAt: string;
+  catalogCachedAt?: string;
+  source: 'SERVER_TRANSACTION' | 'OFFLINE_CACHE';
+  offlineValidation?: OfflineSnapshotValidationStatus;
+  offlineVarianceMinor?: number;
+  offlineReportedTotalCostMinor?: number;
+  warnings: string[];
+  ingredientBreakdown: OrderItemIngredientCostLine[];
+}
+
 export interface MenuProduct {
   id: string;
   tenantId: string;
@@ -115,6 +165,7 @@ export interface MenuProduct {
   variations: ProductVariation[];
   addons: ProductAddon[];
   recipe: RecipeComponent[];
+  recipeVersion?: string;
   isAvailable: boolean;
   isArchived: boolean;
   imageUrl?: string;
@@ -145,6 +196,7 @@ export interface OrderItem {
   itemDiscountMinor: number;
   lineTotalMinor: number;
   costEstimateMinor: number;
+  costSnapshot?: OrderItemCostSnapshot;
   notes?: string;
 }
 

@@ -4,6 +4,7 @@ import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle,
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
+import { calculateFinancialReport } from '../../services/financialReports';
 import { formatBDT } from '../../utils/money';
 import { RevenueBarChart, HorizontalBreakdown } from '../../components/ui/Charts';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
@@ -90,12 +91,11 @@ export function DashboardPage() {
     const pendingOrdersCount = validOrders.filter((o) => o.kitchenStatus === 'PENDING' || o.kitchenStatus === 'PREPARING').length;
     const lowStockIngredients = ingredients.filter((i) => i.currentStock <= i.minStockLevel);
 
-    const filteredCostMinor = filteredOrders.reduce(
-      (acc, o) => acc + o.items.reduce((s, it) => s + it.costEstimateMinor, 0),
-      0
-    );
-    const filteredNetExTaxMinor = filteredOrders.reduce((acc, o) => acc + (o.totalMinor - o.taxMinor), 0);
-    const grossProfitEstimateMinor = Math.max(0, filteredNetExTaxMinor - filteredCostMinor);
+    const filteredFinancial = calculateFinancialReport(filteredOrders, [], ingredients, [], []);
+    const grossProfitEstimateMinor = filteredFinancial.grossProfitMinor;
+    const isVerifiedProfit = filteredFinancial.isVerifiedProfit;
+    const cogsCoveragePct = filteredFinancial.cogsCoveragePct;
+    const grossMarginPct = filteredFinancial.grossMarginPct;
 
     // Daily Sales (last 7 days)
     const dailyMap = new Map<string, number>();
@@ -220,6 +220,9 @@ export function DashboardPage() {
       lowStockCount: lowStockIngredients.length,
       lowStockIngredients,
       grossProfitEstimateMinor,
+      isVerifiedProfit,
+      cogsCoveragePct,
+      grossMarginPct,
       dailySeries: Array.from(dailyMap.entries()).map(([label, valueMinor]) => ({ label, valueMinor })),
       weeklySeries,
       monthlySeries: Array.from(monthlyMap.entries()).map(([label, valueMinor]) => ({ label, valueMinor })),
@@ -399,7 +402,14 @@ export function DashboardPage() {
             sub: metrics.lowStockCount > 0 ? 'Ingredients at/below min stock' : 'All stock levels healthy',
             alert: metrics.lowStockCount > 0,
           },
-          { label: 'Gross Profit Estimate', value: formatBDT(metrics.grossProfitEstimateMinor), sub: 'Net sales minus recipe COGS' },
+          {
+            label: metrics.isVerifiedProfit ? 'Verified Gross Profit' : 'Gross Profit (Partial / Est.)',
+            value: formatBDT(metrics.grossProfitEstimateMinor),
+            sub:
+              metrics.grossMarginPct !== null
+                ? `${metrics.grossMarginPct}% margin · ${metrics.cogsCoveragePct}% verified COGS`
+                : 'Net sales ex-VAT minus historical COGS',
+          },
         ].map((card) => (
           <div
             key={card.label}

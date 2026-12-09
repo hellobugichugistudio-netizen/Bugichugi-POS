@@ -2,14 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { Plus, AlertTriangle, ArrowUpDown, AlertCircle, CheckCircle2, X, Search, Pencil, Download } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
+import { calculateRecipeCost } from '../../services/recipeCosting';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import type { Ingredient, InventoryMovement } from '../../types/domain';
 
 export function InventoryRecipesPage() {
-  const { ingredients, movements, products, refreshData } = usePos();
+  const { tenant, ingredients, movements, products, refreshData } = usePos();
   const [tab, setTab] = useState<'INGREDIENTS' | 'RECIPES' | 'LEDGER'>('INGREDIENTS');
   const [search, setSearch] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [previewPortions, setPreviewPortions] = useState<number>(1);
   const [movementTypeFilter, setMovementTypeFilter] = useState<'ALL' | InventoryMovement['type']>('ALL');
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Ingredient | null>(null);
@@ -353,54 +355,137 @@ export function InventoryRecipesPage() {
             No active menu items yet. Add dishes in Menu Manager and link ingredients to view recipe costing.
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {products
-              .filter((p) => !p.isArchived)
-              .map((p) => {
-                const computedCostMinor = p.recipe.reduce((acc, r) => {
-                  const ing = ingredients.find((i) => i.id === r.ingredientId);
-                  return acc + (ing ? Math.round(ing.costPerUnitMinor * r.quantity) : 0);
-                }, 0);
-                const effectiveCostMinor = p.recipe.length > 0 ? computedCostMinor : p.costPriceMinor;
-                const marginPct =
-                  p.sellingPriceMinor > 0
-                    ? Math.round(((p.sellingPriceMinor - effectiveCostMinor) / p.sellingPriceMinor) * 100)
-                    : 0;
-                return (
-                  <div key={p.id} className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h3 className="font-display font-semibold text-sm">{p.name}</h3>
-                        <div className="text-xs text-neutral-500 font-mono tabular-nums">
-                          Sell {formatBDT(p.sellingPriceMinor)} · Est. Margin {marginPct}%
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900">
+              <div>
+                <h2 className="font-display font-semibold text-sm">Live Recipe Cost Preview</h2>
+                <p className="text-xs text-neutral-500">
+                  Deterministic BOM calculation with validated unit conversions. Incomplete or missing ingredient costs are flagged explicitly.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <label htmlFor="preview-portions" className="text-neutral-500 font-medium">Preview Batch Portions:</label>
+                <input
+                  id="preview-portions"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={previewPortions}
+                  onChange={(e) => setPreviewPortions(Math.max(1, Math.min(500, Math.floor(Number(e.target.value) || 1))))}
+                  className="w-20 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent font-mono text-right"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {products
+                .filter((p) => !p.isArchived)
+                .map((p) => {
+                  const snapshot = calculateRecipeCost(p, ingredients, {
+                    quantity: previewPortions,
+                    currency: tenant?.currency || 'BDT',
+                    tenantId: tenant?.id,
+                  });
+                  const hasRecipeCost = snapshot.method === 'RECIPE_BOM';
+                  const isVerified = snapshot.status === 'VERIFIED' && snapshot.method === 'RECIPE_BOM';
+                  const isPartial = snapshot.status === 'PARTIAL' && snapshot.method === 'RECIPE_BOM';
+                  const isLegacy = snapshot.method === 'LEGACY_ESTIMATE';
+
+                  const marginPct =
+                    p.sellingPriceMinor > 0 && (hasRecipeCost || isLegacy)
+                      ? Number((((p.sellingPriceMinor - snapshot.unitCostMinor) / p.sellingPriceMinor) * 100).toFixed(1))
+                      : null;
+
+                  return (
+                    <div key={p.id} className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-3 flex flex-col justify-between">
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="font-display font-semibold text-sm">{p.name}</h3>
+                            <div className="text-xs text-neutral-500 font-mono tabular-nums mt-0.5">
+                              Sell {formatBDT(p.sellingPriceMinor)} ·{' '}
+                              {marginPct === null
+                                ? 'Margin N/A'
+                                : isVerified
+                                  ? `Margin ${marginPct}%`
+                                  : isPartial
+                                    ? `Partial Margin ${marginPct}%`
+                                    : `Legacy Est. Margin ${marginPct}%`}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-mono tabular-nums text-xs font-semibold text-violet-700 dark:text-violet-400">
+                              {snapshot.method === 'UNAVAILABLE'
+                                ? 'COGS N/A'
+                                : previewPortions > 1
+                                  ? `${formatBDT(snapshot.totalCostMinor, true)} (${previewPortions}x)`
+                                  : `COGS ${formatBDT(snapshot.unitCostMinor, true)}`}
+                            </div>
+                            <span
+                              className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${
+                                isVerified
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                  : isPartial
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                                    : isLegacy
+                                      ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                                      : 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300'
+                              }`}
+                            >
+                              {isVerified
+                                ? 'Verified BOM'
+                                : isPartial
+                                  ? `Partial (${snapshot.verifiedComponentCount}/${snapshot.totalComponentCount})`
+                                  : isLegacy
+                                    ? 'Legacy Cost Only'
+                                    : 'Unavailable'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-neutral-200 dark:border-neutral-800 pt-2.5 space-y-1.5 text-xs">
+                          {p.recipe.length === 0 ? (
+                            <div className="text-neutral-500">
+                              {isLegacy
+                                ? `No recipe ingredients linked yet. Manual fallback estimate: ${formatBDT(snapshot.unitCostMinor, true)} / unit.`
+                                : 'No recipe ingredients linked yet and no product cost estimate set.'}
+                            </div>
+                          ) : (
+                            snapshot.ingredientBreakdown.map((line, idx) => (
+                              <div key={`${line.ingredientId}-${idx}`} className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-neutral-700 dark:text-neutral-200 truncate">{line.ingredientName}</div>
+                                  <div className="text-[11px] font-mono text-neutral-500">
+                                    {line.recipeQuantity} {line.recipeUnit}
+                                    {line.ingredientStockUnit && line.convertedQuantity !== null && line.recipeUnit !== line.ingredientStockUnit
+                                      ? ` → ${line.convertedQuantity} ${line.ingredientStockUnit}`
+                                      : ''}
+                                  </div>
+                                  {line.status !== 'VERIFIED' && line.reason && (
+                                    <div className="text-[11px] text-red-600 dark:text-red-400">{line.reason}</div>
+                                  )}
+                                </div>
+                                <span
+                                  className={`font-mono tabular-nums shrink-0 ${
+                                    line.status === 'VERIFIED' ? 'text-neutral-700 dark:text-neutral-200' : 'text-red-600 dark:text-red-400'
+                                  }`}
+                                >
+                                  {line.status === 'VERIFIED' ? formatBDT(line.lineCostMinor, true) : line.status.replace('_', ' ')}
+                                </span>
+                              </div>
+                            ))
+                          )}
                         </div>
                       </div>
-                      <span className="font-mono tabular-nums text-xs font-semibold text-violet-700 dark:text-violet-400">
-                        COGS {formatBDT(effectiveCostMinor)}
-                      </span>
+
+                      <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between text-[11px] text-neutral-500 font-mono">
+                        <span>Rev {snapshot.recipeVersion}</span>
+                        <span>Unit: {snapshot.method === 'UNAVAILABLE' ? 'Unavailable' : formatBDT(snapshot.unitCostMinor, true)}</span>
+                      </div>
                     </div>
-                    <div className="border-t border-neutral-200 dark:border-neutral-800 pt-2.5 space-y-1 text-xs">
-                      {p.recipe.length === 0 ? (
-                        <div className="text-neutral-500">No recipe ingredients linked yet.</div>
-                      ) : (
-                        p.recipe.map((r) => {
-                          const ing = ingredients.find((i) => i.id === r.ingredientId);
-                          const ingName = r.ingredientName || ing?.name || r.ingredientId;
-                          const ingUnit = r.unit || ing?.unit || '';
-                          return (
-                            <div key={r.ingredientId} className="flex justify-between">
-                              <span className="text-neutral-600 dark:text-neutral-300">{ingName}</span>
-                              <span className="font-mono tabular-nums">
-                                {r.quantity} {ingUnit}
-                              </span>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+            </div>
           </div>
         )
       )}

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Printer, Plus, AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { Download, Printer, Plus, AlertCircle, CheckCircle2, X, AlertTriangle } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
+import { calculateFinancialReport } from '../../services/financialReports';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import { HorizontalBreakdown } from '../../components/ui/Charts';
 import type { ExpenseRecord } from '../../types/domain';
@@ -31,92 +32,14 @@ export function FinanceReportsPage() {
           ? now.getTime() - 30 * 86400000
           : 0;
 
-  const report = useMemo(() => {
-    const inRangeOrders = orders.filter((o) => new Date(o.createdAt).getTime() >= cutoff);
-    const validOrders = inRangeOrders.filter((o) => o.status !== 'VOIDED' && o.status !== 'REFUNDED');
-    const refundVoidOrders = inRangeOrders.filter((o) => o.status === 'VOIDED' || o.status === 'REFUNDED');
-    const refundVoidTotalMinor = refundVoidOrders.reduce((acc, o) => acc + o.totalMinor, 0);
-
-    const grossSalesMinor = validOrders.reduce((acc, o) => acc + o.totalMinor, 0);
-    const totalDiscountsMinor = validOrders.reduce((acc, o) => acc + o.itemDiscountsMinor + o.billDiscountMinor, 0);
-    const taxCollectedMinor = validOrders.reduce((acc, o) => acc + o.taxMinor, 0);
-    const serviceChargeMinor = validOrders.reduce((acc, o) => acc + o.serviceChargeMinor, 0);
-    const netRevenueExTaxMinor = grossSalesMinor - taxCollectedMinor;
-    const recipeCogsMinor = validOrders.reduce((acc, o) => acc + o.items.reduce((s, i) => s + i.costEstimateMinor, 0), 0);
-    const grossProfitEstimateMinor = netRevenueExTaxMinor - recipeCogsMinor;
-
-    const inRangeExpenses = expenses.filter((e) => new Date(e.incurredAt).getTime() >= cutoff);
-    const totalExpensesMinor = inRangeExpenses.reduce((acc, e) => acc + e.amountMinor, 0);
-    const estimatedOperatingBalanceMinor = grossProfitEstimateMinor - totalExpensesMinor;
-
-    const inventoryValuationMinor = ingredients.reduce((acc, ing) => acc + Math.round(ing.currentStock * ing.costPerUnitMinor), 0);
-
-    // By Payment + Cash Drawer vs Digital Tenders
-    const byPayment = new Map<string, number>();
-    let cashDrawerMinor = 0;
-    let digitalTenderMinor = 0;
-    for (const o of validOrders) {
-      for (const p of o.payments) {
-        byPayment.set(p.method, (byPayment.get(p.method) || 0) + p.amountMinor);
-        if (p.method === 'CASH') {
-          cashDrawerMinor += p.amountMinor - o.changeMinor;
-        } else {
-          digitalTenderMinor += p.amountMinor;
-        }
-      }
-    }
-
-    // Expenses by Category
-    const byExpenseCat = new Map<string, number>();
-    for (const ex of inRangeExpenses) {
-      byExpenseCat.set(ex.category, (byExpenseCat.get(ex.category) || 0) + ex.amountMinor);
-    }
-
-    // By Category, Product & Staff
-    const byCategory = new Map<string, number>();
-    const byProduct = new Map<string, { qty: number; revMinor: number }>();
-    const byStaff = new Map<string, number>();
-
-    for (const o of validOrders) {
-      byStaff.set(o.staffName, (byStaff.get(o.staffName) || 0) + o.totalMinor);
-      for (const it of o.items) {
-        const prod = products.find((p) => p.id === it.productId);
-        const catName = categories.find((c) => c.id === prod?.categoryId)?.name || 'Other';
-        byCategory.set(catName, (byCategory.get(catName) || 0) + it.lineTotalMinor);
-        const prev = byProduct.get(it.productName) || { qty: 0, revMinor: 0 };
-        prev.qty += it.quantity;
-        prev.revMinor += it.lineTotalMinor;
-        byProduct.set(it.productName, prev);
-      }
-    }
-
-    return {
-      validOrders,
-      refundVoidOrders,
-      refundVoidTotalMinor,
-      grossSalesMinor,
-      totalDiscountsMinor,
-      taxCollectedMinor,
-      serviceChargeMinor,
-      netRevenueExTaxMinor,
-      recipeCogsMinor,
-      grossProfitEstimateMinor,
-      inRangeExpenses,
-      totalExpensesMinor,
-      estimatedOperatingBalanceMinor,
-      inventoryValuationMinor,
-      cashDrawerMinor,
-      digitalTenderMinor,
-      paymentRows: Array.from(byPayment.entries()).map(([label, amountMinor]) => ({ label, amountMinor })),
-      expenseCategoryRows: Array.from(byExpenseCat.entries()).map(([label, amountMinor]) => ({ label, amountMinor })),
-      categoryRows: Array.from(byCategory.entries()).map(([label, amountMinor]) => ({ label, amountMinor })),
-      staffRows: Array.from(byStaff.entries()).map(([label, amountMinor]) => ({ label, amountMinor })),
-      productRows: Array.from(byProduct.entries())
-        .map(([name, val]) => ({ name, ...val }))
-        .filter((r) => (search.trim() ? r.name.toLowerCase().includes(search.toLowerCase()) : true))
-        .sort((a, b) => b.revMinor - a.revMinor),
-    };
-  }, [orders, products, categories, ingredients, expenses, cutoff, search]);
+  const report = useMemo(
+    () =>
+      calculateFinancialReport(orders, expenses, ingredients, products, categories, {
+        cutoffMs: cutoff,
+        productSearch: search,
+      }),
+    [orders, expenses, ingredients, products, categories, cutoff, search]
+  );
 
   const handleExportCsv = () => {
     const header = 'OrderNumber,Date,Type,Status,SubtotalBDT,DiscountBDT,TaxBDT,TotalBDT\n';
@@ -241,10 +164,26 @@ export function FinanceReportsPage() {
       {/* Financial Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Gross Sales (incl. VAT)', value: formatBDT(report.grossSalesMinor), sub: `${report.validOrders.length} valid orders` },
-          { label: 'Net Revenue (ex-VAT)', value: formatBDT(report.netRevenueExTaxMinor), sub: `VAT Collected: ${formatBDT(report.taxCollectedMinor)}` },
-          { label: 'Gross Profit Estimate', value: formatBDT(report.grossProfitEstimateMinor), sub: `Recipe COGS Est: ${formatBDT(report.recipeCogsMinor)}` },
-          { label: 'Est. Operating Balance*', value: formatBDT(report.estimatedOperatingBalanceMinor), sub: `Expenses: ${formatBDT(report.totalExpensesMinor)}` },
+          {
+            label: 'Gross Sales (incl. VAT)',
+            value: formatBDT(report.grossSalesMinor),
+            sub: `${report.paidOrdersCount} paid · ${report.openOrdersCount} open${report.openReceivableMinor > 0 ? ` (${formatBDT(report.openReceivableMinor)} due)` : ''}`,
+          },
+          {
+            label: 'Net Revenue (ex-VAT)',
+            value: formatBDT(report.netRevenueExTaxMinor),
+            sub: `Product Sales: ${formatBDT(report.netProductSalesExTaxAndServiceMinor)} · VAT: ${formatBDT(report.taxCollectedMinor)}`,
+          },
+          {
+            label: report.isVerifiedProfit ? 'Verified Gross Profit' : 'Gross Profit (Partial / Est.)',
+            value: formatBDT(report.grossProfitMinor),
+            sub: `${report.grossMarginPct !== null ? `${report.grossMarginPct}% margin` : 'Margin N/A'} · COGS ${formatBDT(report.totalRecordedCogsMinor)}`,
+          },
+          {
+            label: 'Est. Operating Profit*',
+            value: formatBDT(report.estimatedOperatingProfitMinor),
+            sub: `Overhead Exp: ${formatBDT(report.operatingOverheadExpensesMinor)}`,
+          },
         ].map((c) => (
           <div key={c.label} className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900">
             <div className="text-xs text-neutral-500">{c.label}</div>
@@ -253,6 +192,22 @@ export function FinanceReportsPage() {
           </div>
         ))}
       </div>
+
+      {/* Historical COGS Completeness Banner */}
+      {report.totalLineItems > 0 && !report.isVerifiedProfit && (
+        <div className="p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <div className="space-y-1">
+            <div className="font-semibold">
+              Incomplete COGS Coverage ({report.cogsCoveragePct}% verified from historical recipe snapshots)
+            </div>
+            <div>
+              Gross Profit above includes {report.partialItemCount} partial recipe line(s), {report.legacyItemCount} legacy estimate line(s), and{' '}
+              {report.unavailableItemCount} uncosted item line(s) ({formatBDT(report.unavailableItemRevenueMinor)} revenue with unavailable cost). Do not treat partial/legacy totals as 100% verified profit.
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* End-of-Day Z-Report / Shift Closeout Summary Card */}
       <div className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
@@ -274,8 +229,8 @@ export function FinanceReportsPage() {
           <div className="space-y-2 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800">
             <div className="font-semibold text-neutral-700 dark:text-neutral-200">Sales &amp; Adjustments</div>
             <div className="flex justify-between">
-              <span className="text-neutral-500">Gross Sales</span>
-              <span className="font-mono tabular-nums font-semibold">{formatBDT(report.grossSalesMinor)}</span>
+              <span className="text-neutral-500">Gross Billed Subtotal</span>
+              <span className="font-mono tabular-nums">{formatBDT(report.grossBilledSubtotalMinor)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-neutral-500">Item &amp; Bill Discounts</span>
@@ -290,16 +245,16 @@ export function FinanceReportsPage() {
           <div className="space-y-2 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800">
             <div className="font-semibold text-neutral-700 dark:text-neutral-200">Tax &amp; Charges</div>
             <div className="flex justify-between">
+              <span className="text-neutral-500">Product Revenue (ex-VAT/Svc)</span>
+              <span className="font-mono tabular-nums">{formatBDT(report.netProductSalesExTaxAndServiceMinor)}</span>
+            </div>
+            <div className="flex justify-between">
               <span className="text-neutral-500">Service Charge</span>
               <span className="font-mono tabular-nums font-semibold">{formatBDT(report.serviceChargeMinor)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-neutral-500">VAT Collected</span>
               <span className="font-mono tabular-nums font-semibold">{formatBDT(report.taxCollectedMinor)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-neutral-500">Net Revenue (ex-VAT)</span>
-              <span className="font-mono tabular-nums font-semibold">{formatBDT(report.netRevenueExTaxMinor)}</span>
             </div>
           </div>
 
@@ -320,25 +275,36 @@ export function FinanceReportsPage() {
           </div>
 
           <div className="space-y-2 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800">
-            <div className="font-semibold text-neutral-700 dark:text-neutral-200">Cost &amp; Net Balance</div>
+            <div className="font-semibold text-neutral-700 dark:text-neutral-200">Historical COGS &amp; Profit</div>
             <div className="flex justify-between">
-              <span className="text-neutral-500">Recipe COGS Est.</span>
-              <span className="font-mono tabular-nums">-{formatBDT(report.recipeCogsMinor)}</span>
+              <span className="text-neutral-500">Verified Recipe COGS ({report.verifiedItemCount})</span>
+              <span className="font-mono tabular-nums">-{formatBDT(report.verifiedRecipeCogsMinor)}</span>
             </div>
+            {(report.partialRecipeCogsMinor > 0 || report.legacyEstimateCogsMinor > 0) && (
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Partial / Legacy COGS ({report.partialItemCount + report.legacyItemCount})</span>
+                <span className="font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                  -{formatBDT(report.partialRecipeCogsMinor + report.legacyEstimateCogsMinor)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
-              <span className="text-neutral-500">Recorded Expenses</span>
-              <span className="font-mono tabular-nums text-red-600">-{formatBDT(report.totalExpensesMinor)}</span>
+              <span className="text-neutral-500">Overhead Expenses</span>
+              <span className="font-mono tabular-nums text-red-600">-{formatBDT(report.operatingOverheadExpensesMinor)}</span>
             </div>
             <div className="flex justify-between border-t border-neutral-200 dark:border-neutral-800 pt-1">
-              <span className="font-semibold">Operating Balance*</span>
-              <span className="font-mono tabular-nums font-bold">{formatBDT(report.estimatedOperatingBalanceMinor)}</span>
+              <span className="font-semibold">Est. Operating Profit*</span>
+              <span className="font-mono tabular-nums font-bold">{formatBDT(report.estimatedOperatingProfitMinor)}</span>
             </div>
           </div>
         </div>
       </div>
 
       <p className="text-[11px] text-neutral-500">
-        *Note: Gross Profit Estimate and Operating Balance use recipe cost estimates and logged expenses. Unlogged overhead or tax filings are excluded and should not be treated as audited statutory net profit.
+        *Note: COGS is read strictly from saved historical order-item cost snapshots and never recalculated from later ingredient price edits.
+        {report.ingredientPurchaseExpensesMinor > 0
+          ? ` Logged Ingredient Purchase outlays (${formatBDT(report.ingredientPurchaseExpensesMinor)}) are shown in Expenses by Category and excluded from Operating Profit to prevent double counting against Recipe COGS.`
+          : ' Operating overhead excludes ingredient procurement double-counting and statutory tax filings.'}
       </p>
 
       {/* Cash Drawer, Tax, Category & Expenses Breakdown */}

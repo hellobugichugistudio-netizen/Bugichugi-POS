@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Search, Download, Upload, Edit3, Archive, CheckCircle2, AlertCircle, X, Trash2, Calculator } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
+import { calculateRecipeCost, getCompatibleUnits } from '../../services/recipeCosting';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import type { MenuProduct } from '../../types/domain';
 
@@ -19,6 +20,7 @@ interface EditableAddon {
 
 interface EditableRecipeRow {
   ingredientId: string;
+  unit: string;
   quantity: string;
 }
 
@@ -61,7 +63,7 @@ export function MenuManagementPage() {
     });
     setVariations([{ id: 'v1', name: 'Standard', priceDeltaBdt: '0' }]);
     setAddons([]);
-    setRecipeRows(ingredients[0] ? [{ ingredientId: ingredients[0].id, quantity: '1' }] : []);
+    setRecipeRows(ingredients[0] ? [{ ingredientId: ingredients[0].id, unit: ingredients[0].unit, quantity: '1' }] : []);
     setModalOpen(true);
   };
 
@@ -86,16 +88,34 @@ export function MenuManagementPage() {
       p.addons.map((a) => ({ id: a.id, name: a.name, priceBdt: String(minorToBdt(a.priceMinor)) }))
     );
     setRecipeRows(
-      p.recipe.map((r) => ({ ingredientId: r.ingredientId, quantity: String(r.quantity) }))
+      p.recipe.map((r) => {
+        const ing = ingredients.find((i) => i.id === r.ingredientId);
+        return {
+          ingredientId: r.ingredientId,
+          unit: r.unit || ing?.unit || '',
+          quantity: String(r.quantity),
+        };
+      })
     );
     setModalOpen(true);
   };
 
-  const recipeCostMinor = recipeRows.reduce((sum, row) => {
-    const ing = ingredients.find((i) => i.id === row.ingredientId);
-    const qty = Number(row.quantity) || 0;
-    return sum + (ing && qty > 0 ? Math.round(ing.costPerUnitMinor * qty) : 0);
-  }, 0);
+  const recipeCostSnapshot = calculateRecipeCost(
+    {
+      id: editing?.id || 'draft',
+      name: form.name || 'Draft Dish',
+      costPriceMinor: 0,
+      recipe: recipeRows
+        .filter((r) => r.ingredientId && Number(r.quantity) > 0)
+        .map((r) => ({
+          ingredientId: r.ingredientId,
+          unit: r.unit,
+          quantity: Number(r.quantity),
+        })),
+    },
+    ingredients
+  );
+  const recipeCostMinor = recipeCostSnapshot.method === 'RECIPE_BOM' ? recipeCostSnapshot.unitCostMinor : 0;
 
   const handleCreateCategory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,6 +158,7 @@ export function MenuManagementPage() {
         .filter((r) => r.ingredientId && Number(r.quantity) > 0)
         .map((r) => ({
           ingredientId: r.ingredientId,
+          unit: r.unit.trim() || undefined,
           quantity: Number(r.quantity),
         }));
 
@@ -540,7 +561,7 @@ export function MenuManagementPage() {
                   onClick={() =>
                     setRecipeRows((prev) => [
                       ...prev,
-                      { ingredientId: ingredients[0]?.id || '', quantity: '1' },
+                      { ingredientId: ingredients[0]?.id || '', unit: ingredients[0]?.unit || '', quantity: '1' },
                     ])
                   }
                   className="text-xs font-medium text-violet-700 dark:text-violet-400 hover:underline disabled:opacity-40"
@@ -553,42 +574,87 @@ export function MenuManagementPage() {
                   {ingredients.length === 0 ? 'Add ingredients in Inventory & Recipes first.' : 'No recipe ingredients linked yet.'}
                 </div>
               ) : (
-                recipeRows.map((row, idx) => (
-                  <div key={`${row.ingredientId}-${idx}`} className="grid grid-cols-12 gap-2 items-center">
-                    <select
-                      value={row.ingredientId}
-                      onChange={(e) =>
-                        setRecipeRows((prev) => prev.map((x, i) => (i === idx ? { ...x, ingredientId: e.target.value } : x)))
-                      }
-                      className="col-span-7 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
-                    >
-                      <option value="">Select ingredient...</option>
-                      {ingredients.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name} ({i.unit})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      step="0.05"
-                      min={0}
-                      placeholder="Qty"
-                      value={row.quantity}
-                      onChange={(e) =>
-                        setRecipeRows((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)))
-                      }
-                      className="col-span-4 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRecipeRows((prev) => prev.filter((_, i) => i !== idx))}
-                      className="col-span-1 text-neutral-400 hover:text-red-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
+                recipeRows.map((row, idx) => {
+                  const selectedIng = ingredients.find((i) => i.id === row.ingredientId);
+                  const compatibleUnits = selectedIng ? getCompatibleUnits(selectedIng.unit) : [];
+                  return (
+                    <div key={`${row.ingredientId}-${idx}`} className="grid grid-cols-12 gap-2 items-center">
+                      <select
+                        value={row.ingredientId}
+                        onChange={(e) => {
+                          const nextIng = ingredients.find((i) => i.id === e.target.value);
+                          setRecipeRows((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, ingredientId: e.target.value, unit: nextIng?.unit || x.unit } : x
+                            )
+                          );
+                        }}
+                        className="col-span-5 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+                      >
+                        <option value="">Select ingredient...</option>
+                        {ingredients.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.name} ({i.unit})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min={0}
+                        placeholder="Qty"
+                        value={row.quantity}
+                        onChange={(e) =>
+                          setRecipeRows((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)))
+                        }
+                        className="col-span-3 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
+                      />
+                      {compatibleUnits.length > 0 ? (
+                        <select
+                          aria-label="Recipe unit"
+                          value={row.unit || selectedIng?.unit || ''}
+                          onChange={(e) =>
+                            setRecipeRows((prev) => prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))
+                          }
+                          className="col-span-3 px-2 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-mono"
+                        >
+                          {!compatibleUnits.includes(row.unit) && row.unit && (
+                            <option value={row.unit}>{row.unit}</option>
+                          )}
+                          {compatibleUnits.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          placeholder="Unit"
+                          value={row.unit}
+                          onChange={(e) =>
+                            setRecipeRows((prev) => prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))
+                          }
+                          className="col-span-3 px-2 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setRecipeRows((prev) => prev.filter((_, i) => i !== idx))}
+                        className="col-span-1 text-neutral-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+              {recipeRows.length > 0 && recipeCostSnapshot.warnings.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-200 space-y-0.5">
+                  {recipeCostSnapshot.warnings.map((w, i) => (
+                    <div key={i}>{w}</div>
+                  ))}
+                </div>
               )}
             </div>
 

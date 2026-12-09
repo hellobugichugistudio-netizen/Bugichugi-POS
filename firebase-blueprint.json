@@ -191,7 +191,7 @@
     },
     "MenuProduct": {
       "title": "MenuProduct",
-      "description": "Restaurant menu item with pricing, variations, addons, and recipe BOM.",
+      "description": "Restaurant menu item with pricing, variations, addons, and unit-aware recipe BOM.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
@@ -280,7 +280,7 @@
     },
     "PosOrder": {
       "title": "PosOrder",
-      "description": "Tenant POS order persisted atomically with idempotency lock.",
+      "description": "Tenant POS order persisted atomically with idempotency lock and immutable per-item historical costSnapshot metadata.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },

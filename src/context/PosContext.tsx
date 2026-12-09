@@ -31,6 +31,7 @@ import {
   clearSyncedQueueItems,
 } from '../services/indexedDb';
 import { calculateOrderTotals } from '../utils/money';
+import { evaluateProductRecipeCost, roundIngredientQuantity } from '../services/recipeCosting';
 import { useAuth } from './AuthContext';
 
 export interface PosSnapshotResponse {
@@ -136,6 +137,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const [simulateOffline, setSimulateOffline] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [catalogCachedAt, setCatalogCachedAt] = useState<string | null>(null);
   const [activeTableForPos, setActiveTableForPos] = useState<string | null>(null);
 
   const isEffectivelyOnline = browserOnline && !simulateOffline && backendConnected;
@@ -166,6 +168,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setTables(cached.tables);
       setIngredients(cached.ingredients);
       setCustomers(cached.customers);
+      setCatalogCachedAt(cached.cachedAt);
     }
     return { cached, localOrders, queue };
   }, []);
@@ -219,6 +222,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setOrders(mergedOrders);
       setSyncQueue(queue);
 
+      const snapshotCachedAt = new Date().toISOString();
       await saveCatalogSnapshot({
         tenantId: data.tenant.id,
         tenant: data.tenant,
@@ -227,8 +231,9 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         tables: data.tables,
         ingredients: data.ingredients,
         customers: data.customers,
-        cachedAt: new Date().toISOString(),
+        cachedAt: snapshotCachedAt,
       });
+      setCatalogCachedAt(snapshotCachedAt);
     } catch (err) {
       if (err instanceof ApiError && err.isNetworkError) {
         setError('Offline cache active — Cloud Firestore currently unreachable.');
@@ -257,6 +262,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setAuditLogs([]);
       setSyncQueue([]);
       setLastSyncedAt(null);
+      setCatalogCachedAt(null);
       setError(null);
       return;
     }
@@ -401,6 +407,88 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       const matchedCust = input.customerId ? customers.find((c) => c.id === input.customerId) : null;
 
       const localOrderNumber = `LOC-${clientUuid.slice(0, 6).toUpperCase()}`;
+      const prodMap = new Map(products.map((p) => [p.id, p]));
+      const ingMap = new Map(ingredients.map((i) => [i.id, i]));
+      const offlineStockDeductions: Array<{ ingredientId: string; totalQuantity: number }> = [];
+
+      const evaluatedItems = input.items.map((it, idx) => {
+        const prod = prodMap.get(it.productId);
+        const evalResult = prod
+          ? evaluateProductRecipeCost(prod, ingMap, {
+              quantity: it.quantity,
+              currency: tenant.currency || 'BDT',
+              calculatedAt: nowIso,
+              source: isEffectivelyOnline ? 'SERVER_TRANSACTION' : 'OFFLINE_CACHE',
+              catalogCachedAt: !isEffectivelyOnline ? (catalogCachedAt || undefined) : undefined,
+              tenantId: tenant.id,
+            })
+          : {
+              snapshot: {
+                unitCostMinor: 0,
+                totalCostMinor: 0,
+                currency: tenant.currency || 'BDT',
+                method: 'UNAVAILABLE' as const,
+                status: 'UNAVAILABLE' as const,
+                completenessRatio: 0,
+                verifiedComponentCount: 0,
+                totalComponentCount: 0,
+                recipeVersion: 'rv_missing_catalog',
+                calculatedAt: nowIso,
+                ...(catalogCachedAt ? { catalogCachedAt } : {}),
+                source: 'OFFLINE_CACHE' as const,
+                warnings: [`Offline catalog does not contain product "${it.productName}" (${it.productId}).`],
+                ingredientBreakdown: [],
+              },
+              stockDeductions: [],
+            };
+
+        for (const ded of evalResult.stockDeductions) {
+          offlineStockDeductions.push({ ingredientId: ded.ingredientId, totalQuantity: ded.totalQuantity });
+        }
+
+        const snapshot = evalResult.snapshot;
+        const costEstimateMinor =
+          snapshot.method === 'RECIPE_BOM' || snapshot.method === 'LEGACY_ESTIMATE' ? snapshot.totalCostMinor : 0;
+
+        return {
+          orderItem: {
+            id: `loc_it_${idx}_${clientUuid.slice(0, 6)}`,
+            productId: it.productId,
+            productName: it.productName,
+            quantity: it.quantity,
+            unitPriceMinor: it.unitPriceMinor,
+            variationName: it.variationName,
+            addonNames: it.addonNames,
+            addonTotalMinor: it.addonTotalMinor,
+            itemDiscountMinor: it.itemDiscountMinor,
+            lineTotalMinor: (it.unitPriceMinor + it.addonTotalMinor) * it.quantity - it.itemDiscountMinor,
+            costEstimateMinor,
+            costSnapshot: snapshot,
+            notes: it.notes,
+          },
+          syncItemOnline: {
+            productId: it.productId,
+            quantity: it.quantity,
+            variationName: it.variationName,
+            addonNames: it.addonNames,
+            itemDiscountMinor: it.itemDiscountMinor,
+            notes: it.notes,
+          },
+          syncItemOffline: {
+            productId: it.productId,
+            quantity: it.quantity,
+            variationName: it.variationName,
+            addonNames: it.addonNames,
+            itemDiscountMinor: it.itemDiscountMinor,
+            clientCostSnapshot: {
+              ...snapshot,
+              source: 'OFFLINE_CACHE' as const,
+              ...(catalogCachedAt ? { catalogCachedAt } : {}),
+            },
+            notes: it.notes,
+          },
+        };
+      });
 
       const constructedOrder: PosOrder = {
         id: clientUuid,
@@ -415,20 +503,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         customerName: matchedCust?.name || null,
         staffId: user.id,
         staffName: user.name,
-        items: input.items.map((it, idx) => ({
-          id: `loc_it_${idx}_${clientUuid.slice(0, 6)}`,
-          productId: it.productId,
-          productName: it.productName,
-          quantity: it.quantity,
-          unitPriceMinor: it.unitPriceMinor,
-          variationName: it.variationName,
-          addonNames: it.addonNames,
-          addonTotalMinor: it.addonTotalMinor,
-          itemDiscountMinor: it.itemDiscountMinor,
-          lineTotalMinor: (it.unitPriceMinor + it.addonTotalMinor) * it.quantity - it.itemDiscountMinor,
-          costEstimateMinor: it.costPriceMinor * it.quantity,
-          notes: it.notes,
-        })),
+        items: evaluatedItems.map((e) => e.orderItem),
         subtotalMinor: calc.grossSubtotalMinor,
         itemDiscountsMinor: calc.itemDiscountsMinor,
         billDiscountMinor: calc.billDiscountMinor,
@@ -456,7 +531,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         updatedAt: nowIso,
       };
 
-      const syncPayload = {
+      const baseSyncPayload = {
         clientUuid,
         orderType: input.orderType,
         tableId: input.tableId,
@@ -467,14 +542,6 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         priority: input.priority,
         holdOpen: input.holdOpen,
         createdAt: nowIso,
-        items: input.items.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          variationName: i.variationName,
-          addonNames: i.addonNames,
-          itemDiscountMinor: i.itemDiscountMinor,
-          notes: i.notes,
-        })),
         payments: input.payments,
       };
 
@@ -491,7 +558,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             body: JSON.stringify({
               type: 'CREATE_ORDER',
               clientUuid,
-              payload: syncPayload,
+              payload: {
+                ...baseSyncPayload,
+                items: evaluatedItems.map((e) => e.syncItemOnline),
+              },
             }),
           });
           constructedOrder.id = res.orderId;
@@ -509,12 +579,29 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Persist offline in IndexedDB and update local POS/KDS/Inventory state immediately
-      await saveLocalOrder(constructedOrder);
+      const offlineOrder: PosOrder = {
+        ...constructedOrder,
+        items: constructedOrder.items.map((it) => ({
+          ...it,
+          costSnapshot: it.costSnapshot
+            ? {
+                ...it.costSnapshot,
+                source: 'OFFLINE_CACHE',
+                ...(catalogCachedAt ? { catalogCachedAt } : {}),
+              }
+            : undefined,
+        })),
+      };
+      const offlineSyncPayload = {
+        ...baseSyncPayload,
+        items: evaluatedItems.map((e) => e.syncItemOffline),
+      };
+      await saveLocalOrder(offlineOrder);
       const queueItem: SyncQueueItem = {
         clientUuid,
         tenantId: tenant.id,
         type: 'CREATE_ORDER',
-        payload: syncPayload,
+        payload: offlineSyncPayload,
         status: 'PENDING',
         retryCount: 0,
         createdAt: nowIso,
@@ -522,19 +609,15 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       };
       await enqueueSyncItem(queueItem);
       setSyncQueue(await getSyncQueueByTenant(tenant.id));
-      setOrders((prev) => [constructedOrder, ...prev]);
+      setOrders((prev) => [offlineOrder, ...prev]);
 
-      // Update local ingredient cache for immediate offline stock visibility
+      // Update local ingredient cache for immediate offline stock visibility using validated unit conversions
       setIngredients((prevIngs) => {
         const nextIngs = prevIngs.map((ing) => ({ ...ing }));
-        for (const item of input.items) {
-          const prod = products.find((p) => p.id === item.productId);
-          if (!prod) continue;
-          for (const rec of prod.recipe) {
-            const target = nextIngs.find((i) => i.id === rec.ingredientId);
-            if (target) {
-              target.currentStock = Math.max(0, Number((target.currentStock - rec.quantity * item.quantity).toFixed(3)));
-            }
+        for (const ded of offlineStockDeductions) {
+          const target = nextIngs.find((i) => i.id === ded.ingredientId);
+          if (target) {
+            target.currentStock = Math.max(0, roundIngredientQuantity(target.currentStock - ded.totalQuantity));
           }
         }
         return nextIngs;
@@ -550,7 +633,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
       return constructedOrder;
     },
-    [user, tenant, tables, customers, products, isEffectivelyOnline, refreshData]
+    [user, tenant, tables, customers, products, ingredients, catalogCachedAt, isEffectivelyOnline, refreshData]
   );
 
   const updateKitchenStatus = useCallback(

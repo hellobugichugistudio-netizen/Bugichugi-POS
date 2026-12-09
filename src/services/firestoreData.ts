@@ -53,8 +53,31 @@ import type {
 } from '../types/domain';
 import { ApiError } from './api';
 import { isFirestoreTransientNetworkError } from '../utils/networkErrors';
+import {
+  computeRecipeVersion,
+  convertRecipeQuantityToIngredientUnit,
+  evaluateProductRecipeCost,
+  reconcileOfflineCostSnapshot,
+  roundIngredientQuantity,
+} from './recipeCosting';
 
 export { isFirestoreTransientNetworkError };
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 
 export interface FirestoreDriver {
   db: typeof db;
@@ -1186,6 +1209,15 @@ export async function fetchTenantSnapshotFromFirestore(user: UserAccount) {
       .map((d) => {
         const p = d.data();
         const rawRecipe = Array.isArray(p.recipe) ? (p.recipe as Array<{ ingredientId: string; ingredientName?: string; unit?: string; quantity: number }>) : [];
+        const mappedRecipe = rawRecipe.map((r) => {
+          const ing = ingMap.get(String(r.ingredientId));
+          return {
+            ingredientId: String(r.ingredientId),
+            ingredientName: r.ingredientName || ing?.name || '',
+            unit: typeof r.unit === 'string' && r.unit.trim() ? r.unit.trim() : ing?.unit || '',
+            quantity: Number(r.quantity || 0),
+          };
+        });
         return {
           id: String(p.id),
           tenantId,
@@ -1198,15 +1230,11 @@ export async function fetchTenantSnapshotFromFirestore(user: UserAccount) {
           costPriceMinor: Number(p.costPriceMinor || 0),
           variations: Array.isArray(p.variations) ? p.variations : [],
           addons: Array.isArray(p.addons) ? p.addons : [],
-          recipe: rawRecipe.map((r) => {
-            const ing = ingMap.get(String(r.ingredientId));
-            return {
-              ingredientId: String(r.ingredientId),
-              ingredientName: r.ingredientName || ing?.name || '',
-              unit: r.unit || ing?.unit || '',
-              quantity: Number(r.quantity || 0),
-            };
-          }),
+          recipe: mappedRecipe,
+          recipeVersion: computeRecipeVersion(
+            mappedRecipe,
+            typeof p.recipeVersion === 'string' ? p.recipeVersion : undefined
+          ),
           isAvailable: Boolean(p.isAvailable),
           isArchived: Boolean(p.isArchived),
         };
@@ -1410,12 +1438,47 @@ export async function createOrderAtomicInFirestore(
 
       const uniqueProdIds = Array.from(new Set(rawItems.map((it) => String(it.productId || '')).filter(Boolean)));
       const prodMap = new Map<string, DocumentData>();
+      const requiredIngredientIds = new Set<string>();
       for (const pid of uniqueProdIds) {
         const pSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'products', pid));
         if (!pSnap.exists()) {
           throw new ApiError(`Menu item ${pid} not found for this workspace.`, 400);
         }
-        prodMap.set(pid, pSnap.data());
+        const pData = pSnap.data();
+        if (pData.tenantId && String(pData.tenantId) !== tenantId) {
+          throw new ApiError(`Menu item ${pid} does not belong to this workspace.`, 403);
+        }
+        prodMap.set(pid, pData);
+        const rawRecipe = Array.isArray(pData.recipe) ? (pData.recipe as Array<{ ingredientId?: string }>) : [];
+        for (const r of rawRecipe) {
+          if (r && typeof r.ingredientId === 'string' && r.ingredientId.trim()) {
+            requiredIngredientIds.add(r.ingredientId.trim());
+          }
+        }
+      }
+
+      // Read all required ingredients INSIDE the same transaction before ANY writes
+      const ingRawMap = new Map<string, DocumentData>();
+      const ingModelMap = new Map<string, Ingredient>();
+      for (const ingId of requiredIngredientIds) {
+        const iSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'ingredients', ingId));
+        if (iSnap.exists()) {
+          const iData = iSnap.data();
+          if (iData.tenantId && String(iData.tenantId) !== tenantId) {
+            throw new ApiError(`Ingredient ${ingId} does not belong to this workspace.`, 403);
+          }
+          ingRawMap.set(ingId, iData);
+          ingModelMap.set(ingId, {
+            id: String(iData.id || ingId),
+            tenantId: String(iData.tenantId || tenantId),
+            name: String(iData.name || ingId),
+            unit: String(iData.unit || ''),
+            currentStock: Number(iData.currentStock || 0),
+            minStockLevel: Number(iData.minStockLevel || 0),
+            costPerUnitMinor: Number(iData.costPerUnitMinor ?? 0),
+            updatedAt: tsToIso(iData.updatedAt),
+          });
+        }
       }
 
       let tableNumber: string | null = null;
@@ -1430,8 +1493,11 @@ export async function createOrderAtomicInFirestore(
         if (cusSnap.exists()) customerSnapData = cusSnap.data();
       }
 
-      // Accumulate recipe deductions & read required ingredients before ANY writes
+      // Compute deterministic pricing, historical cost snapshots, and unit-converted stock deductions from the SAME recipe version
+      const nowIso = new Date().toISOString();
+      const currency = String(tData.currency || 'BDT');
       const ingredientDeductions = new Map<string, number>();
+      const warnings: string[] = [];
       let grossSubtotalMinor = 0;
       let itemDiscountsMinor = 0;
 
@@ -1462,16 +1528,63 @@ export async function createOrderAtomicInFirestore(
         const lineGross = (unitPriceMinor + addonTotalMinor) * qty;
         const itemDiscountMinor = Math.min(lineGross, Math.max(0, Math.round(Number(rawItem.itemDiscountMinor) || 0)));
         const lineTotalMinor = lineGross - itemDiscountMinor;
-        const costEstimateMinor = Number(prod.costPriceMinor || 0) * qty;
+
+        const mappedRecipe = recipe.map((r: { ingredientId?: string; ingredientName?: string; unit?: string; quantity?: number }) => {
+          const ingId = String(r.ingredientId || '').trim();
+          const ing = ingModelMap.get(ingId);
+          return {
+            ingredientId: ingId,
+            ingredientName: r.ingredientName || ing?.name,
+            unit: typeof r.unit === 'string' && r.unit.trim() ? r.unit.trim() : ing?.unit,
+            quantity: Number(r.quantity || 0),
+          };
+        });
+
+        const evaluation = evaluateProductRecipeCost(
+          {
+            id: productId,
+            tenantId: String(prod.tenantId || tenantId),
+            name: String(prod.name),
+            costPriceMinor: Number(prod.costPriceMinor || 0),
+            recipe: mappedRecipe,
+            recipeVersion: typeof prod.recipeVersion === 'string' ? prod.recipeVersion : undefined,
+          },
+          ingModelMap,
+          {
+            quantity: qty,
+            currency,
+            calculatedAt: nowIso,
+            source: 'SERVER_TRANSACTION',
+            tenantId,
+          }
+        );
+
+        const reconciled = reconcileOfflineCostSnapshot(
+          evaluation.snapshot,
+          rawItem.clientCostSnapshot,
+          qty,
+          String(prod.name)
+        );
+        const finalSnapshot = stripUndefinedDeep(reconciled.snapshot);
+
+        for (const w of finalSnapshot.warnings) {
+          if (!warnings.includes(w)) warnings.push(w);
+        }
+
+        for (const ded of evaluation.stockDeductions) {
+          ingredientDeductions.set(
+            ded.ingredientId,
+            roundIngredientQuantity((ingredientDeductions.get(ded.ingredientId) || 0) + ded.totalQuantity)
+          );
+        }
+
+        const costEstimateMinor =
+          finalSnapshot.method === 'RECIPE_BOM' || finalSnapshot.method === 'LEGACY_ESTIMATE'
+            ? finalSnapshot.totalCostMinor
+            : 0;
 
         grossSubtotalMinor += lineGross;
         itemDiscountsMinor += itemDiscountMinor;
-
-        for (const r of recipe as Array<{ ingredientId: string; quantity: number }>) {
-          if (r.ingredientId && Number(r.quantity) > 0) {
-            ingredientDeductions.set(r.ingredientId, (ingredientDeductions.get(r.ingredientId) || 0) + Number(r.quantity) * qty);
-          }
-        }
 
         return {
           id: `oit_${idx}_${clientUuid.slice(0, 8)}`,
@@ -1485,17 +1598,10 @@ export async function createOrderAtomicInFirestore(
           itemDiscountMinor,
           lineTotalMinor,
           costEstimateMinor,
+          costSnapshot: finalSnapshot,
           notes: typeof rawItem.notes === 'string' ? rawItem.notes.slice(0, 200) : '',
         };
       });
-
-      const ingMap = new Map<string, DocumentData>();
-      for (const ingId of ingredientDeductions.keys()) {
-        const iSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'ingredients', ingId));
-        if (iSnap.exists()) {
-          ingMap.set(ingId, iSnap.data());
-        }
-      }
 
       // Compute deterministic totals
       const netAfterItemDiscounts = Math.max(0, grossSubtotalMinor - itemDiscountsMinor);
@@ -1505,7 +1611,6 @@ export async function createOrderAtomicInFirestore(
       const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
       const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
 
-      const nowIso = new Date().toISOString();
       let paidMinor = 0;
       const validPayments = rawPayments
         .map((rp) => {
@@ -1530,13 +1635,12 @@ export async function createOrderAtomicInFirestore(
       const changeMinor = orderStatus === 'PAID' ? Math.max(0, paidMinor - totalMinor) : 0;
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
-      const warnings: string[] = [];
 
       // 3. Execute atomic writes
       for (const [ingId, deductQty] of ingredientDeductions.entries()) {
-        const ing = ingMap.get(ingId);
+        const ing = ingRawMap.get(ingId);
         if (!ing) continue;
-        const nextStock = Number((Number(ing.currentStock) - deductQty).toFixed(3));
+        const nextStock = roundIngredientQuantity(Number(ing.currentStock) - deductQty);
         if (nextStock < 0) {
           warnings.push(`Inventory warning on ${ing.name}: deducted ${deductQty} ${ing.unit} below zero (${nextStock}).`);
         }
@@ -1841,28 +1945,92 @@ export async function handleFirestoreRequest<T>(
       const memberUids = Array.isArray(order.memberUids) ? order.memberUids : [ownerUid];
 
       const reversals = new Map<string, number>();
+      const legacyItemsToInspect: Array<{ productId: string; quantity: number }> = [];
+
       if (shouldReverse && Array.isArray(order.items)) {
-        for (const it of order.items as Array<{ productId: string; quantity: number }>) {
-          const pSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'products', it.productId));
-          if (!pSnap.exists()) continue;
-          const recs = Array.isArray(pSnap.data().recipe) ? pSnap.data().recipe : [];
-          for (const r of recs as Array<{ ingredientId: string; quantity: number }>) {
-            reversals.set(r.ingredientId, (reversals.get(r.ingredientId) || 0) + Number(r.quantity) * Number(it.quantity));
+        for (const it of order.items as Array<{
+          productId: string;
+          quantity: number;
+          costSnapshot?: {
+            ingredientBreakdown?: Array<{
+              ingredientId?: string;
+              convertedQuantity?: number | null;
+            }>;
+          };
+        }>) {
+          const itemQty = Math.max(1, Math.floor(Number(it.quantity) || 1));
+          if (it.costSnapshot) {
+            const snapshotLines = it.costSnapshot.ingredientBreakdown || [];
+            // Reverse using exact historical unit-converted quantities from the order's frozen recipe version
+            for (const line of snapshotLines) {
+              if (
+                line &&
+                typeof line.ingredientId === 'string' &&
+                line.ingredientId &&
+                typeof line.convertedQuantity === 'number' &&
+                Number.isFinite(line.convertedQuantity) &&
+                line.convertedQuantity > 0
+              ) {
+                reversals.set(
+                  line.ingredientId,
+                  roundIngredientQuantity((reversals.get(line.ingredientId) || 0) + line.convertedQuantity * itemQty)
+                );
+              }
+            }
+          } else {
+            legacyItemsToInspect.push({ productId: it.productId, quantity: itemQty });
           }
         }
       }
 
+      const legacyRecipePairs: Array<{ ingredientId: string; quantity: number; recipeUnit?: string }> = [];
+      for (const leg of legacyItemsToInspect) {
+        const pSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'products', leg.productId));
+        if (!pSnap.exists()) continue;
+        const recs = Array.isArray(pSnap.data().recipe) ? pSnap.data().recipe : [];
+        for (const r of recs as Array<{ ingredientId: string; unit?: string; quantity: number }>) {
+          if (r.ingredientId && Number(r.quantity) > 0) {
+            legacyRecipePairs.push({
+              ingredientId: r.ingredientId,
+              quantity: Number(r.quantity) * leg.quantity,
+              recipeUnit: typeof r.unit === 'string' ? r.unit : undefined,
+            });
+          }
+        }
+      }
+
+      const allReverseIngredientIds = new Set<string>([
+        ...reversals.keys(),
+        ...legacyRecipePairs.map((p) => p.ingredientId),
+      ]);
+
       const ingDocs = new Map<string, DocumentData>();
-      for (const ingId of reversals.keys()) {
+      for (const ingId of allReverseIngredientIds) {
         const iSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId, 'ingredients', ingId));
         if (iSnap.exists()) ingDocs.set(ingId, iSnap.data());
+      }
+
+      for (const pair of legacyRecipePairs) {
+        const ing = ingDocs.get(pair.ingredientId);
+        if (!ing) continue;
+        const conv = convertRecipeQuantityToIngredientUnit(
+          pair.quantity,
+          pair.recipeUnit || String(ing.unit || ''),
+          String(ing.unit || '')
+        );
+        if (conv.ok && conv.convertedQuantity !== null) {
+          reversals.set(
+            pair.ingredientId,
+            roundIngredientQuantity((reversals.get(pair.ingredientId) || 0) + conv.convertedQuantity)
+          );
+        }
       }
 
       for (const [ingId, delta] of reversals.entries()) {
         const ing = ingDocs.get(ingId);
         if (!ing) continue;
         tx.update(fs.doc(fs.db, 'tenants', tenantId, 'ingredients', ingId), {
-          currentStock: Number((Number(ing.currentStock) + delta).toFixed(3)),
+          currentStock: roundIngredientQuantity(Number(ing.currentStock) + delta),
           updatedAt: fs.serverTimestamp(),
         });
         const movId = `mov_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -2016,9 +2184,14 @@ export async function handleFirestoreRequest<T>(
     const existing = await fs.getDoc(prodRef);
 
     const recipe = Array.isArray(body.recipe)
-      ? (body.recipe as Array<{ ingredientId: string; quantity: number }>)
+      ? (body.recipe as Array<{ ingredientId: string; unit?: string; quantity: number }>)
           .filter((r) => r.ingredientId && Number(r.quantity) > 0)
-          .map((r) => ({ ingredientId: r.ingredientId, quantity: Number(r.quantity) }))
+          .slice(0, 30)
+          .map((r) => ({
+            ingredientId: String(r.ingredientId).slice(0, 128),
+            quantity: roundIngredientQuantity(Number(r.quantity)),
+            ...(typeof r.unit === 'string' && r.unit.trim() ? { unit: r.unit.trim().slice(0, 24) } : {}),
+          }))
       : [];
 
     if (existing.exists()) {
@@ -2667,10 +2840,14 @@ export async function handleFirestoreRequest<T>(
       const ref = fs.doc(fs.db, 'tenants', tenantId, 'products', id);
       const snap = await fs.getDoc(ref);
       const recipe = Array.isArray(prod.recipe)
-        ? (prod.recipe as Array<{ ingredientId: string; quantity: number }>)
+        ? (prod.recipe as Array<{ ingredientId: string; unit?: string; quantity: number }>)
             .filter((r) => r.ingredientId && Number(r.quantity) > 0)
             .slice(0, 30)
-            .map((r) => ({ ingredientId: String(r.ingredientId).slice(0, 128), quantity: Number(r.quantity) }))
+            .map((r) => ({
+              ingredientId: String(r.ingredientId).slice(0, 128),
+              quantity: roundIngredientQuantity(Number(r.quantity)),
+              ...(typeof r.unit === 'string' && r.unit.trim() ? { unit: r.unit.trim().slice(0, 24) } : {}),
+            }))
         : [];
       const payloadProd = {
         categoryId,
@@ -2846,10 +3023,10 @@ export async function handleFirestoreRequest<T>(
         sku: 'SKU-STR-01',
         regularPriceMinor: 34000,
         sellingPriceMinor: 32000,
-        costPriceMinor: 13000,
+        costPriceMinor: 11140,
         recipe: [
-          { ingredientId: ingIds.chicken, quantity: 0.18 },
-          { ingredientId: ingIds.buns, quantity: 1 },
+          { ingredientId: ingIds.chicken, unit: 'kg', quantity: 0.18 },
+          { ingredientId: ingIds.buns, unit: 'pcs', quantity: 1 },
         ],
       },
       {
@@ -2859,10 +3036,10 @@ export async function handleFirestoreRequest<T>(
         sku: 'SKU-STR-02',
         regularPriceMinor: 52000,
         sellingPriceMinor: 48000,
-        costPriceMinor: 21500,
+        costPriceMinor: 22165,
         recipe: [
-          { ingredientId: ingIds.rice, quantity: 0.25 },
-          { ingredientId: ingIds.beef, quantity: 0.22 },
+          { ingredientId: ingIds.rice, unit: 'kg', quantity: 0.25 },
+          { ingredientId: ingIds.beef, unit: 'kg', quantity: 0.22 },
         ],
       },
       {
@@ -2872,10 +3049,10 @@ export async function handleFirestoreRequest<T>(
         sku: 'SKU-STR-03',
         regularPriceMinor: 38000,
         sellingPriceMinor: 36000,
-        costPriceMinor: 14500,
+        costPriceMinor: 13230,
         recipe: [
-          { ingredientId: ingIds.rice, quantity: 0.22 },
-          { ingredientId: ingIds.chicken, quantity: 0.2 },
+          { ingredientId: ingIds.rice, unit: 'kg', quantity: 0.22 },
+          { ingredientId: ingIds.chicken, unit: 'kg', quantity: 0.2 },
         ],
       },
       {
@@ -2885,10 +3062,10 @@ export async function handleFirestoreRequest<T>(
         sku: 'SKU-STR-04',
         regularPriceMinor: 82000,
         sellingPriceMinor: 79000,
-        costPriceMinor: 29000,
+        costPriceMinor: 20500,
         recipe: [
-          { ingredientId: ingIds.chicken, quantity: 0.15 },
-          { ingredientId: ingIds.cheese, quantity: 0.14 },
+          { ingredientId: ingIds.chicken, unit: 'kg', quantity: 0.15 },
+          { ingredientId: ingIds.cheese, unit: 'kg', quantity: 0.14 },
         ],
       },
       {
@@ -2898,8 +3075,8 @@ export async function handleFirestoreRequest<T>(
         sku: 'SKU-STR-05',
         regularPriceMinor: 26000,
         sellingPriceMinor: 24000,
-        costPriceMinor: 6500,
-        recipe: [{ ingredientId: ingIds.coffee, quantity: 0.025 }],
+        costPriceMinor: 3500,
+        recipe: [{ ingredientId: ingIds.coffee, unit: 'kg', quantity: 0.025 }],
       },
     ];
 
