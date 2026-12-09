@@ -125,3 +125,23 @@ export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
   }
   return <>{children}</>;
 }
+
+
+/** Restricts workspace payment configuration to trusted operational roles. */
+export function RequirePaymentSettingsRole({ children }: { children: React.ReactNode }) {
+  const { user, firebaseUser, isAuthReady } = useAuth();
+  if (!isAuthReady) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center text-xs text-neutral-500">
+        Verifying payment settings access...
+      </div>
+    );
+  }
+  if (!firebaseUser || !user) {
+    return <Navigate to={firebaseUser ? '/workspaces' : '/auth/login'} replace />;
+  }
+  if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
+    return <Navigate to="/pos" replace />;
+  }
+  return <>{children}</>;
+}

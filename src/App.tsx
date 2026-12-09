@@ -6,6 +6,7 @@ import {
   RequireAuthenticatedGoogle,
   RequirePosAuth,
   RequireSuperAdmin,
+  RequirePaymentSettingsRole,
 } from './components/RouteGuards';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './pages/public/LandingPage';
@@ -29,6 +30,7 @@ import { CustomersCrmPage } from './pages/pos/CustomersCrmPage';
 import { StaffManagementPage } from './pages/pos/StaffManagementPage';
 import { FinanceReportsPage } from './pages/pos/FinanceReportsPage';
 import { OfflineSyncPage } from './pages/pos/OfflineSyncPage';
+import { PaymentSettingsPage } from './pages/pos/PaymentSettingsPage';
 import { SuperAdminWorkspace } from './pages/admin/SuperAdminWorkspace';
 
 export default function App() {
@@ -74,6 +76,7 @@ export default function App() {
               <Route path="reports" element={<FinanceReportsPage />} />
               <Route path="sync" element={<OfflineSyncPage />} />
               <Route path="profile" element={<AccountProfilePage />} />
+              <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
             </Route>
 
             <Route
