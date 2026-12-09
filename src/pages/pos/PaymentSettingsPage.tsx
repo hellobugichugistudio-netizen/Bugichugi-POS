@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   Bell,
   Building2,
   CheckCircle2,
@@ -11,13 +10,14 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
+import type { ComponentType } from 'react';
 
 type Provider = {
   id: string;
   name: string;
   description: string;
   integration: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
   readiness: string;
 };
 
