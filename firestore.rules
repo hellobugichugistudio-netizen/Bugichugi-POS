@@ -341,7 +341,7 @@ service cloud.firestore {
           'orderType', 'tableId', 'tableNumber', 'guestCount', 'customerId', 'customerName',
           'staffId', 'staffName', 'items', 'subtotalMinor', 'itemDiscountsMinor',
           'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor',
-          'paidMinor', 'changeMinor', 'payments', 'status', 'kitchenStatus',
+          'paidMinor', 'changeMinor', 'payments', 'status', 'paymentStatus', 'settlementRequestIds', 'kitchenStatus',
           'priority', 'notes', 'stockDeducted', 'stockReversed', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id.size() <= 128
@@ -370,6 +370,8 @@ service cloud.firestore {
         && data.changeMinor is number && data.changeMinor >= 0
         && data.payments is list && data.payments.size() <= 20
         && data.status in ['OPEN', 'PAID', 'PARTIAL', 'VOIDED', 'REFUNDED']
+        && (!('paymentStatus' in data) || data.paymentStatus in ['UNPAID', 'PARTIALLY_PAID', 'PAID'])
+        && (!('settlementRequestIds' in data) || (data.settlementRequestIds is list && data.settlementRequestIds.size() <= 100))
         && data.kitchenStatus in ['PENDING', 'PREPARING', 'READY', 'SERVED', 'CANCELLED']
         && data.priority in ['NORMAL', 'HIGH']
         && data.notes is string && data.notes.size() <= 400
@@ -904,7 +906,7 @@ service cloud.firestore {
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
                 // Settle Payment Transition
-                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'updatedAt'])) ||
+                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'settlementRequestIds', 'updatedAt'])) ||
                 // Manager Refund / Void Transition
                 (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
               )

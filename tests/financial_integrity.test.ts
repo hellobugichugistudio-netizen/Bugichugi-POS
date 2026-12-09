@@ -360,6 +360,94 @@ function makeUser(role: UserAccount['role'], tenantId = 'tenant_fin_test'): User
   };
 }
 
+describe('Payment Settlement Integrity — Phase 01', () => {
+  let mem: ReturnType<typeof seedKitchenTenant>;
+
+  beforeEach(() => {
+    mem = seedKitchenTenant();
+    setFirestoreDriverForTesting(mem.driver);
+  });
+
+  afterEach(() => {
+    setFirestoreDriverForTesting(null);
+  });
+
+  async function createUnpaidOrder() {
+    const cashier = makeUser('CASHIER');
+    const created = await createOrderAtomicInFirestore(cashier, 'tenant_fin_test', {
+      clientUuid: `pay_test_${crypto.randomUUID()}`,
+      orderType: 'TAKEAWAY',
+      items: [{ productId: 'prod_smash', quantity: 1 }],
+      payments: [],
+    });
+    return { cashier, order: mem.store.get(`tenants/tenant_fin_test/orders/${created.orderId}`) as Record<string, unknown> };
+  }
+
+  it('rejects invalid methods, fractional amounts and overpayments', async () => {
+    const { cashier, order } = await createUnpaidOrder();
+    const orderId = String(order.id);
+    const due = Number(order.totalMinor);
+    await assert.rejects(() => handleFirestoreRequest(
+      `/pos/orders/${orderId}/settle`,
+      { method: 'POST', body: JSON.stringify({ idempotencyKey: 'settle_invalid_method_001', payments: [{ method: 'CRYPTO', amountMinor: 10 }] }) },
+      cashier
+    ), (err: unknown) => (err as { status?: number })?.status === 400);
+    await assert.rejects(() => handleFirestoreRequest(
+      `/pos/orders/${orderId}/settle`,
+      { method: 'POST', body: JSON.stringify({ idempotencyKey: 'settle_fraction_001', payments: [{ method: 'CASH', amountMinor: 10.5 }] }) },
+      cashier
+    ), (err: unknown) => (err as { status?: number })?.status === 400);
+    await assert.rejects(() => handleFirestoreRequest(
+      `/pos/orders/${orderId}/settle`,
+      { method: 'POST', body: JSON.stringify({ idempotencyKey: 'settle_overpay_001', payments: [{ method: 'CASH', amountMinor: due + 1 }] }) },
+      cashier
+    ), (err: unknown) => (err as { status?: number })?.status === 400);
+    const unchanged = mem.store.get(`tenants/tenant_fin_test/orders/${orderId}`)!;
+    assert.equal(unchanged.paidMinor, 0);
+    assert.equal(unchanged.status, 'OPEN');
+  });
+
+  it('records partial payment separately and deduplicates a retried settlement request', async () => {
+    const { cashier, order } = await createUnpaidOrder();
+    const orderId = String(order.id);
+    const half = Math.floor(Number(order.totalMinor) / 2);
+    const request = {
+      method: 'POST',
+      body: JSON.stringify({ idempotencyKey: 'settle_partial_request_001', payments: [{ method: 'BKASH', amountMinor: half, reference: 'MANUAL-REF' }] }),
+    };
+    const first = await handleFirestoreRequest<{ paymentStatus: string; paidMinor: number }>(`/pos/orders/${orderId}/settle`, request, cashier);
+    assert.equal(first.paymentStatus, 'PARTIALLY_PAID');
+    const saved = mem.store.get(`tenants/tenant_fin_test/orders/${orderId}`)!;
+    assert.equal(saved.status, 'OPEN');
+    assert.equal(saved.paymentStatus, 'PARTIALLY_PAID');
+    assert.equal((saved.payments as Array<Record<string, unknown>>)[0].verificationStatus, 'MANUAL_RECORDED');
+
+    const retry = await handleFirestoreRequest<{ deduplicated?: boolean }>(`/pos/orders/${orderId}/settle`, request, cashier);
+    assert.equal(retry.deduplicated, true);
+    const afterRetry = mem.store.get(`tenants/tenant_fin_test/orders/${orderId}`)!;
+    assert.equal(afterRetry.paidMinor, half);
+    assert.equal((afterRetry.payments as unknown[]).length, 1);
+  });
+
+  it('marks the order paid only when the exact remaining balance is settled', async () => {
+    const { cashier, order } = await createUnpaidOrder();
+    const orderId = String(order.id);
+    const due = Number(order.totalMinor);
+    const half = Math.floor(due / 2);
+    await handleFirestoreRequest(`/pos/orders/${orderId}/settle`, {
+      method: 'POST',
+      body: JSON.stringify({ idempotencyKey: 'settle_first_half_001', payments: [{ method: 'CASH', amountMinor: half }] }),
+    }, cashier);
+    const finalResult = await handleFirestoreRequest<{ status: string; paymentStatus: string; paidMinor: number }>(`/pos/orders/${orderId}/settle`, {
+      method: 'POST',
+      body: JSON.stringify({ idempotencyKey: 'settle_final_part_001', payments: [{ method: 'CASH', amountMinor: due - half }] }),
+    }, cashier);
+    assert.equal(finalResult.status, 'PAID');
+    assert.equal(finalResult.paymentStatus, 'PAID');
+    assert.equal(finalResult.paidMinor, due);
+  });
+});
+
 describe('Financial Integrity — Historical Snapshots, Price Changes & Recipe Revisions', () => {
   let mem: ReturnType<typeof seedKitchenTenant>;
 
