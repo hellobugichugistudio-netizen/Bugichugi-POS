@@ -6,6 +6,7 @@ import {
   RequireAuthenticatedGoogle,
   RequirePosAuth,
   RequireSuperAdmin,
+  RequirePaymentSettingsRole,
 } from './components/RouteGuards';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './pages/public/LandingPage';
@@ -75,7 +76,7 @@ export default function App() {
               <Route path="reports" element={<FinanceReportsPage />} />
               <Route path="sync" element={<OfflineSyncPage />} />
               <Route path="profile" element={<AccountProfilePage />} />
-              <Route path="settings/payments" element={<PaymentSettingsPage />} />
+              <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
             </Route>
 
             <Route
