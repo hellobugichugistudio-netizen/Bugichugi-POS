@@ -87,18 +87,20 @@ export function TablesPage() {
     setErrorMsg('');
     try {
       const splitPrefix = 'MANUAL-SPLIT';
-      const perSplitMinor = Math.ceil(activeOrder.totalMinor / Math.max(1, splitCount));
-      const payments = Array.from({ length: Math.max(1, splitCount) }).map((_, i) => ({
+      const outstandingMinor = Math.max(0, activeOrder.totalMinor - activeOrder.paidMinor);
+      if (outstandingMinor <= 0) throw new Error('This table bill has no outstanding balance.');
+      const splitTotal = Math.max(1, splitCount);
+      const perSplitMinor = Math.floor(outstandingMinor / splitTotal);
+      const remainderMinor = outstandingMinor - perSplitMinor * splitTotal;
+      const payments = Array.from({ length: splitTotal }).map((_, i) => ({
         method: settleMethod,
-        amountMinor:
-          i === splitCount - 1
-            ? Math.max(0, activeOrder.totalMinor - perSplitMinor * (splitCount - 1))
-            : perSplitMinor,
+        amountMinor: perSplitMinor + (i === splitTotal - 1 ? remainderMinor : 0),
         reference: `${splitPrefix}-${i + 1}`,
       }));
+      const idempotencyKey = `settle_${activeOrder.id}_${Date.parse(activeOrder.updatedAt) || 0}`;
       await apiRequest(`/pos/orders/${activeOrder.id}/settle`, {
         method: 'POST',
-        body: JSON.stringify({ payments }),
+        body: JSON.stringify({ idempotencyKey, payments }),
       });
       setStatusMsg(`Settled ${activeOrder.orderNumber} (${splitCount} split payment${splitCount > 1 ? 's' : ''}).`);
       setSelectedTable(null);
