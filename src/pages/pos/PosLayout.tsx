@@ -21,6 +21,7 @@ import {
   Moon,
   Shield,
   UserCircle,
+  Settings2,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
@@ -46,6 +47,7 @@ const NAV_ITEMS: Array<{
   { to: '/pos/reports', label: 'Finance & Reports', icon: BarChart3, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
   { to: '/pos/sync', label: 'Offline Sync Engine', icon: Wifi, roles: ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
   { to: '/pos/profile', label: 'Account Profile', icon: UserCircle, roles: ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
+  { to: '/pos/settings/payments', label: 'Payment Settings', icon: Settings2, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
 ];
 
 export function PosLayout() {
