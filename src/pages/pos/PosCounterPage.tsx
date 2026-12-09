@@ -484,16 +484,12 @@ export function PosCounterPage() {
     setSettleSubmitting(true);
     try {
       const refPrefix = 'MANUAL-SETTLE';
+      const idempotencyKey = `settle_${settleTarget.id}_${Date.parse(settleTarget.updatedAt) || 0}`;
       await apiRequest(`/pos/orders/${settleTarget.id}/settle`, {
         method: 'POST',
         body: JSON.stringify({
-          payments: [
-            {
-              method: settleMethod,
-              amountMinor: balanceDueMinor,
-              reference: `${refPrefix}-${settleMethod}`,
-            },
-          ],
+          idempotencyKey,
+          payments: [{ method: settleMethod, amountMinor: balanceDueMinor, reference: `${refPrefix}-${settleMethod}` }],
         }),
       });
       setFeedback({ type: 'success', text: `Order ${settleTarget.orderNumber} settled via ${settleMethod}.` });
