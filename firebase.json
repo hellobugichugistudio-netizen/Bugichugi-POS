@@ -1,0 +1,12 @@
+{
+  "functions": {
+    "source": "functions",
+    "runtime": "nodejs20"
+  },
+  "firestore": [
+    {
+      "database": "ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd",
+      "rules": "firestore.rules"
+    }
+  ]
+}
