@@ -903,6 +903,7 @@ service cloud.firestore {
           && !incoming().diff(existing()).affectedKeys().hasAny([
             'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'settlementRequestIds'
           ])
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['status']) || incoming().status in ['VOIDED', 'REFUNDED'])
           && (
             (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
               'memberUids', 'invitedEmails', 'kitchenStatus', 'status', 'stockReversed', 'updatedAt'
@@ -920,6 +921,19 @@ service cloud.firestore {
             )
           );
         allow delete: if false;
+      }
+
+      // Immutable server-created payment ledger. Tenant members may read;
+      // only Admin SDK writes from the trusted settlement function are allowed.
+      match /payments/{paymentId} {
+        allow get, list: if isValidId(tenantId) && isValidId(paymentId)
+          && isVerifiedUser() && isTenantMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      // Idempotency request documents are private server state.
+      match /settlementRequests/{requestId} {
+        allow read, write: if false;
       }
 
       match /idempotency/{clientUuid} {
