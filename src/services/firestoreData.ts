@@ -1389,7 +1389,8 @@ export async function createOrderAtomicInFirestore(
   const notes = typeof body.notes === 'string' ? body.notes.slice(0, 400) : '';
   const priority = body.priority === 'HIGH' ? 'HIGH' : 'NORMAL';
   const holdOpen = Boolean(body.holdOpen);
-  const rawPayments = Array.isArray(body.payments) ? (body.payments as Array<Record<string, unknown>>) : [];
+  // Payment payloads are intents only; this client-side create path must never
+  // write payment totals or payment records to Firestore.
 
   const path = `tenants/${tenantId}/orders`;
   const idempRef = fs.doc(fs.db, 'tenants', tenantId, 'idempotency', clientUuid);
@@ -1612,28 +1613,10 @@ export async function createOrderAtomicInFirestore(
       const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
       const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
 
-      let paidMinor = 0;
-      const validPayments = rawPayments
-        .map((rp) => {
-          const amt = Math.max(0, Math.round(Number(rp.amountMinor) || 0));
-          if (amt <= 0) return null;
-          const method = ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'].includes(String(rp.method))
-            ? String(rp.method)
-            : 'CASH';
-          paidMinor += amt;
-          return {
-            id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-            method,
-            amountMinor: amt,
-            reference: typeof rp.reference === 'string' && rp.reference ? rp.reference.slice(0, 100) : `MANUAL-${method}`,
-            isManualRecord: method !== 'CASH',
-            recordedAt: nowIso,
-          };
-        })
-        .filter((p): p is NonNullable<typeof p> => p !== null);
-
-      const orderStatus = !holdOpen && paidMinor >= totalMinor ? 'PAID' : 'OPEN';
-      const changeMinor = orderStatus === 'PAID' ? Math.max(0, paidMinor - totalMinor) : 0;
+      const paidMinor = 0;
+      const validPayments: Array<Record<string, unknown>> = [];
+      const orderStatus = 'OPEN';
+      const changeMinor = 0;
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
 
@@ -1691,10 +1674,11 @@ export async function createOrderAtomicInFirestore(
         taxMinor,
         serviceChargeMinor,
         totalMinor,
-        paidMinor,
-        changeMinor,
-        payments: validPayments,
-        status: orderStatus,
+        paidMinor: 0,
+        changeMinor: 0,
+        payments: [],
+        paymentStatus: 'UNPAID',
+        status: 'OPEN',
         kitchenStatus: 'PENDING',
         priority,
         notes,
