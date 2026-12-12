@@ -15,7 +15,8 @@ import type {
   TenantBusiness,
 } from '../types/domain';
 import { ApiError, registerApiTransport, setActiveSessionUser, setAuthToken } from '../services/api';
-import { auth, googleProvider, BOOTSTRAP_OWNER_EMAIL, ensureAuthPersistence } from '../services/firebase';
+import { auth, app, googleProvider, BOOTSTRAP_OWNER_EMAIL, ensureAuthPersistence } from '../services/firebase';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   checkFirestoreHealth,
   claimProductionSuperAdmin,
@@ -112,6 +113,12 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   supportEmail: 'hello.bugichugistudio@gmail.com',
 };
 
+const paymentFunctions = getFunctions(app, 'asia-south1');
+const settlePosOrderCallable = httpsCallable<
+  { tenantId: string; orderId: string; idempotencyKey: string; payments: Array<{ method: string; amountMinor: number; reference?: string }> },
+  { ok: boolean; status: string; paymentStatus: string; paidMinor: number; changeMinor: number; deduplicated?: boolean }
+>(paymentFunctions, 'settlePosOrder');
+
 // Register Cloud Firestore transport once on module load
 registerApiTransport(async <T,>(path: string, options: RequestInit, sessionUser: UserAccount | null): Promise<T> => {
   const method = (options.method || 'GET').toUpperCase();
@@ -136,6 +143,27 @@ registerApiTransport(async <T,>(path: string, options: RequestInit, sessionUser:
   if (!sessionUser) {
     throw new ApiError('Authentication required.', 401);
   }
+
+  // Payment settlement is server-authoritative. Never route this mutation through
+  // the client Firestore handler.
+  const settleMatch = path.match(/^\/pos\/orders\/([^/]+)\/settle$/);
+  if (settleMatch && method === 'POST') {
+    if (!sessionUser.tenantId) throw new ApiError('Select a business workspace before settling payments.', 400);
+    let body: Record<string, unknown> = {};
+    try {
+      body = options.body ? JSON.parse(String(options.body)) as Record<string, unknown> : {};
+    } catch {
+      throw new ApiError('Invalid payment request payload.', 400);
+    }
+    const response = await settlePosOrderCallable({
+      tenantId: sessionUser.tenantId,
+      orderId: settleMatch[1],
+      idempotencyKey: String(body.idempotencyKey || ''),
+      payments: Array.isArray(body.payments) ? body.payments as Array<{ method: string; amountMinor: number; reference?: string }> : [],
+    });
+    return response.data as T;
+  }
+
   return handleFirestoreRequest<T>(path, options, sessionUser);
 });
 

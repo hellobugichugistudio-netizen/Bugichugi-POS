@@ -341,7 +341,7 @@ service cloud.firestore {
           'orderType', 'tableId', 'tableNumber', 'guestCount', 'customerId', 'customerName',
           'staffId', 'staffName', 'items', 'subtotalMinor', 'itemDiscountsMinor',
           'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor',
-          'paidMinor', 'changeMinor', 'payments', 'status', 'kitchenStatus',
+          'paidMinor', 'changeMinor', 'payments', 'status', 'paymentStatus', 'settlementRequestIds', 'kitchenStatus',
           'priority', 'notes', 'stockDeducted', 'stockReversed', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id.size() <= 128
@@ -370,6 +370,8 @@ service cloud.firestore {
         && data.changeMinor is number && data.changeMinor >= 0
         && data.payments is list && data.payments.size() <= 20
         && data.status in ['OPEN', 'PAID', 'PARTIAL', 'VOIDED', 'REFUNDED']
+        && (!('paymentStatus' in data) || data.paymentStatus in ['UNPAID', 'PARTIALLY_PAID', 'PAID'])
+        && (!('settlementRequestIds' in data) || (data.settlementRequestIds is list && data.settlementRequestIds.size() <= 100))
         && data.kitchenStatus in ['PENDING', 'PREPARING', 'READY', 'SERVED', 'CANCELLED']
         && data.priority in ['NORMAL', 'HIGH']
         && data.notes is string && data.notes.size() <= 400
@@ -885,6 +887,13 @@ service cloud.firestore {
           && incoming().id == orderId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
+          // Client-created orders must always begin unpaid. Only the trusted
+          // Admin SDK callable may write settlement totals or payment records.
+          && incoming().paidMinor == 0
+          && incoming().changeMinor == 0
+          && incoming().payments.size() == 0
+          && incoming().status == 'OPEN'
+          && (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'UNPAID')
           && !exists(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && (isAdmin() || isTenantCashierOrAbove(tenantId));
@@ -896,21 +905,42 @@ service cloud.firestore {
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
+          // Payment totals, embedded payment records and idempotency state are
+          // writable only by the trusted Admin SDK settlement function.
+          && !incoming().diff(existing()).affectedKeys().hasAny([
+            'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'settlementRequestIds'
+          ])
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['status']) || incoming().status in ['VOIDED', 'REFUNDED'])
           && (
-            isAdmin() ||
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'invitedEmails', 'kitchenStatus', 'status', 'stockReversed', 'updatedAt'
+            ])) ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
             (
               !(existing().status in ['VOIDED', 'REFUNDED']) && (
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
-                // Settle Payment Transition
-                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'updatedAt'])) ||
-                // Manager Refund / Void Transition
-                (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
+                // Manager Refund / Void Transition — status can only move to a terminal non-payment state.
+                (isTenantManager(tenantId)
+                  && incoming().status in ['VOIDED', 'REFUNDED']
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
               )
             )
           );
         allow delete: if false;
+      }
+
+      // Immutable server-created payment ledger. Tenant members may read;
+      // only Admin SDK writes from the trusted settlement function are allowed.
+      match /payments/{paymentId} {
+        allow get, list: if isValidId(tenantId) && isValidId(paymentId)
+          && isVerifiedUser() && isTenantMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      // Idempotency request documents are private server state.
+      match /settlementRequests/{requestId} {
+        allow read, write: if false;
       }
 
       match /idempotency/{clientUuid} {

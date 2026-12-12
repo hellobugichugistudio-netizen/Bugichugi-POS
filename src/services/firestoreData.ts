@@ -223,6 +223,7 @@ function hydrateOrderDoc(d: DocumentData): PosOrder {
     changeMinor: Number(d.changeMinor || 0),
     payments: Array.isArray(d.payments) ? d.payments : [],
     status: (String(d.status || 'PAID') === 'PARTIAL' ? 'OPEN' : String(d.status || 'PAID')) as PosOrder['status'],
+    paymentStatus: (String(d.paymentStatus || (Number(d.paidMinor || 0) >= Number(d.totalMinor || 0) ? 'PAID' : Number(d.paidMinor || 0) > 0 ? 'PARTIALLY_PAID' : 'UNPAID'))) as PosOrder['paymentStatus'],
     kitchenStatus: String(d.kitchenStatus || 'PENDING') as KitchenStatus,
     priority: (d.priority === 'HIGH' ? 'HIGH' : 'NORMAL'),
     notes: String(d.notes || ''),
@@ -1387,8 +1388,8 @@ export async function createOrderAtomicInFirestore(
   const billDiscountMinor = Math.max(0, Math.round(Number(body.billDiscountMinor) || 0));
   const notes = typeof body.notes === 'string' ? body.notes.slice(0, 400) : '';
   const priority = body.priority === 'HIGH' ? 'HIGH' : 'NORMAL';
-  const holdOpen = Boolean(body.holdOpen);
-  const rawPayments = Array.isArray(body.payments) ? (body.payments as Array<Record<string, unknown>>) : [];
+  // Payment payloads are intents only; this client-side create path must never
+  // write payment totals or payment records to Firestore.
 
   const path = `tenants/${tenantId}/orders`;
   const idempRef = fs.doc(fs.db, 'tenants', tenantId, 'idempotency', clientUuid);
@@ -1611,28 +1612,6 @@ export async function createOrderAtomicInFirestore(
       const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
       const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
 
-      let paidMinor = 0;
-      const validPayments = rawPayments
-        .map((rp) => {
-          const amt = Math.max(0, Math.round(Number(rp.amountMinor) || 0));
-          if (amt <= 0) return null;
-          const method = ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'].includes(String(rp.method))
-            ? String(rp.method)
-            : 'CASH';
-          paidMinor += amt;
-          return {
-            id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-            method,
-            amountMinor: amt,
-            reference: typeof rp.reference === 'string' && rp.reference ? rp.reference.slice(0, 100) : `MANUAL-${method}`,
-            isManualRecord: method !== 'CASH',
-            recordedAt: nowIso,
-          };
-        })
-        .filter((p): p is NonNullable<typeof p> => p !== null);
-
-      const orderStatus = !holdOpen && paidMinor >= totalMinor ? 'PAID' : 'OPEN';
-      const changeMinor = orderStatus === 'PAID' ? Math.max(0, paidMinor - totalMinor) : 0;
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
 
@@ -1690,10 +1669,11 @@ export async function createOrderAtomicInFirestore(
         taxMinor,
         serviceChargeMinor,
         totalMinor,
-        paidMinor,
-        changeMinor,
-        payments: validPayments,
-        status: orderStatus,
+        paidMinor: 0,
+        changeMinor: 0,
+        payments: [],
+        paymentStatus: 'UNPAID',
+        status: 'OPEN',
         kitchenStatus: 'PENDING',
         priority,
         notes,
@@ -1713,17 +1693,9 @@ export async function createOrderAtomicInFirestore(
 
       if (tableId && orderType === 'DINE_IN') {
         tx.update(fs.doc(fs.db, 'tenants', tenantId, 'tables', tableId), {
-          status: orderStatus === 'PAID' ? 'AVAILABLE' : 'OCCUPIED',
-          guestCount: orderStatus === 'PAID' ? 0 : guestCount,
-          activeOrderId: orderStatus === 'PAID' ? null : orderId,
-          updatedAt: fs.serverTimestamp(),
-        });
-      }
-
-      if (customerId && customerSnapData && orderStatus === 'PAID') {
-        const earnedPoints = Math.floor(totalMinor / 10000);
-        tx.update(fs.doc(fs.db, 'tenants', tenantId, 'customers', customerId), {
-          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + earnedPoints,
+          status: 'OCCUPIED',
+          guestCount,
+          activeOrderId: orderId,
           updatedAt: fs.serverTimestamp(),
         });
       }
@@ -1747,7 +1719,7 @@ export async function createOrderAtomicInFirestore(
         orderId,
         clientUuid,
         orderNumber,
-        status: orderStatus,
+        status: 'OPEN',
         totalMinor,
         warnings,
         syncedAt: new Date().toISOString(),
@@ -1872,60 +1844,76 @@ export async function handleFirestoreRequest<T>(
     return { ok: true, kitchenStatus, updatedAt: new Date().toISOString() } as T;
   }
 
-  // Settle Order
+  // Settle Order — strict validation, partial-payment state and transaction-level idempotency.
   const settleMatch = path.match(/^\/pos\/orders\/([^/]+)\/settle$/);
   if (settleMatch && method === 'POST' && tenantId) {
     requireRole(user, ['OWNER', 'MANAGER', 'CASHIER'], 'Only Owners, Managers, or Cashiers can settle payments.');
     const orderRef = await resolveOrderDocRef(settleMatch[1]);
+    const idempotencyKey = String(body.idempotencyKey || '').trim();
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey)) {
+      throw new ApiError('A valid settlement idempotency key is required. Please retry from the payment screen.', 400);
+    }
+    const rawPayments = Array.isArray(body.payments) ? (body.payments as Array<Record<string, unknown>>) : [];
+    if (rawPayments.length < 1 || rawPayments.length > 10) throw new ApiError('Submit between 1 and 10 payment entries.', 400);
+    const allowedMethods: PaymentMethod[] = ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'];
+    const normalized = rawPayments.map((p) => {
+      const method = String(p.method || '');
+      const amountMinor = p.amountMinor;
+      if (!allowedMethods.includes(method as PaymentMethod)) throw new ApiError('Unsupported payment method.', 400);
+      if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+        throw new ApiError('Each payment amount must be a positive whole number in minor currency units.', 400);
+      }
+      return { method: method as PaymentMethod, amountMinor, reference: String(p.reference || 'MANUAL-SETTLE').trim().slice(0, 100) };
+    });
+    const added = normalized.reduce((sum, p) => sum + p.amountMinor, 0);
+    if (!Number.isSafeInteger(added)) throw new ApiError('Payment total is invalid.', 400);
+
     return (await fs.runTransaction(fs.db, async (tx) => {
       const oSnap = await tx.get(orderRef);
       if (!oSnap.exists()) throw new ApiError('Order not found.', 404);
       const order = oSnap.data();
-      const rawPayments = Array.isArray(body.payments) ? (body.payments as Array<Record<string, unknown>>) : [];
+      const requestKeys = Array.isArray(order.settlementRequestIds) ? order.settlementRequestIds as string[] : [];
+      if (requestKeys.includes(idempotencyKey)) {
+        return {
+          ok: true, deduplicated: true, status: String(order.status || 'OPEN'),
+          paymentStatus: String(order.paymentStatus || (Number(order.paidMinor || 0) > 0 ? 'PARTIALLY_PAID' : 'UNPAID')),
+          paidMinor: Number(order.paidMinor || 0), changeMinor: Number(order.changeMinor || 0),
+        };
+      }
+      if (['PAID', 'VOIDED', 'REFUNDED'].includes(String(order.status || ''))) {
+        throw new ApiError('This order is already closed and cannot accept another payment.', 409);
+      }
+      const total = Number(order.totalMinor);
+      const currentPaid = Number(order.paidMinor || 0);
+      if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(currentPaid) || currentPaid < 0 || currentPaid >= total) {
+        throw new ApiError('Order balance is invalid or already settled. Refresh the order and try again.', 409);
+      }
+      const outstanding = total - currentPaid;
+      if (added > outstanding) throw new ApiError('Payment exceeds the outstanding balance. Refresh the bill and enter the exact amount due.', 400);
+
       const nowIso = new Date().toISOString();
       const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
-      let added = 0;
-
-      for (const p of rawPayments) {
-        const amt = Math.max(0, Math.round(Number(p.amountMinor) || 0));
-        if (amt <= 0) continue;
-        added += amt;
-        const payMethod = String(p.method || 'CASH');
-        existingPayments.push({
-          id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-          method: payMethod,
-          amountMinor: amt,
-          reference: String(p.reference || 'MANUAL-SETTLE').slice(0, 100),
-          isManualRecord: payMethod !== 'CASH',
-          recordedAt: nowIso,
-        });
-      }
-
-      const nextPaid = Number(order.paidMinor || 0) + added;
-      const total = Number(order.totalMinor || 0);
-      const nextStatus = nextPaid >= total ? 'PAID' : 'OPEN';
-      const change = nextStatus === 'PAID' ? Math.max(0, nextPaid - total) : 0;
-
+      const newPayments = normalized.map((p) => ({
+        id: `pay_${crypto.randomUUID()}`, method: p.method, amountMinor: p.amountMinor,
+        reference: p.reference, isManualRecord: p.method !== 'CASH',
+        verificationStatus: 'MANUAL_RECORDED' as const, recordedAt: nowIso,
+      }));
+      const nextPaid = currentPaid + added;
+      const paymentStatus = nextPaid === total ? 'PAID' : 'PARTIALLY_PAID';
+      const nextStatus = paymentStatus === 'PAID' ? 'PAID' : 'OPEN';
       tx.update(orderRef, {
-        payments: existingPayments,
-        paidMinor: nextPaid,
-        changeMinor: change,
-        status: nextStatus,
+        payments: [...existingPayments, ...newPayments], paidMinor: nextPaid, changeMinor: 0,
+        status: nextStatus, paymentStatus, settlementRequestIds: [...requestKeys, idempotencyKey].slice(-100),
         updatedAt: fs.serverTimestamp(),
       });
-
       if (nextStatus === 'PAID' && order.tableId) {
         tx.update(fs.doc(fs.db, 'tenants', tenantId, 'tables', String(order.tableId)), {
-          status: 'AVAILABLE',
-          guestCount: 0,
-          activeOrderId: null,
-          updatedAt: fs.serverTimestamp(),
+          status: 'AVAILABLE', guestCount: 0, activeOrderId: null, updatedAt: fs.serverTimestamp(),
         });
       }
-      return { ok: true, status: nextStatus, paidMinor: nextPaid, changeMinor: change };
+      return { ok: true, status: nextStatus, paymentStatus, paidMinor: nextPaid, changeMinor: 0 };
     })) as T;
   }
-
   // Refund / Void
   const refundMatch = path.match(/^\/pos\/orders\/([^/]+)\/refund-void$/);
   if (refundMatch && method === 'POST' && tenantId) {

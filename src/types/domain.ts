@@ -13,6 +13,7 @@ export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 export type KitchenStatus = 'PENDING' | 'PREPARING' | 'READY' | 'SERVED' | 'CANCELLED';
 export type OrderStatus = 'OPEN' | 'PAID' | 'REFUNDED' | 'VOIDED';
 export type PaymentMethod = 'CASH' | 'BKASH' | 'NAGAD' | 'CARD' | 'BANK_TRANSFER';
+export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
 export type SyncState = 'SYNCED' | 'PENDING' | 'SYNCING' | 'FAILED';
 
 export interface UserAccount {
@@ -206,6 +207,7 @@ export interface PaymentRecord {
   amountMinor: number;
   reference: string;
   isManualRecord?: boolean;
+  verificationStatus?: 'MANUAL_RECORDED' | 'PENDING' | 'VERIFIED' | 'FAILED';
   recordedAt: string;
 }
 
@@ -233,6 +235,7 @@ export interface PosOrder {
   changeMinor: number;
   payments: PaymentRecord[];
   status: OrderStatus;
+  paymentStatus?: PaymentStatus;
   kitchenStatus: KitchenStatus;
   priority: 'NORMAL' | 'HIGH';
   notes: string;

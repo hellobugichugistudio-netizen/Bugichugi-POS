@@ -1,7 +1,8 @@
 import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/dom';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { User as FirebaseUser } from 'firebase/auth';
 import type { UserAccount, UserRole } from '../src/types/domain';
