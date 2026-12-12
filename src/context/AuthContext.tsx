@@ -146,7 +146,7 @@ registerApiTransport(async <T,>(path: string, options: RequestInit, sessionUser:
 
   // Payment settlement is server-authoritative. Never route this mutation through
   // the client Firestore handler.
-  const settleMatch = path.match(/^\\/pos\\/orders\\/([^/]+)\\/settle$/);
+  const settleMatch = path.match(/^\/pos\/orders\/([^/]+)\/settle$/);
   if (settleMatch && method === 'POST') {
     if (!sessionUser.tenantId) throw new ApiError('Select a business workspace before settling payments.', 400);
     let body: Record<string, unknown> = {};
