@@ -409,9 +409,12 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         serviceChargeBps,
       });
 
-      const paidMinor = input.payments.reduce((acc, p) => acc + p.amountMinor, 0);
-      const isPaid = !input.holdOpen && paidMinor >= calc.totalMinor;
-      const changeMinor = isPaid ? Math.max(0, paidMinor - calc.totalMinor) : 0;
+      // Orders are created unpaid. Initial checkout payments are settled only
+      // after the server has created the order.
+      const paidMinor = 0;
+      const isPaid = false;
+      const changeMinor = 0;
+      const settlementKey = `checkout_${clientUuid.replace(/-/g, '')}`;
 
       const matchedTable = input.tableId ? tables.find((t) => t.id === input.tableId) : null;
       const matchedCust = input.customerId ? customers.find((c) => c.id === input.customerId) : null;
@@ -522,15 +525,9 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         totalMinor: calc.totalMinor,
         paidMinor,
         changeMinor,
-        payments: input.payments.map((p, idx) => ({
-          id: `loc_pay_${idx}`,
-          method: p.method,
-          amountMinor: p.amountMinor,
-          reference: p.reference,
-          isManualRecord: p.method !== 'CASH',
-          recordedAt: nowIso,
-        })),
-        status: isPaid ? 'PAID' : 'OPEN',
+        payments: [],
+        paymentStatus: 'UNPAID',
+        status: 'OPEN',
         kitchenStatus: 'PENDING',
         priority: input.priority,
         notes: input.notes,
@@ -553,6 +550,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         holdOpen: input.holdOpen,
         createdAt: nowIso,
         payments: input.payments,
+        settlementIdempotencyKey: settlementKey,
       };
 
       if (isEffectivelyOnline) {
@@ -578,6 +576,23 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
           constructedOrder.syncState = 'SYNCED';
+          if (!input.holdOpen && input.payments.length > 0) {
+            const settled = await apiRequest<{
+              status: string; paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+              paidMinor: number; changeMinor: number;
+            }>(`/pos/orders/${res.orderId}/settle`, {
+              method: 'POST',
+              body: JSON.stringify({ idempotencyKey: settlementKey, payments: input.payments }),
+            });
+            constructedOrder.status = settled.status === 'PAID' ? 'PAID' : 'OPEN';
+            constructedOrder.paymentStatus = settled.paymentStatus;
+            constructedOrder.paidMinor = settled.paidMinor;
+            constructedOrder.changeMinor = settled.changeMinor;
+            constructedOrder.payments = input.payments.map((p, idx) => ({
+              id: `local_settled_${idx}`, method: p.method, amountMinor: p.amountMinor,
+              reference: p.reference, isManualRecord: true, recordedAt: nowIso,
+            }));
+          }
           await refreshData();
           return constructedOrder;
         } catch (err) {
