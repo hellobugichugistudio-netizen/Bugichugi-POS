@@ -1612,7 +1612,6 @@ export async function createOrderAtomicInFirestore(
       const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
       const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
 
-      const orderStatus = 'OPEN';
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
 
@@ -1694,17 +1693,9 @@ export async function createOrderAtomicInFirestore(
 
       if (tableId && orderType === 'DINE_IN') {
         tx.update(fs.doc(fs.db, 'tenants', tenantId, 'tables', tableId), {
-          status: orderStatus === 'PAID' ? 'AVAILABLE' : 'OCCUPIED',
-          guestCount: orderStatus === 'PAID' ? 0 : guestCount,
-          activeOrderId: orderStatus === 'PAID' ? null : orderId,
-          updatedAt: fs.serverTimestamp(),
-        });
-      }
-
-      if (customerId && customerSnapData && orderStatus === 'PAID') {
-        const earnedPoints = Math.floor(totalMinor / 10000);
-        tx.update(fs.doc(fs.db, 'tenants', tenantId, 'customers', customerId), {
-          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + earnedPoints,
+          status: 'OCCUPIED',
+          guestCount,
+          activeOrderId: orderId,
           updatedAt: fs.serverTimestamp(),
         });
       }
@@ -1728,7 +1719,7 @@ export async function createOrderAtomicInFirestore(
         orderId,
         clientUuid,
         orderNumber,
-        status: orderStatus,
+        status: 'OPEN',
         totalMinor,
         warnings,
         syncedAt: new Date().toISOString(),
