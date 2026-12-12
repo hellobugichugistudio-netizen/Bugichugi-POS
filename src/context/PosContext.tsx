@@ -328,6 +328,16 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
             if (item.type === 'CREATE_ORDER' && res?.orderId) {
               resolvedOrderIds.set(item.clientUuid, res.orderId);
+              const intendedPayments = Array.isArray(item.payload.payments)
+                ? item.payload.payments as Array<{ method: string; amountMinor: number; reference?: string }>
+                : [];
+              if (!Boolean(item.payload.holdOpen) && intendedPayments.length > 0) {
+                const stableKey = String(item.payload.settlementIdempotencyKey || `offline_${item.clientUuid.replace(/-/g, '')}`);
+                await apiRequest(`/pos/orders/${res.orderId}/settle`, {
+                  method: 'POST',
+                  body: JSON.stringify({ idempotencyKey: stableKey, payments: intendedPayments }),
+                });
+              }
             }
 
             const doneItem: SyncQueueItem = {
