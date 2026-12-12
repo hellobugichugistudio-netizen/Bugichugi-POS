@@ -94,6 +94,12 @@ exports.settlePosOrder = onCall({ region: REGION }, async (request) => {
       tableRef = tenantRef.collection('tables').doc(String(order.tableId));
       tableSnap = await tx.get(tableRef);
     }
+    let customerRef = null;
+    let customerSnap = null;
+    if (nextStatus === 'PAID' && order.customerId) {
+      customerRef = tenantRef.collection('customers').doc(String(order.customerId));
+      customerSnap = await tx.get(customerRef);
+    }
 
     const ledgerEntries = normalized.map((entry, index) => ({
       id: ledgerRefs[index].id,
@@ -125,6 +131,14 @@ exports.settlePosOrder = onCall({ region: REGION }, async (request) => {
     if (tableRef && tableSnap?.exists) {
       tx.update(tableRef, {
         status: 'AVAILABLE', guestCount: 0, activeOrderId: null, updatedAt: now,
+      });
+    }
+    if (customerRef && customerSnap?.exists) {
+      const customer = customerSnap.data();
+      const earnedPoints = Math.floor(total / 10000);
+      tx.update(customerRef, {
+        loyaltyPoints: Number(customer.loyaltyPoints || 0) + earnedPoints,
+        updatedAt: now,
       });
     }
     return result;
