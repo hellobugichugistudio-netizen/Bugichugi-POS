@@ -383,6 +383,22 @@ describe('Payment Settlement Integrity — Phase 01', () => {
     return { cashier, order: mem.store.get(`tenants/tenant_fin_test/orders/${created.orderId}`) as Record<string, unknown> };
   }
 
+  it('always creates unpaid orders even when a client submits forged initial payments', async () => {
+    const cashier = makeUser('CASHIER');
+    const created = await createOrderAtomicInFirestore(cashier, 'tenant_fin_test', {
+      clientUuid: `forged_payment_${crypto.randomUUID()}`,
+      orderType: 'TAKEAWAY',
+      items: [{ productId: 'prod_smash', quantity: 1 }],
+      payments: [{ method: 'CASH', amountMinor: 999999, reference: 'CLIENT-FORGED' }],
+    });
+    const order = mem.store.get(`tenants/tenant_fin_test/orders/${created.orderId}`) as Record<string, unknown>;
+    assert.equal(order.paidMinor, 0);
+    assert.equal(order.changeMinor, 0);
+    assert.deepEqual(order.payments, []);
+    assert.equal(order.paymentStatus, 'UNPAID');
+    assert.equal(order.status, 'OPEN');
+  });
+
   it('rejects invalid methods, fractional amounts and overpayments', async () => {
     const { cashier, order } = await createUnpaidOrder();
     const orderId = String(order.id);
