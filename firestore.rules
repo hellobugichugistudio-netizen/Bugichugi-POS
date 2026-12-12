@@ -887,6 +887,13 @@ service cloud.firestore {
           && incoming().id == orderId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
+          // Client-created orders must always begin unpaid. Only the trusted
+          // Admin SDK callable may write settlement totals or payment records.
+          && incoming().paidMinor == 0
+          && incoming().changeMinor == 0
+          && incoming().payments.size() == 0
+          && incoming().status == 'OPEN'
+          && (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'UNPAID')
           && !exists(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && (isAdmin() || isTenantCashierOrAbove(tenantId));
