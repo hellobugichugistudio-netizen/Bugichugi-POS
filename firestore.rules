@@ -898,17 +898,24 @@ service cloud.firestore {
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
+          // Payment totals, embedded payment records and idempotency state are
+          // writable only by the trusted Admin SDK settlement function.
+          && !incoming().diff(existing()).affectedKeys().hasAny([
+            'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'settlementRequestIds'
+          ])
           && (
-            isAdmin() ||
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'invitedEmails', 'kitchenStatus', 'status', 'stockReversed', 'updatedAt'
+            ])) ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
             (
               !(existing().status in ['VOIDED', 'REFUNDED']) && (
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
-                // Settle Payment Transition
-                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'settlementRequestIds', 'updatedAt'])) ||
-                // Manager Refund / Void Transition
-                (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
+                // Manager Refund / Void Transition — status can only move to a terminal non-payment state.
+                (isTenantManager(tenantId)
+                  && incoming().status in ['VOIDED', 'REFUNDED']
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
               )
             )
           );
