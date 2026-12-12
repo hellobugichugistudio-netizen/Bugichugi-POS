@@ -1388,7 +1388,6 @@ export async function createOrderAtomicInFirestore(
   const billDiscountMinor = Math.max(0, Math.round(Number(body.billDiscountMinor) || 0));
   const notes = typeof body.notes === 'string' ? body.notes.slice(0, 400) : '';
   const priority = body.priority === 'HIGH' ? 'HIGH' : 'NORMAL';
-  const holdOpen = Boolean(body.holdOpen);
   // Payment payloads are intents only; this client-side create path must never
   // write payment totals or payment records to Firestore.
 
@@ -1613,10 +1612,7 @@ export async function createOrderAtomicInFirestore(
       const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
       const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
 
-      const paidMinor = 0;
-      const validPayments: Array<Record<string, unknown>> = [];
       const orderStatus = 'OPEN';
-      const changeMinor = 0;
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
 
