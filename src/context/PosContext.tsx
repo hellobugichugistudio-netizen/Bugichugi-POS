@@ -576,22 +576,41 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
           constructedOrder.syncState = 'SYNCED';
+          let settlementPending = false;
           if (!input.holdOpen && input.payments.length > 0) {
-            const settled = await apiRequest<{
-              status: string; paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
-              paidMinor: number; changeMinor: number;
-            }>(`/pos/orders/${res.orderId}/settle`, {
-              method: 'POST',
-              body: JSON.stringify({ idempotencyKey: settlementKey, payments: input.payments }),
+            try {
+              const settled = await apiRequest<{
+                status: string; paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+                paidMinor: number; changeMinor: number;
+              }>(`/pos/orders/${res.orderId}/settle`, {
+                method: 'POST',
+                body: JSON.stringify({ idempotencyKey: settlementKey, payments: input.payments }),
+              });
+              constructedOrder.status = settled.status === 'PAID' ? 'PAID' : 'OPEN';
+              constructedOrder.paymentStatus = settled.paymentStatus;
+              constructedOrder.paidMinor = settled.paidMinor;
+              constructedOrder.changeMinor = settled.changeMinor;
+              constructedOrder.payments = input.payments.map((p, idx) => ({
+                id: `local_settled_${idx}`, method: p.method, amountMinor: p.amountMinor,
+                reference: p.reference, isManualRecord: true, recordedAt: nowIso,
+              }));
+            } catch {
+              // Keep the already-created order idempotently queued. A retry will
+              // resolve the same order and reuse the same settlement request key.
+              settlementPending = true;
+            }
+          }
+          if (settlementPending) {
+            const pendingOrder: PosOrder = { ...constructedOrder, status: 'OPEN', paymentStatus: 'UNPAID', paidMinor: 0, changeMinor: 0, payments: [], syncState: 'PENDING' };
+            await saveLocalOrder(pendingOrder);
+            await enqueueSyncItem({
+              clientUuid, tenantId: tenant.id, type: 'CREATE_ORDER', payload: baseSyncPayload,
+              status: 'PENDING', retryCount: 0, createdAt: nowIso, updatedAt: nowIso,
             });
-            constructedOrder.status = settled.status === 'PAID' ? 'PAID' : 'OPEN';
-            constructedOrder.paymentStatus = settled.paymentStatus;
-            constructedOrder.paidMinor = settled.paidMinor;
-            constructedOrder.changeMinor = settled.changeMinor;
-            constructedOrder.payments = input.payments.map((p, idx) => ({
-              id: `local_settled_${idx}`, method: p.method, amountMinor: p.amountMinor,
-              reference: p.reference, isManualRecord: true, recordedAt: nowIso,
-            }));
+            setSyncQueue(await getSyncQueueByTenant(tenant.id));
+            setOrders((prev) => [pendingOrder, ...prev.filter((o) => o.clientUuid !== clientUuid)]);
+            await refreshData();
+            return pendingOrder;
           }
           await refreshData();
           return constructedOrder;
