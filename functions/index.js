@@ -5,7 +5,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 initializeApp();
 
 // BUGICHUGI POS uses a named Firestore database; do not silently fall back to (default).
-const db = getFirestore(undefined, 'ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd');
+const db = getFirestore(undefined, 'ai-studio-bugichugi-pos-6b357534-8802-4133-8384-6ccfd193f8fd');
 const REGION = 'asia-south1';
 const PAYMENT_METHODS = new Set(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER']);
 
