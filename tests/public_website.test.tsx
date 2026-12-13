@@ -101,7 +101,7 @@ describe('Public BUGICHUGI POS Website', () => {
     );
 
     expect(screen.getByRole('heading', { name: /Register Your Business/i })).toBeInTheDocument();
-    expect(screen.getByText(/14-Day Trial Workspace/i)).toBeInTheDocument();
+    expect(screen.getByText('14-Day Trial Workspace')).toBeInTheDocument();
     expect(screen.getByText(/No paid subscription tier or price is selected or charged during registration/i)).toBeInTheDocument();
     expect(screen.queryByText('৳499/mo')).not.toBeInTheDocument();
     expect(screen.queryByText('৳999/mo')).not.toBeInTheDocument();
