@@ -35,11 +35,11 @@ jobs:
       - name: Install dependencies from bun.lock
         run: bun install --frozen-lockfile
 
-      - name: TypeScript typecheck & ESLint security rules
-        run: bun run lint
-
       - name: Install pinned Firestore Rules test utility
         run: npm install --no-save --no-package-lock --ignore-scripts @firebase/rules-unit-testing@5.0.2
+
+      - name: TypeScript typecheck & ESLint security rules
+        run: bun run lint
 
       - name: Run Node unit & Firestore Emulator integration tests
         run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test"
