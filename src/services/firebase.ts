@@ -10,7 +10,13 @@ import {
   type Auth,
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, type Firestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import productionFirebaseConfig from '../../firebase-applet-config.json';
+import stagingFirebaseConfig from '../../firebase-applet-config.staging.json';
+import { isStagingFirebaseEnvironment } from './firebaseEnvironment';
+
+const firebaseConfig = isStagingFirebaseEnvironment(import.meta.env)
+  ? stagingFirebaseConfig
+  : productionFirebaseConfig;
 
 export enum OperationType {
   CREATE = 'create',
