@@ -1,0 +1,125 @@
+import React from 'react';
+import '@testing-library/jest-dom/vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { LandingPage } from '../src/pages/public/LandingPage';
+import { PricingPage } from '../src/pages/public/PricingPage';
+import { SolutionsPage } from '../src/pages/public/SolutionsPage';
+import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
+import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
+import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
+
+const mockApiRequest = vi.fn();
+
+vi.mock('../src/context/AuthContext', () => ({
+  useAuth: () => ({
+    user: null,
+    firebaseUser: null,
+    workspaces: [],
+    isSuperAdmin: false,
+    publicProducts: DEFAULT_SAAS_PRODUCTS,
+    publicPlans: DEFAULT_SUBSCRIPTION_PLANS,
+    platformSettings: DEFAULT_PLATFORM_SETTINGS,
+    theme: 'light',
+    toggleTheme: vi.fn(),
+  }),
+}));
+
+vi.mock('../src/services/api', () => ({
+  apiRequest: (...args: unknown[]) => mockApiRequest(...args),
+}));
+
+describe('Public BUGICHUGI POS Website', () => {
+  beforeEach(() => {
+    mockApiRequest.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders LandingPage with BUGICHUGI DIGITAL branding, honest offline boundaries, and AI Coming Soon disclosure', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/BUGICHUGI DIGITAL PRESENTS/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Business Never Stops\./i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/One Platform\. Every Business\./i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Your Business Doesn't Stop When the Internet Does\./i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Current Focus/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Coming Soon/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/© 2026 BUGICHUGI POS\. All Rights Reserved\./i)).toBeInTheDocument();
+  });
+
+  it('renders PricingPage as Commercial Preview with monthly and proposed annual toggle', () => {
+    render(
+      <MemoryRouter initialEntries={['/pricing']}>
+        <PricingPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Commercial Preview \(Pending Billing Activation\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Free (৳0)')).toBeInTheDocument();
+    expect(screen.getByText('৳499')).toBeInTheDocument();
+    expect(screen.getByText('৳999')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Proposed Annual/i }));
+
+    expect(screen.getByText('৳3,990')).toBeInTheDocument();
+    expect(screen.getByText('৳7,990')).toBeInTheDocument();
+  });
+
+  it('renders SolutionsPage distinguishing live Restaurant POS from Expansion Roadmap modules', () => {
+    render(
+      <MemoryRouter initialEntries={['/solutions']}>
+        <SolutionsPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Current Focus · Operational Now/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Restaurant & Food Business/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Expansion Roadmap/i).length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByText(/Future Expansion/i).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders AiIntelligencePage with three roadmap layers and honest release notice', () => {
+    render(
+      <MemoryRouter initialEntries={['/ai-intelligence']}>
+        <AiIntelligencePage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Meet the Intelligence Behind Your Business\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Honest Release Notice:/i)).toBeInTheDocument();
+    expect(screen.getByText('Ask Your Business')).toBeInTheDocument();
+    expect(screen.getByText('AI Profit Intelligence')).toBeInTheDocument();
+  });
+
+  it('filters FAQ items and submits valid contact inquiry on SupportFaqPage', async () => {
+    mockApiRequest.mockResolvedValue({ message: 'Inquiry saved for support review.' });
+
+    render(
+      <MemoryRouter initialEntries={['/faq']}>
+        <SupportFaqPage />
+      </MemoryRouter>
+    );
+
+    const searchInput = screen.getByLabelText(/Search FAQ questions/i);
+    fireEvent.change(searchInput, { target: { value: 'offline' } });
+    expect(screen.getByText(/Does it really work when my restaurant internet disconnects\?/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Rahim Uddin' } });
+    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: 'rahim@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Details/i), { target: { value: 'Requesting walkthrough for 2 outlets.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Inquiry/i }));
+
+    await waitFor(() => {
+      expect(mockApiRequest).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText('Inquiry saved for support review.')).toBeInTheDocument();
+  });
+});
