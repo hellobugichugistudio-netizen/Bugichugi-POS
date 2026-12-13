@@ -466,7 +466,7 @@
         "planId": { "type": "string", "maxLength": 64 },
         "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
         "amountMinor": { "type": "number" },
-        "status": { "type": "string", "enum": ["TRIAL", "PAID", "DUE"] },
+        "status": { "type": "string", "enum": ["TRIAL", "PAID", "PENDING", "DUE"] },
         "issuedAt": { "type": "string", "format": "date-time" },
         "dueDate": { "type": "string", "format": "date-time" }
       },
@@ -592,6 +592,14 @@
     "/tenants/{tenantId}/idempotency/{clientUuid}": {
       "schema": { "$ref": "#/entities/OrderIdempotency" },
       "description": "Idempotency keys for duplicate-free order synchronization."
+    },
+    "/tenants/{tenantId}/paymentLedger/{ledgerId}": {
+      "schema": { "$ref": "#/entities/PaymentLedgerEntry" },
+      "description": "Immutable append-only payment settlement ledger."
+    },
+    "/tenants/{tenantId}/settlementRequests/{settlementKey}": {
+      "schema": { "$ref": "#/entities/SettlementRequest" },
+      "description": "Idempotency locks for duplicate-free order settlement replays."
     },
     "/tenants/{tenantId}/suppliers/{supplierId}": {
       "schema": { "$ref": "#/entities/Supplier" },

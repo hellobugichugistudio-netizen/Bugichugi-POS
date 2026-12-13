@@ -750,4 +750,127 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
       );
     }
   });
+
+  it('locks down legacy server.ts routes, Cloud Functions CORS, Vercel headers, blueprint sync, and Manager/Kitchen RBAC boundaries', async () => {
+    const serverTs = fs.readFileSync(path.join(rootDir, 'server.ts'), 'utf8');
+    const functionsTs = fs.readFileSync(path.join(rootDir, 'functions/src/index.ts'), 'utf8');
+    const vercelJson = fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8');
+
+    assert.equal(fs.existsSync(path.join(rootDir, 'server/routes.ts')), false);
+    assert.equal(fs.existsSync(path.join(rootDir, 'server/db.ts')), false);
+    assert.equal(fs.existsSync(path.join(rootDir, 'DRAFT_firestore.rules')), false);
+    assert.doesNotMatch(serverTs, /initDatabase|createApiRouter|server\/routes|server\/db/);
+    assert.match(serverTs, /res\.status\(410\)\.json/);
+
+    assert.doesNotMatch(functionsTs, /origin \|\| '\*'/);
+    assert.match(functionsTs, /Browser origin is not in ALLOWED_ORIGINS/);
+    assert.match(vercelJson, /Cross-Origin-Opener-Policy/);
+    assert.match(vercelJson, /X-Content-Type-Options/);
+
+    assert.match(rulesText, /incoming\(\)\.status != 'PAID' \|\| incoming\(\)\.paidMinor >= existing\(\)\.totalMinor/);
+    assert.match(rulesText, /existing\(\)\.role != 'OWNER' && incoming\(\)\.role != 'OWNER'/);
+    assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(\['name', 'sortOrder', 'isActive', 'updatedAt'\]\)/);
+    assert.match(blueprintText, /"\/tenants\/\{tenantId\}\/paymentLedger\/\{ledgerId\}"/);
+    assert.match(blueprintText, /"\/tenants\/\{tenantId\}\/settlementRequests\/\{settlementKey\}"/);
+    assert.match(blueprintText, /"enum": \["TRIAL", "PAID", "PENDING", "DUE"\]/);
+
+    // Verify Kitchen Staff cannot create ingredients & Manager cannot invite/promote to OWNER
+    const nowIso = new Date().toISOString();
+    const futureIso = new Date(Date.now() + 7 * 86400000).toISOString();
+    const mem = createInMemoryFirestoreDriver({
+      'tenants/t_rbac': {
+        id: 't_rbac',
+        name: 'RBAC Bistro',
+        ownerUid: 'u_owner',
+        ownerName: 'Owner',
+        email: 'owner@bistro.test',
+        phone: '+8801711111111',
+        industryId: 'restaurant-pos',
+        address: 'Dhaka',
+        currency: 'BDT',
+        planId: 'growth',
+        billingCycle: 'MONTHLY',
+        subscriptionStatus: 'TRIAL',
+        trialStartDate: nowIso,
+        trialEndDate: futureIso,
+        renewalDate: futureIso,
+        vatRateBps: 500,
+        serviceChargeBps: 500,
+        memberUids: ['u_owner', 'u_manager', 'u_kitchen'],
+        invitedEmails: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      'tenants/t_rbac/members/u_owner': {
+        uid: 'u_owner',
+        tenantId: 't_rbac',
+        ownerUid: 'u_owner',
+        name: 'Owner',
+        email: 'owner@bistro.test',
+        phone: '',
+        role: 'OWNER',
+        isActive: true,
+        shift: 'Morning',
+        todayAttendance: 'PRESENT',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    });
+    setFirestoreDriverForTesting(mem.driver);
+    try {
+      const kitchenUser: UserAccount = {
+        id: 'u_kitchen',
+        email: 'kitchen@bistro.test',
+        name: 'Chef',
+        phone: '',
+        role: 'KITCHEN_STAFF',
+        tenantId: 't_rbac',
+        isActive: true,
+        createdAt: nowIso,
+      };
+      const managerUser: UserAccount = {
+        id: 'u_manager',
+        email: 'mgr@bistro.test',
+        name: 'Manager',
+        phone: '',
+        role: 'MANAGER',
+        tenantId: 't_rbac',
+        isActive: true,
+        createdAt: nowIso,
+      };
+
+      await assert.rejects(
+        () =>
+          handleFirestoreRequest(
+            '/pos/inventory/ingredients',
+            { method: 'POST', body: JSON.stringify({ name: 'Sugar', unit: 'kg', currentStock: 5, minStockLevel: 1, costPerUnitMinor: 10000 }) },
+            kitchenUser
+          ),
+        (err: unknown) => (err as { status?: number })?.status === 403
+      );
+
+      await assert.rejects(
+        () =>
+          handleFirestoreRequest(
+            '/pos/staff',
+            { method: 'POST', body: JSON.stringify({ name: 'Escalated', email: 'escalated@bistro.test', phone: '+8801700000000', role: 'OWNER' }) },
+            managerUser
+          ),
+        (err: unknown) => (err as { status?: number })?.status === 403
+      );
+
+      await assert.rejects(
+        () =>
+          handleFirestoreRequest(
+            '/pos/staff/u_owner',
+            { method: 'PATCH', body: JSON.stringify({ role: 'CASHIER' }) },
+            managerUser
+          ),
+        (err: unknown) => (err as { status?: number })?.status === 403
+      );
+    } finally {
+      setFirestoreDriverForTesting(null);
+    }
+  });
 });
+

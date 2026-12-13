@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
+import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
 import type { UserRole } from '../../types/domain';
 
@@ -12,6 +13,8 @@ const SHIFT_PRESETS = [
 ];
 
 export function StaffManagementPage() {
+  const { user } = useAuth();
+  const canAssignOwner = Boolean(user && (user.role === 'OWNER' || user.role === 'SUPER_ADMIN'));
   const { staff, auditLogs, refreshData } = usePos();
   const [modalOpen, setModalOpen] = useState(false);
   const [roleFilter, setRoleFilter] = useState<'ALL' | Exclude<UserRole, 'SUPER_ADMIN'>>('ALL');
@@ -171,10 +174,11 @@ export function StaffManagementPage() {
                     <td className="py-3 px-4">
                       <select
                         value={st.role}
+                        disabled={st.role === 'OWNER' && !canAssignOwner}
                         onChange={(e) => void updateStaff(st.id, { role: e.target.value })}
-                        className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+                        className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs disabled:opacity-50"
                       >
-                        <option value="OWNER">Owner</option>
+                        {(canAssignOwner || st.role === 'OWNER') && <option value="OWNER">Owner</option>}
                         <option value="MANAGER">Manager</option>
                         <option value="CASHIER">Cashier</option>
                         <option value="KITCHEN_STAFF">Kitchen Staff</option>
@@ -222,8 +226,9 @@ export function StaffManagementPage() {
                         </span>
                         <button
                           type="button"
+                          disabled={st.role === 'OWNER' && !canAssignOwner}
                           onClick={() => void updateStaff(st.id, { isActive: !st.isActive })}
-                          className="text-[11px] underline text-neutral-600 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-white"
+                          className="text-[11px] underline text-neutral-600 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-white disabled:opacity-40 disabled:no-underline"
                         >
                           {st.isActive ? (st.inviteStatus === 'PENDING_INVITE' ? 'Revoke Invite' : 'Deactivate') : 'Restore Access'}
                         </button>
@@ -322,7 +327,7 @@ export function StaffManagementPage() {
               <option value="MANAGER">Manager</option>
               <option value="CASHIER">Cashier</option>
               <option value="KITCHEN_STAFF">Kitchen Staff</option>
-              <option value="OWNER">Owner</option>
+              {canAssignOwner && <option value="OWNER">Owner</option>}
             </select>
             <select value={form.shift} onChange={(e) => setForm((f) => ({ ...f, shift: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm">
               {SHIFT_PRESETS.map((opt) => (

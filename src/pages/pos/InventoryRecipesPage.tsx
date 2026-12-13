@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, AlertTriangle, ArrowUpDown, AlertCircle, CheckCircle2, X, Search, Pencil, Download } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
+import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
 import { calculateRecipeCost } from '../../services/recipeCosting';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import type { Ingredient, InventoryMovement } from '../../types/domain';
 
 export function InventoryRecipesPage() {
+  const { user } = useAuth();
+  const canManageCatalog = Boolean(user && ['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role));
   const { tenant, ingredients, movements, products, refreshData } = usePos();
   const [tab, setTab] = useState<'INGREDIENTS' | 'RECIPES' | 'LEDGER'>('INGREDIENTS');
   const [search, setSearch] = useState('');
@@ -184,13 +187,15 @@ export function InventoryRecipesPage() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Ingredient
-          </button>
+          {canManageCatalog && (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Ingredient
+            </button>
+          )}
         </div>
       </div>
 
@@ -325,13 +330,15 @@ export function InventoryRecipesPage() {
                       <td className="py-3 px-4 text-right font-mono tabular-nums">{formatBDT(ing.costPerUnitMinor, true)}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">{formatBDT(valMinor)}</td>
                       <td className="py-3 px-4 text-right space-x-3 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openEditIngredient(ing)}
-                          className="inline-flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-300 hover:underline"
-                        >
-                          <Pencil className="w-3 h-3" /> Edit
-                        </button>
+                        {canManageCatalog && (
+                          <button
+                            type="button"
+                            onClick={() => openEditIngredient(ing)}
+                            className="inline-flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-300 hover:underline"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setAdjustTarget(ing)}

@@ -3,12 +3,8 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createServer as createViteServer } from 'vite';
-import { initDatabase } from './server/db.ts';
-import { createApiRouter } from './server/routes.ts';
 
 async function startServer() {
-  initDatabase();
-
   const app = express();
   const portArgIdx = process.argv.indexOf('--port');
   const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
@@ -22,18 +18,19 @@ async function startServer() {
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
 
-  // Basic security headers (compatible with AI Studio preview iframe)
+  // Security headers (compatible with Google Sign-In popup & AI Studio preview iframe)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     next();
   });
 
-  app.use('/api', createApiRouter());
   app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
+    res.status(410).json({
+      error: 'Legacy local API routes are disabled. Bugichugi POS operates directly on Cloud Firestore and verified Google Authentication.',
+    });
   });
 
   const distDir = path.resolve(process.cwd(), 'dist');

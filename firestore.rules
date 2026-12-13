@@ -701,7 +701,15 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/tenants/$(incoming().tenantId))
-        && (isAdmin() || isTenantManager(incoming().tenantId));
+        && (
+          isAdmin() || (
+            isTenantManager(incoming().tenantId)
+            && (
+              get(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid
+              || incoming().role != 'OWNER'
+            )
+          )
+        );
       allow update: if isValidId(inviteId)
         && isVerifiedUser()
         && isValidStaffInvite(incoming())
@@ -721,6 +729,10 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedUid', 'updatedAt'])
           ) || (
             isTenantManager(existing().tenantId)
+            && (
+              existing().ownerUid == request.auth.uid
+              || (existing().role != 'OWNER' && incoming().role != 'OWNER')
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'shift', 'updatedAt'])
           )
         );
@@ -820,6 +832,11 @@ service cloud.firestore {
           && (
             isAdmin() || (
               isTenantManager(tenantId)
+              && !(memberUid == existing().ownerUid && incoming().isActive == false)
+              && (
+                existing().ownerUid == request.auth.uid
+                || (existing().role != 'OWNER' && incoming().role != 'OWNER')
+              )
               && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'todayAttendance', 'role', 'shift', 'name', 'phone', 'updatedAt'])
             )
           );
@@ -841,7 +858,7 @@ service cloud.firestore {
           && (
             isAdmin() ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
-            isTenantManager(tenantId)
+            (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sortOrder', 'isActive', 'updatedAt']))
           );
         allow delete: if false;
       }
@@ -884,7 +901,7 @@ service cloud.firestore {
             isAdmin() ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'minStockLevel', 'costPerUnitMinor', 'name', 'unit', 'updatedAt'])) ||
-            (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'updatedAt']))
+            (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'updatedAt']))
           );
         allow delete: if false;
       }
@@ -896,7 +913,7 @@ service cloud.firestore {
           && isValidMovement(incoming(), tenantId)
           && incoming().id == movementId
           && incoming().createdAt == request.time
-          && (isAdmin() || isTenantCashierOrAbove(tenantId) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId)) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
         allow update: if isValidId(tenantId) && isValidId(movementId) && isVerifiedUser()
           && isValidMovement(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
@@ -950,10 +967,12 @@ service cloud.firestore {
               !(existing().status in ['VOIDED', 'REFUNDED']) && (
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
-                // Settle Payment Transition (strictly blocked on VOIDED, REFUNDED, or already PAID orders)
+                // Settle Payment Transition (strictly blocked on VOIDED, REFUNDED, already PAID, or underpaid PAID transitions)
                 (isTenantCashierOrAbove(tenantId)
                   && existing().status in ['OPEN', 'PARTIAL']
+                  && incoming().totalMinor == existing().totalMinor
                   && incoming().paidMinor >= existing().paidMinor
+                  && (incoming().status != 'PAID' || incoming().paidMinor >= existing().totalMinor)
                   && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'loyaltyAwarded', 'updatedAt'])) ||
                 // Manager Refund / Void Transition
                 (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))

@@ -14,22 +14,36 @@ const ALLOWED_METHODS = new Set(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFE
 
 const db = getFirestore(DATABASE_ID);
 
-function setCorsHeaders(req: { headers?: { origin?: string } }, res: { setHeader: (k: string, v: string) => void }): void {
-  const allowedOriginsRaw = process.env.ALLOWED_ORIGINS || '';
-  const allowedOrigins = allowedOriginsRaw
+const DEFAULT_DEV_ORIGINS = [
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+function getAllowedOrigins(): string[] {
+  const configured = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
-  const origin = req.headers?.origin || '';
+  return configured.length > 0 ? configured : DEFAULT_DEV_ORIGINS;
+}
 
-  if (allowedOrigins.length === 0) {
-    res.setHeader('Access-Control-Allow-Origin', origin || '*');
-  } else if (allowedOrigins.includes(origin)) {
+function setCorsHeaders(
+  req: { headers?: { origin?: string } },
+  res: { setHeader: (k: string, v: string) => void }
+): boolean {
+  const allowedOrigins = getAllowedOrigins();
+  const origin = typeof req.headers?.origin === 'string' ? req.headers.origin.trim() : '';
+  const isAllowed = !origin || allowedOrigins.includes(origin);
+
+  if (origin && isAllowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Vary', 'Origin');
+  return isAllowed;
 }
 
 interface IncomingPayment {
@@ -97,7 +111,11 @@ export const health = onRequest({ cors: false }, (req, res) => {
  * writes immutable paymentLedger + settlementRequests + order update atomically, and awards loyalty once.
  */
 export const settleOrderPayment = onRequest({ cors: false }, async (req, res) => {
-  setCorsHeaders(req, res);
+  const originAllowed = setCorsHeaders(req, res);
+  if (!originAllowed) {
+    res.status(403).json({ error: 'Browser origin is not in ALLOWED_ORIGINS.' });
+    return;
+  }
   if (req.method === 'OPTIONS') {
     res.status(204).send('');
     return;

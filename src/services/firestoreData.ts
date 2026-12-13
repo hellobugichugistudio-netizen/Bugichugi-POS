@@ -1087,19 +1087,20 @@ export async function fetchTenantSnapshotFromFirestore(user: UserAccount) {
     const ownerUid = String(tenantData.ownerUid);
     const emailLower = normalizeEmailLower(user.email);
 
+    const TENANT_COLLECTION_LIMIT = 500;
     const fetchScopedDocs = async (subcol: string): Promise<Array<QueryDocumentSnapshot<DocumentData>>> => {
       if (user.role === 'SUPER_ADMIN' && isStrictBootstrappedOwnerEmail(user.email, true)) {
-        const snap = await fs.getDocs(fs.collection(fs.db, 'tenants', tenantId, subcol));
+        const snap = await fs.getDocs(fs.query(fs.collection(fs.db, 'tenants', tenantId, subcol), fs.limit(TENANT_COLLECTION_LIMIT)));
         return snap.docs;
       }
       const memberSnap = await fs.getDocs(
-        fs.query(fs.collection(fs.db, 'tenants', tenantId, subcol), fs.where('memberUids', 'array-contains', user.id))
+        fs.query(fs.collection(fs.db, 'tenants', tenantId, subcol), fs.where('memberUids', 'array-contains', user.id), fs.limit(TENANT_COLLECTION_LIMIT))
       );
       if (!emailLower) return memberSnap.docs;
 
       try {
         const invitedSnap = await fs.getDocs(
-          fs.query(fs.collection(fs.db, 'tenants', tenantId, subcol), fs.where('invitedEmails', 'array-contains', emailLower))
+          fs.query(fs.collection(fs.db, 'tenants', tenantId, subcol), fs.where('invitedEmails', 'array-contains', emailLower), fs.limit(TENANT_COLLECTION_LIMIT))
         );
         const dedup = new Map<string, QueryDocumentSnapshot<DocumentData>>();
         for (const d of memberSnap.docs) dedup.set(d.id, d);
@@ -2487,7 +2488,7 @@ export async function handleFirestoreRequest<T>(
 
   // Inventory
   if (path === '/pos/inventory/ingredients' && method === 'POST' && tenantId) {
-    requireRole(user, ['OWNER', 'MANAGER', 'KITCHEN_STAFF'], 'Unauthorized to add inventory ingredients.');
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only Owners or Managers can add inventory ingredients.');
     const meta = await getTenantMeta(tenantId);
     const id = `ing_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const qty = Math.max(0, Number(body.currentStock) || 0);
@@ -2530,7 +2531,7 @@ export async function handleFirestoreRequest<T>(
 
   const ingEditMatch = path.match(/^\/pos\/inventory\/ingredients\/([^/]+)$/);
   if (ingEditMatch && method === 'PATCH' && tenantId) {
-    requireRole(user, ['OWNER', 'MANAGER', 'KITCHEN_STAFF'], 'Unauthorized to edit inventory ingredients.');
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only Owners or Managers can edit inventory ingredients.');
     const patch: Record<string, unknown> = { updatedAt: fs.serverTimestamp() };
     if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim().slice(0, 120);
     if (typeof body.unit === 'string' && body.unit.trim()) patch.unit = body.unit.trim().slice(0, 24);
@@ -2815,9 +2816,7 @@ export async function handleFirestoreRequest<T>(
 
   // Staff Invitations & Auto-Link Onboarding
   if (path === '/pos/staff' && method === 'POST' && tenantId) {
-    if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
-      throw new ApiError('Only restaurant Owners or Managers can invite staff members.', 403);
-    }
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only restaurant Owners or Managers can invite staff members.');
     const meta = await getTenantMeta(tenantId);
     const name = String(body.name || '').trim().slice(0, 120);
     const emailLower = normalizeEmailLower(String(body.email || '')).slice(0, 160);
@@ -2829,6 +2828,9 @@ export async function handleFirestoreRequest<T>(
       throw new ApiError('The restaurant owner email is already linked to this workspace.', 409);
     }
     const role = ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF'].includes(String(body.role)) ? String(body.role) : 'CASHIER';
+    if (role === 'OWNER' && user.role !== 'OWNER' && user.role !== 'SUPER_ADMIN') {
+      throw new ApiError('Only the workspace Owner can invite another Owner.', 403);
+    }
     const shift = String(body.shift || 'Morning (09:00–17:00)').slice(0, 80);
     const inviteId = `inv_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
@@ -2875,9 +2877,7 @@ export async function handleFirestoreRequest<T>(
 
   const staffMatch = path.match(/^\/pos\/staff\/([^/]+)$/);
   if (staffMatch && method === 'PATCH' && tenantId) {
-    if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
-      throw new ApiError('Only restaurant Owners or Managers can update staff records.', 403);
-    }
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only restaurant Owners or Managers can update staff records.');
     const targetId = staffMatch[1];
     const inviteRef = fs.doc(fs.db, 'staffInvites', targetId);
     const inviteSnap = await fs.getDoc(inviteRef);
@@ -2885,6 +2885,9 @@ export async function handleFirestoreRequest<T>(
     if (inviteSnap.exists()) {
       const inv = inviteSnap.data();
       if (String(inv.tenantId) !== tenantId) throw new ApiError('Staff invite belongs to another workspace.', 403);
+      if ((inv.role === 'OWNER' || body.role === 'OWNER') && user.role !== 'OWNER' && user.role !== 'SUPER_ADMIN') {
+        throw new ApiError('Only the workspace Owner can manage Owner-level invitations.', 403);
+      }
       const patch: Record<string, unknown> = { updatedAt: fs.serverTimestamp() };
       if (typeof body.role === 'string' && ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF'].includes(body.role)) {
         patch.role = body.role;
@@ -2911,6 +2914,14 @@ export async function handleFirestoreRequest<T>(
     if (!memberSnap.exists()) throw new ApiError('Staff member not found.', 404);
     const member = memberSnap.data();
     const meta = await getTenantMeta(tenantId);
+
+    if (
+      (member.role === 'OWNER' || targetId === meta.ownerUid || body.role === 'OWNER') &&
+      user.role !== 'OWNER' &&
+      user.role !== 'SUPER_ADMIN'
+    ) {
+      throw new ApiError('Only the workspace Owner can modify Owner access or assign the Owner role.', 403);
+    }
 
     if (targetId === meta.ownerUid && body.isActive === false) {
       throw new ApiError('Cannot deactivate the primary restaurant owner.', 400);
@@ -3095,9 +3106,7 @@ export async function handleFirestoreRequest<T>(
   }
 
   if (path === '/pos/restore-catalog' && method === 'POST' && tenantId) {
-    if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
-      throw new ApiError('Only authorized restaurant Owners or Managers can restore catalog backups.', 403);
-    }
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only authorized restaurant Owners or Managers can restore catalog backups.');
     const meta = await getTenantMeta(tenantId);
     const categories = Array.isArray(body.categories) ? (body.categories as Array<Record<string, unknown>>).slice(0, 60) : [];
     const ingredients = Array.isArray(body.ingredients) ? (body.ingredients as Array<Record<string, unknown>>).slice(0, 120) : [];
@@ -3277,9 +3286,7 @@ export async function handleFirestoreRequest<T>(
   }
 
   if (path === '/pos/starter-menu' && method === 'POST' && tenantId) {
-    if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
-      throw new ApiError('Only restaurant Owners or Managers can load the starter menu.', 403);
-    }
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only restaurant Owners or Managers can load the starter menu.');
     const existingProducts = await fs.getDocs(fs.query(fs.collection(fs.db, 'tenants', tenantId, 'products'), fs.limit(1)));
     if (!existingProducts.empty) {
       return {
@@ -3476,13 +3483,14 @@ export async function handleFirestoreRequest<T>(
     }
 
     if (path === '/admin/overview' && method === 'GET') {
+      const ADMIN_OVERVIEW_LIMIT = 250;
       const [tSnap, invSnap, prodSnap, tktSnap, logSnap, usrSnap, cfgSnap, inqSnap] = await Promise.all([
-        fs.getDocs(fs.collection(fs.db, 'tenants')),
-        fs.getDocs(fs.collection(fs.db, 'billingInvoices')),
+        fs.getDocs(fs.query(fs.collection(fs.db, 'tenants'), fs.limit(ADMIN_OVERVIEW_LIMIT))),
+        fs.getDocs(fs.query(fs.collection(fs.db, 'billingInvoices'), fs.limit(ADMIN_OVERVIEW_LIMIT))),
         fs.getDocs(fs.collection(fs.db, 'saasProducts')),
-        fs.getDocs(fs.collection(fs.db, 'supportTickets')),
+        fs.getDocs(fs.query(fs.collection(fs.db, 'supportTickets'), fs.limit(ADMIN_OVERVIEW_LIMIT))),
         fs.getDocs(fs.query(fs.collection(fs.db, 'globalAuditLogs'), fs.orderBy('createdAt', 'desc'), fs.limit(60))),
-        fs.getDocs(fs.collection(fs.db, 'users')),
+        fs.getDocs(fs.query(fs.collection(fs.db, 'users'), fs.limit(ADMIN_OVERVIEW_LIMIT))),
         fs.getDoc(fs.doc(fs.db, 'platformConfig', 'default')),
         fs.getDocs(fs.query(fs.collection(fs.db, 'contactInquiries'), fs.orderBy('createdAt', 'desc'), fs.limit(30))),
       ]);
