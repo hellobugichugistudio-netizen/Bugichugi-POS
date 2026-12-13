@@ -53,14 +53,14 @@ async function authPost(endpoint: string, body: Record<string, unknown>, token?:
     method: 'POST', headers, body: JSON.stringify(body),
   });
 }
-async function verifiedUser(email: string, password: string): Promise<string> {
+async function verifiedUser(email: string, password: string): Promise<{ token: string; uid: string }> {
   const signup = await authPost('accounts:signUp', { email, password, returnSecureToken: true });
   const created = await json(signup);
   assert.equal(signup.ok, true, 'Auth signup failed: ' + JSON.stringify(created));
   const verify = await authPost('accounts:update', { emailVerified: true, returnSecureToken: true }, String(created.idToken));
   const verified = await json(verify);
   assert.equal(verify.ok, true, 'Auth email verification failed: ' + JSON.stringify(verified));
-  return String(verified.idToken);
+  return { token: String(verified.idToken), uid };
 }
 function docUrl(pathname: string): string {
   assert.ok(fsHost);
@@ -153,12 +153,14 @@ describe('Firestore Emulator authorization integration', () => {
       const suffix = randomUUID().replace(/-/g, '').slice(0, 12);
       const tenantA = 'sec_tenant_a_' + suffix;
       const tenantB = 'sec_tenant_b_' + suffix;
-      const ownerUid = 'sec_owner_' + suffix;
-      const managerUid = 'sec_manager_' + suffix;
       const ownerEmail = 'owner-' + suffix + '@example.test';
       const managerEmail = 'manager-' + suffix + '@example.test';
-      const ownerToken = await verifiedUser(ownerEmail, 'Owner-' + suffix + '-Password1!');
-      const managerToken = await verifiedUser(managerEmail, 'Manager-' + suffix + '-Password1!');
+      const ownerAuth = await verifiedUser(ownerEmail, 'Owner-' + suffix + '-Password1!');
+      const managerAuth = await verifiedUser(managerEmail, 'Manager-' + suffix + '-Password1!');
+      const ownerUid = ownerAuth.uid;
+      const managerUid = managerAuth.uid;
+      const ownerToken = ownerAuth.token;
+      const managerToken = managerAuth.token;
       const now = '2026-01-01T00:00:00.000Z';
 
       await seed('tenants', tenantA, { subscriptionStatus: 'ACTIVE', ownerUid });
