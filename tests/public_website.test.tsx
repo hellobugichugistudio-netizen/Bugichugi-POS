@@ -66,6 +66,9 @@ describe('Public BUGICHUGI POS Website', () => {
     expect(screen.getByText('Free (৳0)')).toBeInTheDocument();
     expect(screen.getByText('৳499')).toBeInTheDocument();
     expect(screen.getByText('৳999')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Discuss .* Plan/i })).toHaveLength(4);
+    expect(screen.getAllByRole('link', { name: /Discuss .* Plan/i }).every((link) => link.getAttribute('href') === '/demo#book-demo')).toBe(true);
+    expect(screen.getByText(/do not change your workspace plan or activate a charge/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Proposed Annual/i }));
 
@@ -80,10 +83,11 @@ describe('Public BUGICHUGI POS Website', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/Current Focus · Operational Now/i)).toBeInTheDocument();
+    expect(screen.getByText(/Current Focus · Current Product Focus/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Restaurant & Food Business/i })).toBeInTheDocument();
     expect(screen.getAllByText(/Expansion Roadmap/i).length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByText(/Future Expansion/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/fully operational now/i)).not.toBeInTheDocument();
   });
 
   it('renders AiIntelligencePage with three roadmap layers and honest release notice', () => {
