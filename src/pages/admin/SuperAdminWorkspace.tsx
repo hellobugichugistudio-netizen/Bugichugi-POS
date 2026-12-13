@@ -55,13 +55,17 @@ export function SuperAdminWorkspace() {
   const { user, workspaces, logout, theme, toggleTheme, refreshPublicCatalog } = useAuth();
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const loadOverview = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await apiRequest<AdminOverviewData>('/admin/overview');
       setData(res);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load Super Admin telemetry.');
     } finally {
       setLoading(false);
     }
@@ -172,7 +176,27 @@ export function SuperAdminWorkspace() {
 
         <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
           {!data ? (
-            <div className="py-16 text-center text-sm text-neutral-500">Loading Super Admin telemetry...</div>
+            loadError ? (
+              <div
+                role="alert"
+                className="max-w-lg mx-auto my-12 p-6 rounded-xl border border-red-200 dark:border-red-900 bg-white dark:bg-neutral-900 space-y-3 text-center"
+              >
+                <div className="font-display font-bold text-base text-red-700 dark:text-red-300">
+                  Failed to Load Super Admin Telemetry
+                </div>
+                <p className="text-xs text-neutral-600 dark:text-neutral-300">{loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry Telemetry Load
+                </button>
+              </div>
+            ) : (
+              <div className="py-16 text-center text-sm text-neutral-500">Loading Super Admin telemetry...</div>
+            )
           ) : (
             <Routes>
               <Route index element={<AdminDashboardView data={data} />} />

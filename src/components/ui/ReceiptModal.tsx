@@ -12,6 +12,7 @@ interface ReceiptModalProps {
 
 export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }: ReceiptModalProps) {
   const [mode, setMode] = useState<'RECEIPT' | 'KOT'>(initialMode);
+  const [paperWidth, setPaperWidth] = useState<'80mm' | '58mm'>('80mm');
 
   useEffect(() => {
     setMode(initialMode);
@@ -19,16 +20,38 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
 
   if (!order) return null;
 
+  const receiptContainerWidthClass =
+    paperWidth === '58mm'
+      ? 'mx-auto max-w-[232px] bg-white text-neutral-950 p-3.5 border border-neutral-200 rounded-lg font-mono text-[11px] space-y-2.5'
+      : 'mx-auto max-w-[340px] bg-white text-neutral-950 p-5 border border-neutral-200 rounded-lg font-mono text-xs space-y-3';
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 dark:border-neutral-800 gap-2">
+        <div className="print:hidden flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 dark:border-neutral-800 gap-2">
           <div className="min-w-0">
             <h3 className="font-display font-semibold text-sm text-neutral-950 dark:text-white truncate">
               {mode === 'KOT' ? 'Kitchen Order Ticket' : 'Order Receipt'} · {order.orderNumber}
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <div role="group" aria-label="Thermal paper width" className="inline-flex rounded-md border border-neutral-200 dark:border-neutral-700 p-0.5 bg-neutral-50 dark:bg-neutral-950">
+              {(['80mm', '58mm'] as const).map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  aria-pressed={paperWidth === size}
+                  onClick={() => setPaperWidth(size)}
+                  className={`px-2 py-1 rounded text-[11px] font-mono font-semibold transition-colors ${
+                    paperWidth === size
+                      ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white'
+                  }`}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => window.print()}
@@ -48,7 +71,7 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
           </div>
         </div>
 
-        <div className="px-5 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex items-center gap-1.5">
+        <div className="print:hidden px-5 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setMode('RECEIPT')}
@@ -77,7 +100,8 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
           {mode === 'KOT' ? (
             <div
               id="printable-receipt"
-              className="mx-auto max-w-[340px] bg-white text-neutral-950 p-5 border border-neutral-200 rounded-lg font-mono text-xs space-y-3"
+              data-paper={paperWidth}
+              className={receiptContainerWidthClass}
             >
               <div className="text-center border-b border-dashed border-neutral-400 pb-3 space-y-1">
                 <div className="text-[11px] font-bold tracking-widest uppercase">Kitchen Order Ticket</div>
@@ -154,7 +178,8 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
           ) : (
             <div
               id="printable-receipt"
-              className="mx-auto max-w-[340px] bg-white text-neutral-950 p-5 border border-neutral-200 rounded-lg font-mono text-xs space-y-3"
+              data-paper={paperWidth}
+              className={receiptContainerWidthClass}
             >
               <div className="text-center border-b border-dashed border-neutral-300 pb-3 space-y-1">
                 <div className="font-display font-bold text-base tracking-tight">

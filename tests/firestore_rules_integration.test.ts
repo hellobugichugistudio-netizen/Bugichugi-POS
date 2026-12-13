@@ -1,9 +1,8 @@
 import { after, beforeEach, describe, it } from 'node:test';
-import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 const projectId = process.env.GCLOUD_PROJECT || 'demo-bugichugi-pos';
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
@@ -23,51 +22,185 @@ after(async () => {
   await testEnv.cleanup();
 });
 
+function buildOrderFixture(
+  id: string,
+  tenantId: string,
+  ownerUid: string,
+  memberUids: string[],
+  overrides: Record<string, unknown> = {},
+) {
+  const now = new Date('2026-01-01T10:00:00.000Z');
+  return {
+    id,
+    clientUuid: `uuid-${id}`,
+    orderNumber: `ORD-${id.toUpperCase()}`,
+    tenantId,
+    ownerUid,
+    memberUids,
+    orderType: 'DINE_IN',
+    guestCount: 2,
+    staffId: ownerUid,
+    staffName: 'QA Staff',
+    items: [{ id: 'line-1', productId: 'prod-1', productName: 'Burger', quantity: 1, lineTotalMinor: 50000 }],
+    subtotalMinor: 50000,
+    itemDiscountsMinor: 0,
+    billDiscountMinor: 0,
+    taxMinor: 0,
+    serviceChargeMinor: 0,
+    totalMinor: 50000,
+    paidMinor: 0,
+    changeMinor: 0,
+    payments: [],
+    paymentStatus: 'UNPAID',
+    status: 'OPEN',
+    kitchenStatus: 'PENDING',
+    priority: 'NORMAL',
+    notes: '',
+    stockDeducted: false,
+    stockReversed: false,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
 beforeEach(async () => {
   await testEnv.clearFirestore();
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
+    const now = new Date('2026-01-01T10:00:00.000Z');
 
     await Promise.all([
       setDoc(doc(db, 'tenants/restaurant_alpha'), {
         id: 'restaurant_alpha',
         name: 'QA Restaurant Alpha',
         ownerUid: 'owner-alpha',
+        ownerName: 'Alpha Owner',
+        email: 'owner@alpha.example',
+        phone: '+8801700000001',
+        industryId: 'restaurant-pos',
+        address: 'Dhaka',
+        currency: 'BDT',
+        planId: 'starter',
+        billingCycle: 'MONTHLY',
         subscriptionStatus: 'TRIAL',
+        trialStartDate: '2026-01-01',
+        trialEndDate: '2026-01-15',
+        renewalDate: '2026-01-15',
+        vatRateBps: 500,
+        serviceChargeBps: 0,
+        memberUids: ['owner-alpha', 'cashier-alpha', 'kitchen-alpha'],
+        createdAt: now,
+        updatedAt: now,
       }),
       setDoc(doc(db, 'tenants/restaurant_alpha/members/owner-alpha'), {
         uid: 'owner-alpha',
         tenantId: 'restaurant_alpha',
         ownerUid: 'owner-alpha',
+        name: 'Owner Alpha',
+        email: 'owner@alpha.example',
+        phone: '+8801700000001',
         role: 'OWNER',
         isActive: true,
+        shift: 'Day',
+        todayAttendance: 'PRESENT',
+        createdAt: now,
+        updatedAt: now,
       }),
       setDoc(doc(db, 'tenants/restaurant_alpha/members/cashier-alpha'), {
         uid: 'cashier-alpha',
         tenantId: 'restaurant_alpha',
         ownerUid: 'owner-alpha',
+        name: 'Cashier Alpha',
+        email: 'cashier@alpha.example',
+        phone: '+8801700000002',
         role: 'CASHIER',
         isActive: true,
+        shift: 'Day',
+        todayAttendance: 'PRESENT',
+        createdAt: now,
+        updatedAt: now,
+      }),
+      setDoc(doc(db, 'tenants/restaurant_alpha/members/kitchen-alpha'), {
+        uid: 'kitchen-alpha',
+        tenantId: 'restaurant_alpha',
+        ownerUid: 'owner-alpha',
+        name: 'Kitchen Alpha',
+        email: 'kitchen@alpha.example',
+        phone: '+8801700000003',
+        role: 'KITCHEN_STAFF',
+        isActive: true,
+        shift: 'Day',
+        todayAttendance: 'PRESENT',
+        createdAt: now,
+        updatedAt: now,
       }),
       setDoc(doc(db, 'tenants/restaurant_alpha/members/inactive-alpha'), {
         uid: 'inactive-alpha',
         tenantId: 'restaurant_alpha',
         ownerUid: 'owner-alpha',
+        name: 'Inactive Alpha',
+        email: 'inactive@alpha.example',
+        phone: '+8801700000004',
         role: 'CASHIER',
         isActive: false,
+        shift: 'Day',
+        todayAttendance: 'OFF_DUTY',
+        createdAt: now,
+        updatedAt: now,
       }),
-      setDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
-        id: 'order-alpha',
+      setDoc(
+        doc(db, 'tenants/restaurant_alpha/orders/order-alpha'),
+        buildOrderFixture('order-alpha', 'restaurant_alpha', 'owner-alpha', ['owner-alpha', 'cashier-alpha', 'kitchen-alpha']),
+      ),
+      setDoc(
+        doc(db, 'tenants/restaurant_alpha/orders/order-paid'),
+        buildOrderFixture('order-paid', 'restaurant_alpha', 'owner-alpha', ['owner-alpha', 'cashier-alpha', 'kitchen-alpha'], {
+          paidMinor: 50000,
+          paymentStatus: 'PAID',
+          status: 'PAID',
+        }),
+      ),
+      setDoc(
+        doc(db, 'tenants/restaurant_alpha/paymentLedger/ledger-1'),
+        {
+          id: 'ledger-1',
+          tenantId: 'restaurant_alpha',
+          ownerUid: 'owner-alpha',
+          memberUids: ['owner-alpha', 'cashier-alpha'],
+          orderId: 'order-paid',
+          orderNumber: 'ORD-ORDER-PAID',
+          idempotencyKey: 'settle-seed-01',
+          method: 'CASH',
+          amountMinor: 50000,
+          appliedMinor: 50000,
+          changeMinor: 0,
+          reference: '',
+          verificationStatus: 'MANUAL_RECORDED',
+          recordedByUid: 'cashier-alpha',
+          recordedByName: 'Cashier Alpha',
+          source: 'COUNTER',
+          createdAt: now,
+        },
+      ),
+      setDoc(doc(db, 'tenants/restaurant_alpha/settlementRequests/settle-seed-01'), {
+        id: 'settle-seed-01',
         tenantId: 'restaurant_alpha',
-        ownerUid: 'owner-alpha',
-        memberUids: ['owner-alpha', 'cashier-alpha'],
-        status: 'OPEN',
+        orderId: 'order-paid',
+        idempotencyKey: 'settle-seed-01',
+        addedMinor: 50000,
+        nextStatus: 'PAID',
+        nextPaymentStatus: 'PAID',
+        createdAt: now,
       }),
       setDoc(doc(db, 'tenants/restaurant_beta'), {
         id: 'restaurant_beta',
         name: 'QA Restaurant Beta',
         ownerUid: 'owner-beta',
         subscriptionStatus: 'TRIAL',
+        memberUids: ['owner-beta'],
+        createdAt: now,
+        updatedAt: now,
       }),
       setDoc(doc(db, 'tenants/restaurant_beta/members/owner-beta'), {
         uid: 'owner-beta',
@@ -76,12 +209,32 @@ beforeEach(async () => {
         role: 'OWNER',
         isActive: true,
       }),
-      setDoc(doc(db, 'tenants/restaurant_beta/orders/order-beta'), {
-        id: 'order-beta',
-        tenantId: 'restaurant_beta',
-        ownerUid: 'owner-beta',
-        memberUids: ['owner-beta'],
-        status: 'OPEN',
+      setDoc(
+        doc(db, 'tenants/restaurant_beta/orders/order-beta'),
+        buildOrderFixture('order-beta', 'restaurant_beta', 'owner-beta', ['owner-beta']),
+      ),
+      setDoc(doc(db, 'tenants/restaurant_suspended'), {
+        id: 'restaurant_suspended',
+        name: 'Suspended Cafe',
+        ownerUid: 'owner-suspended',
+        subscriptionStatus: 'SUSPENDED',
+        memberUids: ['owner-suspended'],
+        createdAt: now,
+        updatedAt: now,
+      }),
+      setDoc(doc(db, 'tenants/restaurant_suspended/members/owner-suspended'), {
+        uid: 'owner-suspended',
+        tenantId: 'restaurant_suspended',
+        ownerUid: 'owner-suspended',
+        name: 'Suspended Owner',
+        email: 'suspended@example.com',
+        phone: '+8801700000099',
+        role: 'OWNER',
+        isActive: true,
+        shift: 'Day',
+        todayAttendance: 'PRESENT',
+        createdAt: now,
+        updatedAt: now,
       }),
     ]);
   });
@@ -138,5 +291,165 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       role: 'SUPER_ADMIN',
       createdAt: new Date(),
     }));
+  });
+
+  it('blocks cashiers from creating products, voiding orders, or escalating their own role', async () => {
+    const db = signedIn('cashier-alpha', 'cashier@alpha.example');
+
+    await assertFails(setDoc(doc(db, 'tenants/restaurant_alpha/products/prod-hack'), {
+      id: 'prod-hack',
+      tenantId: 'restaurant_alpha',
+      ownerUid: 'owner-alpha',
+      memberUids: ['owner-alpha', 'cashier-alpha'],
+      categoryId: 'cat-1',
+      name: 'Unauthorized Item',
+      description: '',
+      sku: 'SKU-HACK',
+      regularPriceMinor: 10000,
+      sellingPriceMinor: 10000,
+      costPriceMinor: 5000,
+      variations: [],
+      addons: [],
+      recipe: [],
+      isAvailable: true,
+      isArchived: false,
+      updatedAt: serverTimestamp(),
+    }));
+
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      status: 'VOIDED',
+      kitchenStatus: 'CANCELLED',
+      stockReversed: false,
+      updatedAt: serverTimestamp(),
+    }));
+
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/members/cashier-alpha'), {
+      role: 'OWNER',
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('allows kitchen staff to advance kitchenStatus but blocks financial settlement writes', async () => {
+    const db = signedIn('kitchen-alpha', 'kitchen@alpha.example');
+
+    await assertSucceeds(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      kitchenStatus: 'PREPARING',
+      updatedAt: serverTimestamp(),
+    }));
+
+    await assertFails(setDoc(doc(db, 'tenants/restaurant_alpha/paymentLedger/ledger-kitchen'), {
+      id: 'ledger-kitchen',
+      tenantId: 'restaurant_alpha',
+      ownerUid: 'owner-alpha',
+      memberUids: ['owner-alpha', 'cashier-alpha', 'kitchen-alpha'],
+      orderId: 'order-alpha',
+      orderNumber: 'ORD-ORDER-ALPHA',
+      idempotencyKey: 'kitchen-pay-01',
+      method: 'CASH',
+      amountMinor: 50000,
+      appliedMinor: 50000,
+      changeMinor: 0,
+      reference: '',
+      verificationStatus: 'MANUAL_RECORDED',
+      recordedByUid: 'kitchen-alpha',
+      recordedByName: 'Kitchen Alpha',
+      source: 'COUNTER',
+      createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects client SDK VERIFIED ledger writes, underpaid PAID transitions, and reversals of PAID orders', async () => {
+    const db = signedIn('cashier-alpha', 'cashier@alpha.example');
+
+    await assertFails(setDoc(doc(db, 'tenants/restaurant_alpha/paymentLedger/ledger-verified-spoof'), {
+      id: 'ledger-verified-spoof',
+      tenantId: 'restaurant_alpha',
+      ownerUid: 'owner-alpha',
+      memberUids: ['owner-alpha', 'cashier-alpha'],
+      orderId: 'order-alpha',
+      orderNumber: 'ORD-ORDER-ALPHA',
+      idempotencyKey: 'spoof-verified-01',
+      method: 'BKASH',
+      amountMinor: 50000,
+      appliedMinor: 50000,
+      changeMinor: 0,
+      reference: 'TX-FAKE',
+      verificationStatus: 'VERIFIED',
+      recordedByUid: 'cashier-alpha',
+      recordedByName: 'Cashier Alpha',
+      source: 'COUNTER',
+      createdAt: serverTimestamp(),
+    }));
+
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      payments: [{ id: 'p-under', method: 'CASH', amountMinor: 10000 }],
+      paidMinor: 10000,
+      changeMinor: 0,
+      status: 'PAID',
+      paymentStatus: 'PAID',
+      updatedAt: serverTimestamp(),
+    }));
+
+    const ownerDb = signedIn('owner-alpha', 'owner@alpha.example');
+    await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/orders/order-paid'), {
+      payments: [],
+      paidMinor: 0,
+      changeMinor: 0,
+      status: 'OPEN',
+      paymentStatus: 'UNPAID',
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('enforces append-only immutability on paymentLedger and settlementRequests', async () => {
+    const ownerDb = signedIn('owner-alpha', 'owner@alpha.example');
+    await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/paymentLedger/ledger-1'), {
+      verificationStatus: 'VERIFIED',
+    }));
+    await assertFails(deleteDoc(doc(ownerDb, 'tenants/restaurant_alpha/paymentLedger/ledger-1')));
+    await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/settlementRequests/settle-seed-01'), {
+      addedMinor: 99999,
+    }));
+    await assertFails(deleteDoc(doc(ownerDb, 'tenants/restaurant_alpha/settlementRequests/settle-seed-01')));
+  });
+
+  it('blocks operational catalog writes when a tenant subscription is SUSPENDED', async () => {
+    const suspendedDb = signedIn('owner-suspended', 'suspended@example.com');
+    await assertSucceeds(getDoc(doc(suspendedDb, 'tenants/restaurant_suspended')));
+    await assertFails(setDoc(doc(suspendedDb, 'tenants/restaurant_suspended/products/prod-1'), {
+      id: 'prod-1',
+      tenantId: 'restaurant_suspended',
+      ownerUid: 'owner-suspended',
+      memberUids: ['owner-suspended'],
+      categoryId: 'cat-1',
+      name: 'Blocked Burger',
+      description: '',
+      sku: 'SKU-BLK',
+      regularPriceMinor: 25000,
+      sellingPriceMinor: 25000,
+      costPriceMinor: 10000,
+      variations: [],
+      addons: [],
+      recipe: [],
+      isAvailable: true,
+      isArchived: false,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('keeps public contactInquiries write-only from anonymous clients', async () => {
+    const anonymousDb = testEnv.unauthenticatedContext().firestore();
+    await assertSucceeds(setDoc(doc(anonymousDb, 'contactInquiries/inq-qa-1'), {
+      id: 'inq-qa-1',
+      name: 'Prospect Owner',
+      email: 'prospect@example.com',
+      phone: '+8801700000010',
+      company: 'Dhaka Bistro',
+      topic: 'Demo',
+      message: 'Please schedule a walkthrough for our café.',
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(getDoc(doc(anonymousDb, 'contactInquiries/inq-qa-1')));
+    await assertFails(getDocs(collection(anonymousDb, 'contactInquiries')));
   });
 });

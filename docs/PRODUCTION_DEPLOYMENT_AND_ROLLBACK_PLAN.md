@@ -1,0 +1,99 @@
+# BUGICHUGI POS — Production Deployment, Verification & Rollback Plan
+
+**Production Firebase Project:** `gen-lang-client-0999744249`  
+**Production Firestore Database ID:** `ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd`  
+**Staging Firebase Project (Rehearsal First):** `bugichugi-pos-staging` (Database: `(default)`)  
+**Frontend Host:** Vercel (`https://bugichugi-pos.vercel.app`)
+
+> **Release Safety Rule:** Never deploy directly to `gen-lang-client-0999744249` without first completing staging CI, staging Firestore Rules deployment (`DEPLOY-STAGING`), and staging browser OAuth + restaurant pilot smoke tests.
+
+---
+
+## 1. Pre-Deployment Checklist (Gates Before Touching Production)
+
+- [ ] `npm run lint`, `npm test`, `npm run test:vitest`, `npm run build`, and `npm --prefix functions run build` all pass on the release commit.
+- [ ] GitHub Actions CI (`ci.yml`) and Staging Rules workflow (`deploy-firestore-rules-staging.yml` with `DEPLOY-STAGING`) succeeded on `main`.
+- [ ] Verify GCP Workload Identity Federation (WIF) provider for `bugichugi-pos-staging`:
+  - Because `deploy-firestore-rules-staging.yml` uses `environment: staging`, GitHub OIDC emits `environment: staging` in `sub` (`repo:hellobugichugistudio-netizen/Bugichugi-POS:environment:staging`).
+  - Ensure the WIF `attributeCondition` allows `assertion.repository == 'hellobugichugistudio-netizen/Bugichugi-POS' && assertion.environment == 'staging'` (do **not** restrict to `assertion.ref == 'refs/heads/main'` on environment-scoped jobs unless verified against your OIDC claims).
+- [ ] Staging Google OAuth login, 14-day trial onboarding, offline order queue, receipt/KOT print (`80mm` & `58mm`), and Super Admin access lock verified in `bugichugi-pos-staging`.
+- [ ] Pre-deploy Firestore export taken on `gen-lang-client-0999744249` (database `ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd`).
+
+---
+
+## 2. Production Firestore Backup Setup (Google Cloud)
+
+Create a versioned GCS bucket and schedule automated daily exports for the named production Firestore database:
+
+```bash
+# Set target project
+gcloud config set project gen-lang-client-0999744249
+
+# One-time: create uniform-access bucket in matching multi-region/region
+gcloud storage buckets create gs://bugichugi-pos-prod-firestore-backups \
+  --location=US \
+  --uniform-bucket-level-access \
+  --public-access-prevention
+
+# Immediate pre-release snapshot
+gcloud firestore export gs://bugichugi-pos-prod-firestore-backups/pre-release-$(date +%F-%H%M) \
+  --database=ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd
+
+# Schedule recurring daily export (Cloud Firestore Native Backups / Schedules)
+gcloud firestore backups schedules create \
+  --database=ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd \
+  --recurrence=daily \
+  --retention=14d
+```
+
+---
+
+## 3. Controlled Production Deployment Sequence
+
+### Step A: Deploy Firestore Rules & Indexes (`gen-lang-client-0999744249`)
+```bash
+# Confirm active account and rules diff before applying
+firebase login:list
+firebase deploy --only firestore:rules --project gen-lang-client-0999744249 --non-interactive
+```
+
+### Step B: Deploy Server Settlement Cloud Functions (`gen-lang-client-0999744249`)
+1. Confirm `functions/.env.gen-lang-client-0999744249` (or Google Cloud Secret Manager / runtime env) sets:
+   - `FIRESTORE_DATABASE_ID=ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd`
+   - `ALLOWED_ORIGINS=https://bugichugi-pos.vercel.app` (plus `<CUSTOM_DOMAIN>` once cut over)
+2. Build and deploy:
+   ```bash
+   npm --prefix functions run build
+   firebase deploy --only functions --project gen-lang-client-0999744249 --non-interactive
+   ```
+3. Verify the HTTPS `health` endpoint responds HTTP `200`:
+   ```bash
+   curl -fsSL https://asia-south1-gen-lang-client-0999744249.cloudfunctions.net/health
+   ```
+
+### Step C: Update Production Frontend Env & Trigger Vercel Production Deploy
+1. In **Vercel -> Project Settings -> Environment Variables (Production only)**:
+   - Set `VITE_SETTLEMENT_API_URL=https://asia-south1-gen-lang-client-0999744249.cloudfunctions.net` (if server settlement API is enabled for production).
+   - Verify `VITE_FIREBASE_ENV` is **not** set to `staging` in Production.
+2. Promote the verified `main` commit in Vercel Production and wait for completion.
+
+---
+
+## 4. Production Smoke Verification & Monitoring
+
+1. Run HTTP & header checks on `https://bugichugi-pos.vercel.app`:
+   - `/`, `/pricing`, `/solutions`, `/demo`, `/faq`, `/robots.txt`, `/sitemap.xml` all return `HTTP 200` with HSTS, `nosniff`, and `same-origin-allow-popups`.
+2. Verify Super Admin isolation (`hello.bugichugistudio@gmail.com`) and non-admin denial (`403` / redirect).
+3. Verify Cloud Monitoring uptime check & alert policy on `https://bugichugi-pos.vercel.app/` and Cloud Function error rate (`health` + `settleOrderPayment`).
+4. Before enabling Sentry (`VITE_SENTRY_DSN`), configure `beforeSend` scrubbing to strip customer emails, phone numbers, and order notes, and add Sentry ingest domain to CSP `connect-src` if needed.
+
+---
+
+## 5. Emergency Rollback Plan (Target < 10 Minutes)
+
+| Failure Layer | Exact Rollback Command / Action | Verification After Rollback |
+| :--- | :--- | :--- |
+| **1. Vercel Frontend Regression** | In Vercel Dashboard -> **Deployments**, click **Instant Rollback** on the last known good deployment (or `vercel rollback`). | Load `https://bugichugi-pos.vercel.app` in incognito and check `Last-Modified` / smoke route behavior. |
+| **2. Firestore Security Rules Regression** | Check out previous verified commit's `firestore.rules` and run:<br>`firebase deploy --only firestore:rules --project gen-lang-client-0999744249 --non-interactive` | Confirm tenant reads/writes succeed for active staff and cross-tenant writes still fail. |
+| **3. Cloud Functions (`settleOrderPayment`) Regression** | Unset `VITE_SETTLEMENT_API_URL` in Vercel (reverts clients cleanly to Firestore transaction settlement `MANUAL_RECORDED`), OR redeploy previous tag from `functions/`. | Run order settlement on counter and verify `paymentLedger` + order `PAID` state succeed cleanly. |
+| **4. Accidental Data Corruption** | Restore into a **new staging/recovery database** first (never overwrite blindly without inspecting diff):<br>`gcloud firestore import gs://bugichugi-pos-prod-firestore-backups/<SNAPSHOT> --database=<RECOVERY_DB>` | Compare affected collections (`tenants`, `orders`, `paymentLedger`) before targeted reconciliation. |

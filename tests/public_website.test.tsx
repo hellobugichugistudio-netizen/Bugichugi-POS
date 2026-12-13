@@ -11,6 +11,9 @@ import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
 import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
 import { NotFoundPage } from '../src/pages/public/NotFoundPage';
 import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage';
+import { FeaturesPage } from '../src/pages/public/FeaturesPage';
+import { ProductDemoPage } from '../src/pages/public/ProductDemoPage';
+import { LegalPage } from '../src/pages/public/LegalPage';
 import { LoginPage } from '../src/pages/auth/AuthPages';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
 
@@ -183,5 +186,44 @@ describe('Public BUGICHUGI POS Website', () => {
       </MemoryRouter>
     );
     expect(screen.getByRole('link', { name: /Contact Sales/i })).toHaveAttribute('href', '/demo#book-demo');
+  });
+
+  it('renders FeaturesPage, ProductDemoPage, Legal pages, and toggles mobile navigation drawer cleanly', () => {
+    const feat = render(
+      <MemoryRouter initialEntries={['/features']}>
+        <FeaturesPage />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('heading', { name: /Organized Systems for Fast Counters and Clean Books\./i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Category [A-F]/i)).toHaveLength(6);
+
+    const menuToggle = screen.getByRole('button', { name: /Open navigation menu/i });
+    fireEvent.click(menuToggle);
+    expect(screen.getByRole('button', { name: /Close navigation menu/i })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: /Support & Help Center/i })).toHaveAttribute('href', '/support');
+    feat.unmount();
+
+    const demo = render(
+      <MemoryRouter initialEntries={['/demo']}>
+        <ProductDemoPage />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('heading', { name: /See How Counter, Kitchen, and Offline Sync Work Together\./i })).toBeInTheDocument();
+    expect(document.getElementById('book-demo')).not.toBeNull();
+    demo.unmount();
+
+    for (const [mode, heading] of [
+      ['privacy', 'Privacy Policy'],
+      ['terms', 'Terms & Conditions'],
+      ['data-protection', 'Data Protection & Security'],
+    ] as const) {
+      const legal = render(
+        <MemoryRouter initialEntries={[`/${mode}`]}>
+          <LegalPage mode={mode} />
+        </MemoryRouter>
+      );
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+      legal.unmount();
+    }
   });
 });
