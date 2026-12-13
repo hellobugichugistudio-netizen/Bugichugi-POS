@@ -48,9 +48,9 @@ const emulatorReady = Boolean(fsHost && authHost);
 async function authPost(endpoint: string, body: Record<string, unknown>, token?: string) {
   assert.ok(authHost);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = 'Bearer ' + token;
+  const payload = token ? { ...body, idToken: token } : body;
   return fetch(baseUrl(authHost) + '/identitytoolkit.googleapis.com/v1/' + endpoint + '?key=fake-api-key', {
-    method: 'POST', headers, body: JSON.stringify(body),
+    method: 'POST', headers, body: JSON.stringify(payload),
   });
 }
 async function verifiedUser(email: string, password: string): Promise<{ token: string; uid: string }> {
