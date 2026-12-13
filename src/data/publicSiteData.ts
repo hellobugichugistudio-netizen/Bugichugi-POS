@@ -452,7 +452,7 @@ export const FEATURE_CATEGORIES = [
 export const FAQ_ITEMS = [
   {
     q: 'What is BUGICHUGI POS?',
-    a: 'BUGICHUGI POS is an offline-first all-in-one business POS and management SaaS developed by BUGICHUGI DIGITAL (Bugichugi Studio). Today, Restaurant POS is our live operational product, engineered on a multi-industry SaaS core designed to expand across retail, grocery, pharmacy, wholesale, and service businesses.',
+    a: 'BUGICHUGI POS is an offline-first all-in-one business POS and management SaaS developed by BUGICHUGI DIGITAL (Bugichugi Studio). Restaurant & Food Business is our current product focus for controlled onboarding. Retail, grocery, pharmacy, wholesale, and service workflows remain on the expansion roadmap.',
   },
   {
     q: 'Does it really work when my restaurant internet disconnects?',
@@ -460,7 +460,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Which business types are live today vs. on the roadmap?',
-    a: 'Restaurant & Food Business (dine-in, takeaway, delivery, table management, Kitchen Display, recipe costing, and inventory) is fully live today. Retail & Grocery, Pharmacy, Wholesale & Distribution, and Service Businesses are planned expansion modules sharing our Common SaaS Core and are transparently marked as Expansion Roadmap or Future Expansion.',
+    a: 'Restaurant & Food Business is the current product focus for controlled onboarding. Its listed workflows represent current product scope; availability for a specific business is confirmed during onboarding. Retail & Grocery, Pharmacy, Wholesale & Distribution, and Service Businesses remain planned expansion modules and are marked as Expansion Roadmap or Future Expansion.',
   },
   {
     q: 'Are bKash, Nagad, and Card payments processed through live payment gateways?',
