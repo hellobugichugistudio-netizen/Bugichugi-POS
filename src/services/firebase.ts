@@ -14,7 +14,7 @@ import productionFirebaseConfig from '../../firebase-applet-config.json';
 import stagingFirebaseConfig from '../../firebase-applet-config.staging.json';
 import { isStagingFirebaseEnvironment } from './firebaseEnvironment';
 
-const firebaseConfig = isStagingFirebaseEnvironment(import.meta.env)
+const firebaseConfig = isStagingFirebaseEnvironment(import.meta.env.VITE_FIREBASE_ENV, import.meta.env.VERCEL_ENV)
   ? stagingFirebaseConfig
   : productionFirebaseConfig;
 
