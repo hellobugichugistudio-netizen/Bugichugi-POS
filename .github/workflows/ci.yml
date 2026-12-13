@@ -23,6 +23,12 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
@@ -32,8 +38,8 @@ jobs:
       - name: TypeScript typecheck & ESLint security rules
         run: bun run lint
 
-      - name: Run Node unit & integration tests
-        run: bun run test
+      - name: Run Node unit & Firestore Emulator integration tests
+        run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test"
 
       - name: Run Vitest component & route guard tests
         run: bun run test:vitest
