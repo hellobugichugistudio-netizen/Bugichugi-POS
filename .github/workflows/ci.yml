@@ -22,22 +22,24 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: TypeScript typecheck & ESLint security rules
-        run: npm run lint
+        run: bun run lint
 
-      - name: Run Node unit & integration tests
-        run: npm test
+      - name: Run Node unit & integration tests with Firestore Emulator
+        run: npx --yes firebase-tools emulators:exec --project demo-bugichugi-pos --only firestore "bun run test"
 
       - name: Run Vitest component & route guard tests
-        run: npm run test:vitest
+        run: bun run test:vitest
 
       - name: Run Vite production build
-        run: npm run build
+        run: bun run build
 
   verify-functions-typecheck:
     name: Cloud Functions TypeScript Check
@@ -49,8 +51,6 @@ jobs:
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
-        with:
-          node-version: '22'
 
       - name: Install & typecheck Firebase Functions
         working-directory: functions
