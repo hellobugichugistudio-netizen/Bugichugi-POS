@@ -12,8 +12,8 @@ export function SolutionsPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="Industry Solutions — BUGICHUGI POS | Restaurant Live & Multi-Industry Roadmap"
-        description="Restaurant & Food Business POS is live today. Inspect how Retail & Grocery, Pharmacy, Wholesale & Distribution, and Service Businesses expand on the shared BUGICHUGI POS core."
+        title="Industry Solutions — BUGICHUGI POS | Restaurant Current Focus & Multi-Industry Roadmap"
+        description="Restaurant & Food Business is the current product focus for controlled onboarding. Retail & Grocery, Pharmacy, Wholesale & Distribution, and Service Businesses remain on the expansion roadmap."
         path="/solutions"
       />
 
@@ -26,7 +26,7 @@ export function SolutionsPage() {
               Industry Solutions
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight max-w-3xl [text-wrap:balance]">
-              Live Today for Restaurants. Built to Expand Across Commerce.
+              Restaurant POS Is Our Current Focus. Built to Expand Across Commerce.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
               We ship complete, reliable vertical workflows one industry at a time instead of releasing half-finished templates. Restaurant &amp; Food Business is the current product focus for controlled onboarding. Retail, pharmacy, wholesale, and service workflows remain on the expansion roadmap.

@@ -76,7 +76,7 @@ describe('Public BUGICHUGI POS Website', () => {
     expect(screen.getByText('৳7,990')).toBeInTheDocument();
   });
 
-  it('renders SolutionsPage distinguishing live Restaurant POS from Expansion Roadmap modules', () => {
+  it('renders SolutionsPage distinguishing the current Restaurant product focus from Expansion Roadmap modules', () => {
     render(
       <MemoryRouter initialEntries={['/solutions']}>
         <SolutionsPage />
@@ -84,6 +84,8 @@ describe('Public BUGICHUGI POS Website', () => {
     );
 
     expect(screen.getByText(/Current Focus · Current Product Focus/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Restaurant POS Is Our Current Focus/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Live Today for Restaurants/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Restaurant & Food Business/i })).toBeInTheDocument();
     expect(screen.getAllByText(/Expansion Roadmap/i).length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByText(/Future Expansion/i).length).toBeGreaterThanOrEqual(1);
