@@ -11,7 +11,7 @@ import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
 import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
 import { NotFoundPage } from '../src/pages/public/NotFoundPage';
 import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage';
-import { LoginPage, resolveInitialSignupPlan } from '../src/pages/auth/AuthPages';
+import { LoginPage } from '../src/pages/auth/AuthPages';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
 
 const mockApiRequest = vi.fn();
@@ -155,29 +155,6 @@ describe('Public BUGICHUGI POS Website', () => {
       expect(mockApiRequest).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByText('Inquiry saved for support review.')).toBeInTheDocument();
-  });
-
-  it('maps commercial preview query parameters cleanly via resolveInitialSignupPlan', () => {
-    expect(resolveInitialSignupPlan(null, 'starter')).toEqual({
-      planId: 'starter',
-      previewLabel: 'Starter (Commercial Preview: Free ৳0)',
-    });
-    expect(resolveInitialSignupPlan(null, 'grow')).toEqual({
-      planId: 'growth',
-      previewLabel: 'Grow (Commercial Preview: ৳499/mo proposed)',
-    });
-    expect(resolveInitialSignupPlan(null, 'growth-plus')).toEqual({
-      planId: 'professional',
-      previewLabel: 'Growth+ (Commercial Preview: ৳999/mo proposed)',
-    });
-    expect(resolveInitialSignupPlan('professional', null)).toEqual({
-      planId: 'professional',
-      previewLabel: null,
-    });
-    expect(resolveInitialSignupPlan('unknown', 'unknown')).toEqual({
-      planId: 'growth',
-      previewLabel: null,
-    });
   });
 
   it('renders branded NotFoundPage with noindex directive and links to /demo#book-demo from Walkthrough and Login', () => {

@@ -196,7 +196,7 @@ export function LoginPage() {
                 Start 14-Day Free Trial
               </Link>
               <Link
-                to="/#contact"
+                to="/demo#book-demo"
                 className="px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold text-center hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
               >
                 Contact Sales
