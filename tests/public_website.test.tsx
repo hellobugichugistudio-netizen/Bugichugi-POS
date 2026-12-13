@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { LandingPage } from '../src/pages/public/LandingPage';
 import { PricingPage } from '../src/pages/public/PricingPage';
 import { SolutionsPage } from '../src/pages/public/SolutionsPage';
+import { RegisterBusinessPage } from '../src/pages/auth/AuthPages';
 import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
 import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
@@ -90,6 +91,22 @@ describe('Public BUGICHUGI POS Website', () => {
     expect(screen.getAllByText(/Expansion Roadmap/i).length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByText(/Future Expansion/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/fully operational now/i)).not.toBeInTheDocument();
+  });
+
+  it('renders registration as a 14-day trial without exposing conflicting paid plan prices', () => {
+    render(
+      <MemoryRouter initialEntries={['/auth/register']}>
+        <RegisterBusinessPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { name: /Register Your Business/i })).toBeInTheDocument();
+    expect(screen.getByText('14-Day Trial Workspace')).toBeInTheDocument();
+    expect(screen.getByText(/No paid subscription tier or price is selected or charged during registration/i)).toBeInTheDocument();
+    expect(screen.queryByText('৳499/mo')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳999/mo')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳1,999/mo')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue with Google & Start 14-Day Free Trial/i })).toBeInTheDocument();
   });
 
   it('renders AiIntelligencePage with three roadmap layers and honest release notice', () => {
