@@ -70,7 +70,7 @@ export function PricingPage() {
               <Info className="w-4 h-4 text-[#6D28D9] dark:text-[#A78BFA] shrink-0 mt-0.5" />
               <div>
                 <strong className="text-neutral-950 dark:text-white">Commercial Preview (Pending Billing Activation):</strong>{' '}
-                The Starter (Free), Grow (৳499/mo · proposed ৳3,990/yr), Growth+ (৳999/mo · proposed ৳7,990/yr), and Enterprise tiers below show our proposed commercial launch structure. Self-serve online payment checkout is disabled until commercial billing approvals complete; new businesses begin inside a 14-day trial workspace.
+                The Starter (Free), Grow (৳499/mo · proposed ৳3,990/yr), Growth+ (৳999/mo · proposed ৳7,990/yr), and Enterprise tiers below are proposed commercial packages for discussion only. They do not change your workspace plan or activate a charge. Self-serve online payment checkout remains disabled until pricing, entitlements, and billing approvals are complete. New businesses can begin with a 14-day trial workspace.
               </div>
             </div>
           </div>
@@ -156,7 +156,7 @@ export function PricingPage() {
                   Plan Limits &amp; Capabilities Comparison
                 </h2>
                 <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-                  Concrete limits and roadmap allowances across each proposed tier.
+                  Proposed limits for discussion. AI capabilities and future industry modules are not included or available yet.
                 </p>
               </div>
 
