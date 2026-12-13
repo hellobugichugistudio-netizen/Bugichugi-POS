@@ -37,8 +37,8 @@ export const COMMERCIAL_PREVIEW_PLANS: CommercialPreviewPlan[] = [
     aiCreditsLabel: 'Preview access when AI launches',
     supportLevel: 'Email & Help Center',
     statusLabel: 'Commercial Preview',
-    ctaLabel: 'Start 14-Day Trial Workspace',
-    ctaTo: '/auth/register?previewPlan=starter',
+    ctaLabel: 'Discuss Starter Plan',
+    ctaTo: '/demo#book-demo',
     features: [
       'POS Terminal & Billing',
       'IndexedDB Offline Order Queue',
@@ -60,8 +60,8 @@ export const COMMERCIAL_PREVIEW_PLANS: CommercialPreviewPlan[] = [
     supportLevel: 'Priority Email Support',
     statusLabel: 'Popular Preview',
     highlighted: true,
-    ctaLabel: 'Start 14-Day Trial Workspace',
-    ctaTo: '/auth/register?previewPlan=grow',
+    ctaLabel: 'Discuss Grow Plan',
+    ctaTo: '/demo#book-demo',
     features: [
       'Everything in Starter',
       'Recipe Costing & Inventory Deduction',
@@ -83,8 +83,8 @@ export const COMMERCIAL_PREVIEW_PLANS: CommercialPreviewPlan[] = [
     aiCreditsLabel: 'Expanded AI forecasting & summary allowance (Coming Soon)',
     supportLevel: 'Dedicated Onboarding & Priority Support',
     statusLabel: 'Commercial Preview',
-    ctaLabel: 'Start 14-Day Trial Workspace',
-    ctaTo: '/auth/register?previewPlan=growth-plus',
+    ctaLabel: 'Discuss Growth+ Plan',
+    ctaTo: '/demo#book-demo',
     features: [
       'Everything in Grow',
       'Multi-Branch Operations Controls',
@@ -96,7 +96,7 @@ export const COMMERCIAL_PREVIEW_PLANS: CommercialPreviewPlan[] = [
   {
     id: 'enterprise',
     name: 'Enterprise',
-    targetAudience: 'For chains, franchises & multi-industry deployments',
+    targetAudience: 'For restaurant groups, franchises & complex multi-branch operations',
     monthlyPriceLabel: 'Custom',
     monthlySubLabel: 'Tailored rollout',
     annualPriceLabel: 'Custom',
@@ -106,11 +106,11 @@ export const COMMERCIAL_PREVIEW_PLANS: CommercialPreviewPlan[] = [
     aiCreditsLabel: 'Dedicated AI & custom reporting SLA (Roadmap)',
     supportLevel: 'Dedicated Account Architect',
     statusLabel: 'Custom Inquiry',
-    ctaLabel: 'Contact Sales',
+    ctaLabel: 'Discuss Enterprise Plan',
     ctaTo: '/demo#book-demo',
     features: [
       'Custom Branch & Terminal Provisioning',
-      'Cross-Industry Module Entitlements',
+      'Custom rollout planning for currently available modules',
       'Central Super Admin Oversight',
       'Custom Workflow & Migration Support',
     ],
@@ -142,8 +142,8 @@ export const COMMERCIAL_COMPARISON_ROWS: Array<{
     values: { starter: 'Catalog Only', grow: 'Recipe Deduction & Costing', 'growth-plus': 'Full Cost & Variance', enterprise: 'Enterprise Ledgers' },
   },
   {
-    capability: 'AI Intelligence Allowance (Coming Soon)',
-    values: { starter: 'Preview', grow: 'Standard Credits', 'growth-plus': 'High Volume Credits', enterprise: 'Dedicated SLA' },
+    capability: 'AI Features (Not Yet Available)',
+    values: { starter: 'Coming Soon', grow: 'Coming Soon', 'growth-plus': 'Coming Soon', enterprise: 'Roadmap' },
   },
   {
     capability: 'Customer Support',
@@ -294,7 +294,7 @@ export const INDUSTRY_SOLUTIONS: IndustrySolutionItem[] = [
     slug: 'restaurant',
     name: 'Restaurant & Food Business',
     status: 'Current Focus',
-    headline: 'Live, battle-tested POS for restaurants, cafes, cloud kitchens, and fast-casual brands.',
+    headline: 'Restaurant POS workflows for restaurants, cafes, cloud kitchens, and fast-casual brands.',
     description:
       'Complete operational workflow covering fast counter billing, interactive table floor plans, real-time Kitchen Display, recipe BOM deduction, supplier purchasing, and IndexedDB offline resilience.',
     capabilities: [

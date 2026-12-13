@@ -29,7 +29,7 @@ export function SolutionsPage() {
               Live Today for Restaurants. Built to Expand Across Commerce.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              We ship complete, reliable vertical workflows one industry at a time instead of releasing half-finished templates. Restaurant &amp; Food Business is fully operational now, while future retail and service verticals build upon our shared SaaS core.
+              We ship complete, reliable vertical workflows one industry at a time instead of releasing half-finished templates. Restaurant &amp; Food Business is the current product focus for controlled onboarding. Retail, pharmacy, wholesale, and service workflows remain on the expansion roadmap.
             </p>
           </div>
         </section>
@@ -42,7 +42,7 @@ export function SolutionsPage() {
                 <div className="flex items-center gap-4 text-xs font-mono">
                   <span className="text-neutral-500">{restaurantSolution.index}</span>
                   <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                    {restaurantSolution.status} · Operational Now
+                    {restaurantSolution.status} · Current Product Focus
                   </span>
                 </div>
                 <h2 className="font-display text-3xl font-bold text-neutral-950 dark:text-white">
@@ -73,7 +73,7 @@ export function SolutionsPage() {
 
               <div className="lg:col-span-5 p-6 rounded-md border border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950 space-y-3">
                 <div className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-                  Active Restaurant Workflows
+                  Restaurant Workflows in Current Scope
                 </div>
                 <ul className="space-y-2.5 text-sm text-neutral-800 dark:text-neutral-200">
                   {restaurantSolution.capabilities.map((cap) => (

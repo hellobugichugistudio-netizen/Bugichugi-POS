@@ -30,7 +30,7 @@ const HOME_JSON_LD = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   description:
-    'Offline-first all-in-one Restaurant POS and multi-industry business management SaaS developed by BUGICHUGI DIGITAL.',
+    'Offline-first Restaurant POS and business management platform by BUGICHUGI DIGITAL, with additional industry modules on the roadmap.',
   publisher: {
     '@type': 'Organization',
     name: 'BUGICHUGI DIGITAL (Bugichugi Studio)',
@@ -50,7 +50,7 @@ export function LandingPage() {
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
         title="BUGICHUGI POS — Offline-First Business POS & Management Platform"
-        description="Business Never Stops. One Platform. Every Business. Offline-first Restaurant POS with recipe inventory, Kitchen Display, and multi-industry SaaS architecture by BUGICHUGI DIGITAL."
+        description="Business Never Stops. One Platform. Every Business. Offline-first Restaurant POS with recipe inventory and Kitchen Display workflows by BUGICHUGI DIGITAL. Additional industry modules are on the roadmap."
         path="/"
         jsonLd={HOME_JSON_LD}
       />
