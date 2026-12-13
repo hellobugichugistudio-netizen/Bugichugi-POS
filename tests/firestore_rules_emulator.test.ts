@@ -57,6 +57,8 @@ async function verifiedUser(email: string, password: string): Promise<{ token: s
   const signup = await authPost('accounts:signUp', { email, password, returnSecureToken: true });
   const created = await json(signup);
   assert.equal(signup.ok, true, 'Auth signup failed: ' + JSON.stringify(created));
+  const uid = String(created.localId || '');
+  assert.ok(uid, 'Auth emulator did not return a local UID');
   const verify = await authPost('accounts:update', { emailVerified: true, returnSecureToken: true }, String(created.idToken));
   const verified = await json(verify);
   assert.equal(verify.ok, true, 'Auth email verification failed: ' + JSON.stringify(verified));
