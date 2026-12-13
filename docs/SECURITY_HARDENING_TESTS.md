@@ -8,7 +8,7 @@ Requirements: Node.js supported by the project, Firebase CLI, and Java 17 or new
 
 From the repository root:
 
-    firebase emulators:exec --only auth,firestore --project demo-bugichugi-pos "npm test"
+    GCLOUD_PROJECT=demo-bugichugi-pos FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 firebase emulators:exec --only auth,firestore --project demo-bugichugi-pos "npm test"
 
 The integration test uses the Auth Emulator to create verified test identities and the Firestore Emulator to seed isolated fixtures. Test documents use unique IDs and are created only in the emulator. No production Firebase project is contacted by this command.
 
