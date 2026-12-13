@@ -27,7 +27,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -57,6 +57,8 @@ jobs:
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Install & typecheck Firebase Functions
         working-directory: functions
