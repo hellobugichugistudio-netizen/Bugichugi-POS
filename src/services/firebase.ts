@@ -24,7 +24,7 @@ const runtimeEnvironment = (import.meta as ImportMeta & {
 const firebaseConfig = isStagingFirebaseEnvironment(
   runtimeEnvironment.VITE_FIREBASE_ENV,
   runtimeEnvironment.VERCEL_ENV
-);
+)
   ? stagingFirebaseConfig
   : productionFirebaseConfig;
 
