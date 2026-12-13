@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && eslint firestore.rules eslint.config.js",
-    "test": "tsx --test tests/security_and_persistence.test.ts tests/recipe_costing.test.ts tests/financial_integrity.test.ts tests/payment_settlement.test.ts tests/firestore_rules_emulator.test.ts",
+    "test": "tsx --test tests/security_and_persistence.test.ts tests/recipe_costing.test.ts tests/financial_integrity.test.ts tests/payment_settlement.test.ts tests/firestore_rules_emulator.test.ts tests/firebase_environment.test.ts",
     "test:vitest": "vitest run"
   },
   "dependencies": {
