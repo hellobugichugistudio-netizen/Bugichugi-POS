@@ -100,7 +100,7 @@ export function LandingPage() {
 
               <div className="pt-5 border-t border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-neutral-600 dark:text-neutral-400">
                 <div>Works offline via IndexedDB</div>
-                <div>Restaurant POS live today</div>
+                <div>Restaurant POS current focus</div>
                 <div>BDT (৳) minor-unit ledger</div>
               </div>
             </div>
