@@ -86,7 +86,7 @@ export function SuperAdminWorkspace() {
           <Link to="/" className="whitespace-nowrap">
             <BrandLogo inverted compact />
           </Link>
-          <button type="button" onClick={() => setSidebarOpen(false)} className="lg:hidden p-1 text-neutral-400">
+          <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar" className="lg:hidden p-1 text-neutral-400">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -152,7 +152,7 @@ export function SuperAdminWorkspace() {
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 px-4 sm:px-6 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg border border-neutral-200 dark:border-neutral-700">
+            <button type="button" onClick={() => setSidebarOpen(true)} aria-label="Open admin menu" className="lg:hidden p-2 rounded-lg border border-neutral-200 dark:border-neutral-700">
               <Menu className="w-4 h-4" />
             </button>
             <div className="text-xs font-medium text-neutral-600 dark:text-neutral-300">
@@ -161,10 +161,10 @@ export function SuperAdminWorkspace() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => void loadOverview()} className="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800">
+            <button type="button" onClick={() => void loadOverview()} aria-label="Refresh admin overview" className="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800">
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
-            <button type="button" onClick={toggleTheme} className="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800">
+            <button type="button" onClick={toggleTheme} aria-label="Toggle color theme" className="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800">
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
           </div>
@@ -555,6 +555,7 @@ function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; o
               <th className="py-3 px-4">Issued</th>
               <th className="py-3 px-4">Status</th>
               <th className="py-3 px-4 text-right">Amount</th>
+              <th className="py-3 px-4 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
@@ -564,8 +565,39 @@ function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; o
                 <td className="py-3 px-4">{inv.tenantName}</td>
                 <td className="py-3 px-4 capitalize">{inv.planId} ({inv.billingCycle})</td>
                 <td className="py-3 px-4 font-mono text-neutral-500">{new Date(inv.issuedAt).toLocaleDateString()}</td>
-                <td className="py-3 px-4 font-semibold">{inv.status}</td>
+                <td className="py-3 px-4 font-semibold">
+                  <span
+                    className={
+                      inv.status === 'PAID'
+                        ? 'text-emerald-600'
+                        : inv.status === 'PENDING'
+                          ? 'text-amber-600'
+                          : inv.status === 'TRIAL'
+                            ? 'text-violet-600'
+                            : 'text-red-600'
+                    }
+                  >
+                    {inv.status}
+                  </span>
+                </td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">{formatBDT(inv.amountMinor)}</td>
+                <td className="py-3 px-4 text-right">
+                  {(inv.status === 'PENDING' || inv.status === 'OVERDUE') && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await apiRequest(`/admin/invoices/${inv.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: 'PAID', activateTenant: true }),
+                        });
+                        await onReload();
+                      }}
+                      className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 whitespace-nowrap"
+                    >
+                      Mark Paid &amp; Activate
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -15,8 +15,11 @@ import type {
   AuditLogEntry,
   SyncQueueItem,
   OrderType,
+  OrderStatus,
   PaymentMethod,
+  PaymentStatus,
   KitchenStatus,
+  SyncState,
 } from '../types/domain';
 import { apiRequest, ApiError } from '../services/api';
 import {
@@ -32,6 +35,8 @@ import {
 } from '../services/indexedDb';
 import { calculateOrderTotals } from '../utils/money';
 import { evaluateProductRecipeCost, roundIngredientQuantity } from '../services/recipeCosting';
+import { computeSettlementTransition } from '../services/paymentSettlement';
+import { recordDiagnosticsEvent } from '../services/clientTelemetry';
 import { useAuth } from './AuthContext';
 
 export interface PosSnapshotResponse {
@@ -101,10 +106,22 @@ interface PosContextValue {
   isEffectivelyOnline: boolean;
   isSyncing: boolean;
   lastSyncedAt: string | null;
+  catalogCachedAt: string | null;
   activeTableForPos: string | null;
   setActiveTableForPos: (tableId: string | null) => void;
   refreshData: () => Promise<void>;
   createOrder: (input: CreateOrderInput) => Promise<PosOrder>;
+  settleOrder: (
+    orderId: string,
+    payments: Array<{ method: PaymentMethod; amountMinor: number; reference: string }>,
+    idempotencyKey?: string
+  ) => Promise<{
+    status: OrderStatus;
+    paymentStatus: PaymentStatus;
+    paidMinor: number;
+    changeMinor: number;
+    syncState: SyncState;
+  }>;
   updateKitchenStatus: (orderId: string, status: KitchenStatus) => Promise<void>;
   syncNow: () => Promise<{ synced: number; failed: number }>;
   retrySyncItem: (clientUuid: string) => Promise<void>;
@@ -311,7 +328,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
           try {
             const effectivePayload =
-              item.type === 'UPDATE_KITCHEN_STATUS' &&
+              (item.type === 'UPDATE_KITCHEN_STATUS' || item.type === 'SETTLE_ORDER') &&
               typeof item.payload.orderId === 'string' &&
               resolvedOrderIds.has(item.payload.orderId)
                 ? { ...item.payload, orderId: resolvedOrderIds.get(item.payload.orderId) }
@@ -342,6 +359,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           } catch (err) {
             failed += 1;
             const errMsg = err instanceof Error ? err.message : 'Sync failed';
+            recordDiagnosticsEvent('ERROR', 'SYNC', errMsg, {
+              type: item.type,
+              retryCount: item.retryCount + 1,
+            });
             const failedItem: SyncQueueItem = {
               ...item,
               status: 'FAILED',
@@ -358,6 +379,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         setSyncQueue(updatedQueue);
 
         if (synced > 0) {
+          recordDiagnosticsEvent('INFO', 'SYNC', `Synchronized ${synced} offline transaction(s).`, {
+            synced,
+            failed,
+          });
           await refreshData();
         }
       } finally {
@@ -399,9 +424,23 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         serviceChargeBps,
       });
 
-      const paidMinor = input.payments.reduce((acc, p) => acc + p.amountMinor, 0);
-      const isPaid = !input.holdOpen && paidMinor >= calc.totalMinor;
-      const changeMinor = isPaid ? Math.max(0, paidMinor - calc.totalMinor) : 0;
+      const settlement = computeSettlementTransition({
+        orderTotalMinor: calc.totalMinor,
+        existingPaidMinor: 0,
+        currentOrderStatus: 'OPEN',
+        holdOpen: input.holdOpen,
+        customerId: input.customerId,
+        loyaltyAwarded: false,
+        payments: input.payments,
+        recordedByUid: user.id,
+        recordedByName: user.name,
+        idempotencyKey: clientUuid,
+        recordedAtIso: nowIso,
+      });
+
+      const paidMinor = settlement.nextPaidMinor;
+      const isPaid = settlement.nextOrderStatus === 'PAID';
+      const changeMinor = settlement.nextChangeMinor;
 
       const matchedTable = input.tableId ? tables.find((t) => t.id === input.tableId) : null;
       const matchedCust = input.customerId ? customers.find((c) => c.id === input.customerId) : null;
@@ -512,15 +551,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         totalMinor: calc.totalMinor,
         paidMinor,
         changeMinor,
-        payments: input.payments.map((p, idx) => ({
-          id: `loc_pay_${idx}`,
-          method: p.method,
-          amountMinor: p.amountMinor,
-          reference: p.reference,
-          isManualRecord: p.method !== 'CASH',
-          recordedAt: nowIso,
-        })),
-        status: isPaid ? 'PAID' : 'OPEN',
+        payments: settlement.newPayments,
+        paymentStatus: settlement.nextPaymentStatus,
+        loyaltyAwarded: settlement.shouldAwardLoyalty,
+        status: settlement.nextOrderStatus,
         kitchenStatus: 'PENDING',
         priority: input.priority,
         notes: input.notes,
@@ -551,6 +585,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             orderId: string;
             orderNumber: string;
             status: 'PAID' | 'OPEN';
+            paymentStatus?: PaymentStatus;
             totalMinor: number;
             syncedAt: string;
           }>('/sync', {
@@ -567,6 +602,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.id = res.orderId;
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
+          if (res.paymentStatus) constructedOrder.paymentStatus = res.paymentStatus;
           constructedOrder.syncState = 'SYNCED';
           await refreshData();
           return constructedOrder;
@@ -678,6 +714,128 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     [isEffectivelyOnline, orders, tenantId, refreshData]
   );
 
+  const settleOrder = useCallback(
+    async (
+      orderId: string,
+      paymentsInput: Array<{ method: PaymentMethod; amountMinor: number; reference: string }>,
+      providedKey?: string
+    ): Promise<{
+      status: OrderStatus;
+      paymentStatus: PaymentStatus;
+      paidMinor: number;
+      changeMinor: number;
+      syncState: SyncState;
+    }> => {
+      if (!user || !tenant) {
+        throw new Error('Active business session required.');
+      }
+      const target = orders.find((o) => o.id === orderId || o.clientUuid === orderId);
+      if (!target) {
+        throw new Error('Order not found in current workspace.');
+      }
+
+      const idempotencyKey =
+        providedKey && providedKey.trim().length >= 6
+          ? providedKey.trim()
+          : `stl_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+      const nowIso = new Date().toISOString();
+
+      // Pre-validate locally with deterministic rules before hitting network or offline queue
+      const transition = computeSettlementTransition({
+        orderTotalMinor: target.totalMinor,
+        existingPaidMinor: target.paidMinor,
+        currentOrderStatus: target.status,
+        holdOpen: false,
+        customerId: target.customerId,
+        loyaltyAwarded: Boolean(target.loyaltyAwarded),
+        payments: paymentsInput,
+        recordedByUid: user.id,
+        recordedByName: user.name,
+        idempotencyKey,
+        recordedAtIso: nowIso,
+      });
+
+      if (isEffectivelyOnline && target.syncState !== 'PENDING') {
+        try {
+          const res = await apiRequest<{
+            ok: boolean;
+            status: OrderStatus;
+            paymentStatus?: PaymentStatus;
+            paidMinor: number;
+            changeMinor: number;
+          }>(`/pos/orders/${target.id}/settle`, {
+            method: 'POST',
+            body: JSON.stringify({
+              payments: paymentsInput,
+              idempotencyKey,
+            }),
+          });
+          await refreshData();
+          return {
+            status: res.status,
+            paymentStatus: res.paymentStatus || transition.nextPaymentStatus,
+            paidMinor: res.paidMinor,
+            changeMinor: res.changeMinor,
+            syncState: 'SYNCED',
+          };
+        } catch (err) {
+          if (!(err instanceof ApiError) || !err.isNetworkError) {
+            throw err;
+          }
+        }
+      }
+
+      // Queue offline / pending settlement in IndexedDB with stable idempotencyKey
+      const updatedOrder: PosOrder = {
+        ...target,
+        payments: [...target.payments, ...transition.newPayments],
+        paidMinor: transition.nextPaidMinor,
+        changeMinor: transition.nextChangeMinor,
+        status: transition.nextOrderStatus,
+        paymentStatus: transition.nextPaymentStatus,
+        loyaltyAwarded: Boolean(target.loyaltyAwarded) || transition.shouldAwardLoyalty,
+        syncState: 'PENDING',
+        updatedAt: nowIso,
+      };
+      await saveLocalOrder(updatedOrder);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === target.id || o.clientUuid === target.clientUuid ? updatedOrder : o))
+      );
+
+      if (transition.nextOrderStatus === 'PAID' && target.tableId) {
+        setTables((prev) =>
+          prev.map((t) => (t.id === target.tableId ? { ...t, status: 'AVAILABLE', guestCount: 0, activeOrderId: null } : t))
+        );
+      }
+
+      const qItem: SyncQueueItem = {
+        clientUuid: idempotencyKey,
+        tenantId: tenant.id,
+        type: 'SETTLE_ORDER',
+        payload: {
+          orderId: target.id || target.clientUuid,
+          idempotencyKey,
+          payments: paymentsInput,
+        },
+        status: 'PENDING',
+        retryCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await enqueueSyncItem(qItem);
+      setSyncQueue(await getSyncQueueByTenant(tenant.id));
+
+      return {
+        status: transition.nextOrderStatus,
+        paymentStatus: transition.nextPaymentStatus,
+        paidMinor: transition.nextPaidMinor,
+        changeMinor: transition.nextChangeMinor,
+        syncState: 'PENDING',
+      };
+    },
+    [user, tenant, orders, isEffectivelyOnline, refreshData]
+  );
+
   const syncNow = useCallback(async () => {
     return processSyncQueue();
   }, [processSyncQueue]);
@@ -714,10 +872,12 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         isEffectivelyOnline,
         isSyncing,
         lastSyncedAt,
+        catalogCachedAt,
         activeTableForPos,
         setActiveTableForPos,
         refreshData,
         createOrder,
+        settleOrder,
         updateKitchenStatus,
         syncNow,
         retrySyncItem,

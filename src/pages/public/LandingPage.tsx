@@ -272,36 +272,41 @@ export function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
             <p className="text-xs font-medium tracking-wide text-violet-700 dark:text-violet-400">
-              Bugichugi Studio · Multi-Industry Cloud SaaS Ecosystem · Bangladesh (BDT ৳)
+              BUGICHUGI POS · Powered by BUGICHUGI DIGITAL · AI-Powered Solutions. Smarter Technology.
             </p>
             <h1 className="font-display font-bold tracking-tight text-neutral-950 dark:text-white leading-[1.08] text-[clamp(2.25rem,4vw,3.5rem)] [text-wrap:balance]">
-              One Brand. One Central Super Admin. Multiple Business Solutions.
+              Your Business Doesn&apos;t Stop When the Internet Does.
             </h1>
             <p className="text-base sm:text-lg text-neutral-600 dark:text-neutral-300 leading-relaxed max-w-xl">
-              Manage your business smarter with Bugichugi POS — an all-in-one cloud-based SaaS ecosystem for restaurants, retail stores, pharmacies, grocery shops and growing businesses.
+              Business Never Stops. One Platform. Every Business. An offline-first all-in-one Restaurant POS &amp; business management SaaS built for restaurants, cafes, and growing F&amp;B teams in Bangladesh (BDT ৳).
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={handleOpenWorkspace}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors whitespace-nowrap"
-              >
-                {isRealSignedIn ? 'Open Restaurant Workspace' : 'Open Restaurant POS'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <Link
-                to="/auth/register"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white text-sm font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors whitespace-nowrap"
-              >
-                Start 14-Day Free Trial
-              </Link>
               <a
                 href="#contact"
+                onClick={() =>
+                  setContactForm((f) => ({
+                    ...f,
+                    topic: 'Book a Free Demo',
+                  }))
+                }
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors whitespace-nowrap"
+              >
+                Book a Free Demo
+                <ArrowRight className="w-4 h-4" />
+              </a>
+              <a
+                href="#architecture"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white text-sm font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors whitespace-nowrap"
+              >
+                Explore Features
+              </a>
+              <Link
+                to="/walkthrough"
                 className="inline-flex items-center gap-1.5 px-3 py-3 text-sm font-medium text-neutral-700 dark:text-neutral-300 hover:text-violet-700 dark:hover:text-violet-400 whitespace-nowrap"
               >
-                Contact Sales
-              </a>
+                Interactive Sample Preview
+              </Link>
             </div>
 
             <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-neutral-500 dark:text-neutral-400">
@@ -799,8 +804,10 @@ export function LandingPage() {
               className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4"
             >
               <div>
-                <h3 className="font-display font-bold text-xl">Contact Bugichugi Studio</h3>
-                <p className="text-xs text-neutral-500 mt-1">Questions about onboarding, multi-branch rollout, or enterprise plans?</p>
+                <h3 className="font-display font-bold text-xl">Book a Free Demo or Contact Sales</h3>
+                <p className="text-xs text-neutral-500 mt-1">
+                  Schedule a guided walkthrough for your restaurant, cafe, or multi-branch F&amp;B group in Bangladesh.
+                </p>
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
                 <input
@@ -820,7 +827,7 @@ export function LandingPage() {
                   className="px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
                 />
               </div>
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div className="grid sm:grid-cols-3 gap-3">
                 <input
                   type="tel"
                   placeholder="Phone (+880...)"
@@ -830,16 +837,27 @@ export function LandingPage() {
                 />
                 <input
                   type="text"
-                  placeholder="Business Name"
+                  placeholder="Restaurant / Business Name"
                   value={contactForm.company}
                   onChange={(e) => setContactForm((f) => ({ ...f, company: e.target.value }))}
                   className="px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
                 />
+                <select
+                  aria-label="Inquiry topic"
+                  value={contactForm.topic}
+                  onChange={(e) => setContactForm((f) => ({ ...f, topic: e.target.value }))}
+                  className="px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm"
+                >
+                  <option value="Book a Free Demo">Book a Free Demo</option>
+                  <option value="Sales & Onboarding">Sales &amp; Onboarding</option>
+                  <option value="Multi-Branch Rollout">Multi-Branch Rollout</option>
+                  <option value="Enterprise Custom Pricing">Enterprise Inquiry</option>
+                </select>
               </div>
               <textarea
                 required
                 rows={3}
-                placeholder="Tell us about your business and requirements..."
+                placeholder="Share your restaurant city, branch count, and preferred callback time..."
                 value={contactForm.message}
                 onChange={(e) => setContactForm((f) => ({ ...f, message: e.target.value }))}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
@@ -855,13 +873,21 @@ export function LandingPage() {
                   {contactStatus.text}
                 </div>
               )}
-              <button
-                type="submit"
-                disabled={contactStatus.type === 'submitting'}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors"
-              >
-                {contactStatus.type === 'submitting' ? 'Sending...' : 'Send Message'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={contactStatus.type === 'submitting'}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors"
+                >
+                  {contactStatus.type === 'submitting' ? 'Sending...' : 'Request Free Demo / Send'}
+                </button>
+                <Link
+                  to="/walkthrough"
+                  className="text-xs font-semibold text-violet-700 dark:text-violet-400 hover:underline"
+                >
+                  Or try the Interactive Sample Preview →
+                </Link>
+              </div>
             </form>
           </div>
         </div>
@@ -873,18 +899,19 @@ export function LandingPage() {
           <div className="space-y-2">
             <BrandLogo showSubtext compact />
             <p className="text-xs text-neutral-500">
-              One Brand. One Central Super Admin. Multiple Business Solutions. · © {new Date().getFullYear()} Bugichugi Studio.
+              Business Never Stops. One Platform. Every Business. · Bugichugi Digital (Bugichugi Studio) · © {new Date().getFullYear()}.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs text-neutral-600 dark:text-neutral-400">
             <a href="#products" className="hover:text-neutral-950 dark:hover:text-white">Products</a>
             <a href="#pricing" className="hover:text-neutral-950 dark:hover:text-white">Pricing</a>
+            <Link to="/walkthrough" className="hover:text-neutral-950 dark:hover:text-white">Sample Preview</Link>
             <Link to="/auth/login" className="hover:text-neutral-950 dark:hover:text-white">Login</Link>
             <Link to="/auth/register" className="hover:text-neutral-950 dark:hover:text-white">
               Start Free Trial
             </Link>
             <a href="#contact" className="hover:text-neutral-950 dark:hover:text-white">
-              Contact Sales
+              Book a Free Demo
             </a>
             <a href={`mailto:${platformSettings.supportEmail}`} className="inline-flex items-center gap-1 hover:text-neutral-950 dark:hover:text-white">
               <Mail className="w-3.5 h-3.5" />

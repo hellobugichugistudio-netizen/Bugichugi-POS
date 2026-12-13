@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { recordDiagnosticsEvent } from '../services/clientTelemetry';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -21,6 +22,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('ErrorBoundary caught render error:', error.message, info.componentStack);
+    recordDiagnosticsEvent('ERROR', 'UI', error?.message || 'Render error caught by ErrorBoundary');
   }
 
   render() {

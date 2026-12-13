@@ -63,8 +63,9 @@ export function DashboardPage() {
     }
   };
 
+  const hasLinkedRecipes = products.some((p) => p.recipe.length > 0);
   const showOnboardingChecklist =
-    Boolean(tenant) && !checklistDismissed && (products.length === 0 || orders.length === 0);
+    Boolean(tenant) && !checklistDismissed && (products.length === 0 || orders.length === 0 || !hasLinkedRecipes);
 
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -339,10 +340,15 @@ export function DashboardPage() {
                 cta: 'Review Store Profile',
               },
               {
-                label: '2. Menu & Food Items',
-                done: products.length > 0,
+                label: '2. Menu & Recipe BOMs',
+                done: products.length > 0 && hasLinkedRecipes,
                 to: '/pos/menu',
-                cta: products.length > 0 ? `${products.length} items ready` : 'Add Menu Items',
+                cta:
+                  products.length > 0
+                    ? hasLinkedRecipes
+                      ? `${products.length} items · BOM ready`
+                      : `${products.length} items (link recipes)`
+                    : 'Add Menu Items',
               },
               {
                 label: '3. Dining Floor Tables',
@@ -357,7 +363,7 @@ export function DashboardPage() {
                 cta: staff.length > 1 ? `${staff.length} team records` : 'Invite Staff',
               },
               {
-                label: '5. First POS Order',
+                label: '5. First Live / Offline Order',
                 done: orders.length > 0,
                 to: '/pos/counter',
                 cta: orders.length > 0 ? `${orders.length} orders synced` : 'Open POS Counter',

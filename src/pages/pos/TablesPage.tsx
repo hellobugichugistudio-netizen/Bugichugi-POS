@@ -11,7 +11,7 @@ import type { RestaurantTable, PaymentMethod, PosOrder } from '../../types/domai
 export function TablesPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { tenant, tables, orders, setActiveTableForPos, refreshData } = usePos();
+  const { tenant, tables, orders, setActiveTableForPos, settleOrder, refreshData } = usePos();
 
   const [sectionFilter, setSectionFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | RestaurantTable['status']>('ALL');
@@ -83,26 +83,33 @@ export function TablesPage() {
 
   const handleSettleTableBill = async () => {
     if (!activeOrder || submitting) return;
+    const balanceDueMinor = Math.max(0, activeOrder.totalMinor - activeOrder.paidMinor);
+    if (balanceDueMinor <= 0) {
+      setErrorMsg('This order already has zero remaining balance due.');
+      return;
+    }
     setSubmitting(true);
     setErrorMsg('');
     try {
       const splitPrefix = 'MANUAL-SPLIT';
-      const perSplitMinor = Math.ceil(activeOrder.totalMinor / Math.max(1, splitCount));
-      const payments = Array.from({ length: Math.max(1, splitCount) }).map((_, i) => ({
-        method: settleMethod,
-        amountMinor:
-          i === splitCount - 1
-            ? Math.max(0, activeOrder.totalMinor - perSplitMinor * (splitCount - 1))
-            : perSplitMinor,
-        reference: `${splitPrefix}-${i + 1}`,
-      }));
-      await apiRequest(`/pos/orders/${activeOrder.id}/settle`, {
-        method: 'POST',
-        body: JSON.stringify({ payments }),
-      });
-      setStatusMsg(`Settled ${activeOrder.orderNumber} (${splitCount} split payment${splitCount > 1 ? 's' : ''}).`);
+      const count = Math.max(1, splitCount);
+      const perSplitMinor = Math.ceil(balanceDueMinor / count);
+      const payments = Array.from({ length: count })
+        .map((_, i) => ({
+          method: settleMethod,
+          amountMinor:
+            i === count - 1
+              ? Math.max(0, balanceDueMinor - perSplitMinor * (count - 1))
+              : perSplitMinor,
+          reference: `${splitPrefix}-${i + 1}`,
+        }))
+        .filter((p) => p.amountMinor > 0);
+      const key = `tbl_${activeOrder.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`;
+      const res = await settleOrder(activeOrder.id || activeOrder.clientUuid, payments, key);
+      setStatusMsg(
+        `Settled ${activeOrder.orderNumber} (${count} split payment${count > 1 ? 's' : ''} · ${res.syncState === 'SYNCED' ? 'Synced' : 'Queued Offline'}).`
+      );
       setSelectedTable(null);
-      await refreshData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to settle table bill.');
     } finally {

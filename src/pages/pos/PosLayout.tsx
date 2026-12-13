@@ -24,6 +24,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
+import { SubscriptionRenewalModal } from '../../components/ui/SubscriptionRenewalModal';
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import type { UserRole } from '../../types/domain';
@@ -61,6 +62,7 @@ export function PosLayout() {
     logout,
     theme,
     toggleTheme,
+    platformSettings,
   } = useAuth();
   const {
     tenant: posTenant,
@@ -76,8 +78,15 @@ export function PosLayout() {
 
   const tenant = posTenant || authTenant;
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [renewalModalOpen, setRenewalModalOpen] = useState(false);
 
   if (!user) return null;
+
+  const trialDaysLeft = tenant
+    ? Math.max(0, Math.ceil((new Date(tenant.trialEndDate).getTime() - Date.now()) / 86400000))
+    : 0;
+  const isTrialNearExpiry = Boolean(tenant && tenant.subscriptionStatus === 'TRIAL' && trialDaysLeft <= 3);
+  const canRequestRenewal = ['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role);
 
   const pendingCount = syncQueue.filter((q) => q.status === 'PENDING' || q.status === 'SYNCING').length;
   const failedCount = syncQueue.filter((q) => q.status === 'FAILED').length;
@@ -274,11 +283,39 @@ export function PosLayout() {
         {tenant && (tenant.subscriptionStatus === 'SUSPENDED' || tenant.subscriptionStatus === 'EXPIRED') && (
           <div className="px-4 sm:px-6 py-2.5 border-b border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-xs text-red-900 dark:text-red-200 flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>Workspace Subscription {tenant.subscriptionStatus}:</strong> Read-only mode active. Cloud POS writes and order creation are paused until renewed by Central Super Admin.
+              <strong>Workspace Subscription {tenant.subscriptionStatus}:</strong> Read-only mode active. Cloud POS writes and order creation are paused until renewed.
             </span>
-            <a href="mailto:hello.bugichugistudio@gmail.com" className="font-semibold underline whitespace-nowrap">
-              Contact Billing Support
-            </a>
+            <div className="flex items-center gap-3">
+              {canRequestRenewal && (
+                <button
+                  type="button"
+                  onClick={() => setRenewalModalOpen(true)}
+                  className="px-3 py-1 rounded-md bg-red-700 text-white font-semibold hover:bg-red-800 whitespace-nowrap"
+                >
+                  Request Plan Renewal Invoice
+                </button>
+              )}
+              <a href="mailto:hello.bugichugistudio@gmail.com" className="font-semibold underline whitespace-nowrap">
+                Billing Support
+              </a>
+            </div>
+          </div>
+        )}
+
+        {tenant && isTrialNearExpiry && (
+          <div className="px-4 sm:px-6 py-2 border-b border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>{trialDaysLeft === 0 ? '14-Day Trial Ends Today:' : `Trial Expiring in ${trialDaysLeft} Day${trialDaysLeft === 1 ? '' : 's'}:`}</strong> Submit a renewal invoice request to keep cloud billing active without interruption.
+            </span>
+            {canRequestRenewal && (
+              <button
+                type="button"
+                onClick={() => setRenewalModalOpen(true)}
+                className="px-3 py-1 rounded-md bg-amber-700 text-white font-semibold hover:bg-amber-800 whitespace-nowrap"
+              >
+                Request Renewal Invoice
+              </button>
+            )}
           </div>
         )}
 
@@ -286,6 +323,15 @@ export function PosLayout() {
           <Outlet />
         </main>
       </div>
+
+      {tenant && (
+        <SubscriptionRenewalModal
+          open={renewalModalOpen}
+          onClose={() => setRenewalModalOpen(false)}
+          tenant={tenant}
+          annualDiscountPercent={platformSettings.annualDiscountPercent}
+        />
+      )}
     </div>
   );
 }

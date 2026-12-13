@@ -12,7 +12,9 @@ export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED';
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 export type KitchenStatus = 'PENDING' | 'PREPARING' | 'READY' | 'SERVED' | 'CANCELLED';
 export type OrderStatus = 'OPEN' | 'PAID' | 'REFUNDED' | 'VOIDED';
+export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
 export type PaymentMethod = 'CASH' | 'BKASH' | 'NAGAD' | 'CARD' | 'BANK_TRANSFER';
+export type PaymentVerificationStatus = 'MANUAL_RECORDED' | 'PENDING' | 'VERIFIED' | 'FAILED';
 export type SyncState = 'SYNCED' | 'PENDING' | 'SYNCING' | 'FAILED';
 
 export interface UserAccount {
@@ -206,7 +208,41 @@ export interface PaymentRecord {
   amountMinor: number;
   reference: string;
   isManualRecord?: boolean;
+  verificationStatus?: PaymentVerificationStatus;
+  recordedByUid?: string;
+  recordedByName?: string;
+  idempotencyKey?: string;
   recordedAt: string;
+}
+
+export interface PaymentLedgerEntry {
+  id: string;
+  tenantId: string;
+  ownerUid?: string;
+  orderId: string;
+  orderNumber: string;
+  idempotencyKey: string;
+  method: PaymentMethod;
+  amountMinor: number;
+  appliedMinor: number;
+  changeMinor: number;
+  reference: string;
+  verificationStatus: PaymentVerificationStatus;
+  recordedByUid: string;
+  recordedByName: string;
+  source: 'COUNTER' | 'SETTLE' | 'CLOUD_FUNCTION' | 'OFFLINE_SYNC';
+  createdAt: string;
+}
+
+export interface SettlementRequestRecord {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  idempotencyKey: string;
+  addedMinor: number;
+  nextStatus: OrderStatus;
+  nextPaymentStatus: PaymentStatus;
+  createdAt: string;
 }
 
 export interface PosOrder {
@@ -232,6 +268,8 @@ export interface PosOrder {
   paidMinor: number;
   changeMinor: number;
   payments: PaymentRecord[];
+  paymentStatus?: PaymentStatus;
+  loyaltyAwarded?: boolean;
   status: OrderStatus;
   kitchenStatus: KitchenStatus;
   priority: 'NORMAL' | 'HIGH';
@@ -366,7 +404,7 @@ export interface AuditLogEntry {
 export interface SyncQueueItem {
   clientUuid: string;
   tenantId: string;
-  type: 'CREATE_ORDER' | 'UPDATE_KITCHEN_STATUS' | 'REFUND_ORDER' | 'VOID_ORDER';
+  type: 'CREATE_ORDER' | 'UPDATE_KITCHEN_STATUS' | 'SETTLE_ORDER' | 'REFUND_ORDER' | 'VOID_ORDER';
   payload: Record<string, unknown>;
   status: 'PENDING' | 'SYNCING' | 'FAILED' | 'SYNCED';
   retryCount: number;

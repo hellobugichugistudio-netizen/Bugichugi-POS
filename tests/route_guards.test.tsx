@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { User as FirebaseUser } from 'firebase/auth';
 import type { UserAccount, UserRole } from '../src/types/domain';
+import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage';
 
 interface MockAuthState {
   user: UserAccount | null;
@@ -528,6 +529,26 @@ describe('RouteGuards Unit Verification Suite', () => {
       renderWithRouter('/workspaces-guarded');
 
       expect(screen.getByTestId('google-protected')).toBeInTheDocument();
+    });
+  });
+
+  describe('GuidedWalkthroughPage (/walkthrough)', () => {
+    it('renders read-only Interactive Sample Preview badge and simulates offline order queue safely', () => {
+      render(
+        <MemoryRouter initialEntries={['/walkthrough']}>
+          <GuidedWalkthroughPage />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByText('Interactive Sample Preview — Read-Only Sample Data')).toBeInTheDocument();
+      expect(screen.getByText('Dhaka Heritage Kitchen (Sample Preview)')).toBeInTheDocument();
+
+      // Switch to offline simulated mode and submit pre-filled cart
+      fireEvent.click(screen.getByRole('button', { name: /Network: Online/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save Sample Order Offline \(IndexedDB\)/i }));
+
+      expect(screen.getByText(/saved in local IndexedDB simulation while offline/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /3\. Offline Queue \(1\)/i })).toBeInTheDocument();
     });
   });
 });

@@ -261,14 +261,22 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
                   <div className="text-neutral-500">Unpaid / Open Tab</div>
                 ) : (
                   order.payments.map((p) => (
-                    <div key={p.id} className="flex justify-between">
+                    <div key={p.id} className="flex justify-between gap-2">
                       <span>
                         {p.method}{' '}
-                        {p.method !== 'CASH' || p.isManualRecord ? '(Manual Record)' : ''}
+                        {p.verificationStatus === 'VERIFIED'
+                          ? '(Verified)'
+                          : '(Manual Record)'}
                       </span>
-                      <span className="tabular-nums">{formatBDT(p.amountMinor)}</span>
+                      <span className="tabular-nums shrink-0">{formatBDT(p.amountMinor)}</span>
                     </div>
                   ))
+                )}
+                {order.totalMinor > order.paidMinor && order.status !== 'VOIDED' && order.status !== 'REFUNDED' && (
+                  <div className="flex justify-between font-semibold text-amber-700">
+                    <span>Balance Due</span>
+                    <span className="tabular-nums">{formatBDT(order.totalMinor - order.paidMinor)}</span>
+                  </div>
                 )}
                 {order.changeMinor > 0 && (
                   <div className="flex justify-between font-semibold">
@@ -282,9 +290,11 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
                 {tenant?.receiptFooter && (
                   <div className="text-[11px] text-neutral-700 font-medium pb-1">{tenant.receiptFooter}</div>
                 )}
-                <div>Status: {order.status} · Sync: {order.syncState}</div>
+                <div>
+                  Order: {order.status} · Payment: {(order.paymentStatus || (order.status === 'PAID' ? 'PAID' : 'UNPAID')).replace('_', ' ')} · Sync: {order.syncState}
+                </div>
                 <div className="truncate">Ref UUID: {order.clientUuid}</div>
-                <div className="pt-1 font-medium text-neutral-700">Powered by Bugichugi POS · Bugichugi Studio</div>
+                <div className="pt-1 font-medium text-neutral-700">Powered by Bugichugi POS · Bugichugi Digital</div>
               </div>
             </div>
           )}

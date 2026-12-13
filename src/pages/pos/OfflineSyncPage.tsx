@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { RefreshCw, Wifi, WifiOff, Database, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { RefreshCw, Wifi, WifiOff, Database, CheckCircle2, AlertCircle, X, AlertTriangle, Download } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { useAuth } from '../../context/AuthContext';
+import { getDiagnosticsEvents } from '../../services/clientTelemetry';
 
 export function OfflineSyncPage() {
   const { backendConnected } = useAuth();
@@ -17,6 +18,7 @@ export function OfflineSyncPage() {
     isEffectivelyOnline,
     isSyncing,
     lastSyncedAt,
+    catalogCachedAt,
     syncNow,
     retrySyncItem,
   } = usePos();
@@ -24,14 +26,21 @@ export function OfflineSyncPage() {
 
   const pendingCount = syncQueue.filter((q) => q.status === 'PENDING' || q.status === 'SYNCING').length;
   const failedCount = syncQueue.filter((q) => q.status === 'FAILED').length;
+  const catalogAgeHours = catalogCachedAt
+    ? Math.max(0, Math.round((Date.now() - Date.parse(catalogCachedAt)) / 3600000))
+    : null;
+  const isCatalogStale = catalogAgeHours !== null && catalogAgeHours >= 24;
 
   const handleSyncNow = async () => {
     setSyncFeedback(null);
     try {
-      await syncNow();
+      const res = await syncNow();
       setSyncFeedback({
-        type: 'ok',
-        text: 'Synchronization pass completed against Cloud Firestore.',
+        type: res.failed > 0 ? 'err' : 'ok',
+        text:
+          res.failed > 0
+            ? `Synchronization finished with ${res.synced} synced and ${res.failed} failed item(s). Review errors below.`
+            : `Synchronization pass completed (${res.synced} item(s) synced to Cloud Firestore).`,
       });
     } catch (err) {
       setSyncFeedback({
@@ -83,6 +92,31 @@ export function OfflineSyncPage() {
 
           <button
             type="button"
+            onClick={() => {
+              const payload = {
+                exportedAt: new Date().toISOString(),
+                catalogCachedAt,
+                lastSyncedAt,
+                pendingCount,
+                failedCount,
+                events: getDiagnosticsEvents(),
+              };
+              const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `bugichugi-sync-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export Diagnostics
+          </button>
+
+          <button
+            type="button"
             disabled={!isEffectivelyOnline || isSyncing}
             onClick={() => void handleSyncNow()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-40"
@@ -115,6 +149,15 @@ export function OfflineSyncPage() {
         </div>
       )}
 
+      {isCatalogStale && (
+        <div className="p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+          <span>
+            Cached menu &amp; recipe snapshot is {catalogAgeHours} hours old. Reconnect and refresh when convenient so offline orders use current prices and stock costs.
+          </span>
+        </div>
+      )}
+
       <div className="grid sm:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900">
           <div className="text-xs text-neutral-500">Connectivity &amp; Target</div>
@@ -141,6 +184,7 @@ export function OfflineSyncPage() {
           </div>
           <div className="text-[11px] text-neutral-500 mt-1">
             {categories.length} cats · {tables.length} tables · {ingredients.length} ingredients
+            {catalogCachedAt ? ` · Cached ${new Date(catalogCachedAt).toLocaleTimeString()}` : ''}
           </div>
         </div>
 

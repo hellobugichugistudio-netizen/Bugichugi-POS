@@ -36,6 +36,7 @@ import type {
   MenuCategory,
   MenuProduct,
   PaymentMethod,
+  PaymentVerificationStatus,
   PlatformSettings,
   PosOrder,
   PurchaseOrder,
@@ -60,6 +61,13 @@ import {
   reconcileOfflineCostSnapshot,
   roundIngredientQuantity,
 } from './recipeCosting';
+import {
+  computeSettlementTransition,
+  derivePaymentStatus,
+  SettlementValidationError,
+  type RawPaymentInput,
+} from './paymentSettlement';
+import { callAuthoritativeSettlementFunction } from './settlementClient';
 
 export { isFirestoreTransientNetworkError };
 
@@ -199,6 +207,38 @@ function hydrateTenantDoc(d: DocumentData): TenantBusiness {
 }
 
 function hydrateOrderDoc(d: DocumentData): PosOrder {
+  const totalMinor = Number(d.totalMinor || 0);
+  const paidMinor = Number(d.paidMinor || 0);
+  const status = (String(d.status || 'PAID') === 'PARTIAL' ? 'OPEN' : String(d.status || 'PAID')) as PosOrder['status'];
+  const rawPayStatus = String(d.paymentStatus || '');
+  const paymentStatus =
+    rawPayStatus === 'UNPAID' || rawPayStatus === 'PARTIALLY_PAID' || rawPayStatus === 'PAID'
+      ? rawPayStatus
+      : derivePaymentStatus({ totalMinor, paidMinor, orderStatus: status });
+
+  const payments = Array.isArray(d.payments)
+    ? d.payments.map((p: Record<string, unknown>) => {
+        const method = String(p.method || 'CASH') as PaymentMethod;
+        const ver = String(p.verificationStatus || '');
+        return {
+          id: String(p.id || ''),
+          method,
+          amountMinor: Number(p.amountMinor || 0),
+          reference: String(p.reference || ''),
+          isManualRecord: Boolean(p.isManualRecord ?? method !== 'CASH'),
+          verificationStatus: (
+            ver === 'MANUAL_RECORDED' || ver === 'PENDING' || ver === 'VERIFIED' || ver === 'FAILED'
+              ? ver
+              : 'MANUAL_RECORDED'
+          ) as PaymentVerificationStatus,
+          recordedByUid: typeof p.recordedByUid === 'string' ? p.recordedByUid : undefined,
+          recordedByName: typeof p.recordedByName === 'string' ? p.recordedByName : undefined,
+          idempotencyKey: typeof p.idempotencyKey === 'string' ? p.idempotencyKey : undefined,
+          recordedAt: String(p.recordedAt || ''),
+        };
+      })
+    : [];
+
   return {
     id: String(d.id),
     clientUuid: String(d.clientUuid),
@@ -218,11 +258,13 @@ function hydrateOrderDoc(d: DocumentData): PosOrder {
     billDiscountMinor: Number(d.billDiscountMinor || 0),
     taxMinor: Number(d.taxMinor || 0),
     serviceChargeMinor: Number(d.serviceChargeMinor || 0),
-    totalMinor: Number(d.totalMinor || 0),
-    paidMinor: Number(d.paidMinor || 0),
+    totalMinor,
+    paidMinor,
     changeMinor: Number(d.changeMinor || 0),
-    payments: Array.isArray(d.payments) ? d.payments : [],
-    status: (String(d.status || 'PAID') === 'PARTIAL' ? 'OPEN' : String(d.status || 'PAID')) as PosOrder['status'],
+    payments,
+    paymentStatus,
+    loyaltyAwarded: Boolean(d.loyaltyAwarded),
+    status,
     kitchenStatus: String(d.kitchenStatus || 'PENDING') as KitchenStatus,
     priority: (d.priority === 'HIGH' ? 'HIGH' : 'NORMAL'),
     notes: String(d.notes || ''),
@@ -1611,28 +1653,33 @@ export async function createOrderAtomicInFirestore(
       const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
       const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
 
-      let paidMinor = 0;
-      const validPayments = rawPayments
-        .map((rp) => {
-          const amt = Math.max(0, Math.round(Number(rp.amountMinor) || 0));
-          if (amt <= 0) return null;
-          const method = ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'].includes(String(rp.method))
-            ? String(rp.method)
-            : 'CASH';
-          paidMinor += amt;
-          return {
-            id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-            method,
-            amountMinor: amt,
-            reference: typeof rp.reference === 'string' && rp.reference ? rp.reference.slice(0, 100) : `MANUAL-${method}`,
-            isManualRecord: method !== 'CASH',
-            recordedAt: nowIso,
-          };
-        })
-        .filter((p): p is NonNullable<typeof p> => p !== null);
+      let settlement;
+      try {
+        settlement = computeSettlementTransition({
+          orderTotalMinor: totalMinor,
+          existingPaidMinor: 0,
+          currentOrderStatus: 'OPEN',
+          holdOpen,
+          customerId,
+          loyaltyAwarded: false,
+          payments: rawPayments as unknown as RawPaymentInput[],
+          recordedByUid: user.id,
+          recordedByName: user.name.slice(0, 120),
+          idempotencyKey: clientUuid,
+          recordedAtIso: nowIso,
+        });
+      } catch (err) {
+        if (err instanceof SettlementValidationError) {
+          throw new ApiError(err.message, err.status);
+        }
+        throw err;
+      }
 
-      const orderStatus = !holdOpen && paidMinor >= totalMinor ? 'PAID' : 'OPEN';
-      const changeMinor = orderStatus === 'PAID' ? Math.max(0, paidMinor - totalMinor) : 0;
+      const validPayments = settlement.newPayments;
+      const paidMinor = settlement.nextPaidMinor;
+      const orderStatus = settlement.nextOrderStatus;
+      const paymentStatus = settlement.nextPaymentStatus;
+      const changeMinor = settlement.nextChangeMinor;
       const orderId = `ord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const orderNumber = `ORD-${Date.now().toString().slice(-5)}`;
 
@@ -1693,6 +1740,8 @@ export async function createOrderAtomicInFirestore(
         paidMinor,
         changeMinor,
         payments: validPayments,
+        paymentStatus,
+        loyaltyAwarded: settlement.shouldAwardLoyalty,
         status: orderStatus,
         kitchenStatus: 'PENDING',
         priority,
@@ -1702,6 +1751,34 @@ export async function createOrderAtomicInFirestore(
         createdAt: fs.serverTimestamp(),
         updatedAt: fs.serverTimestamp(),
       });
+
+      let remainingToApply = totalMinor;
+      for (const p of validPayments) {
+        const appliedMinor = Math.min(remainingToApply, p.amountMinor);
+        remainingToApply = Math.max(0, remainingToApply - appliedMinor);
+        const entryChangeMinor = Math.max(0, p.amountMinor - appliedMinor);
+        const ledgerId = `led_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        tx.set(fs.doc(fs.db, 'tenants', tenantId, 'paymentLedger', ledgerId), {
+          id: ledgerId,
+          tenantId,
+          ownerUid,
+          memberUids,
+          invitedEmails,
+          orderId,
+          orderNumber,
+          idempotencyKey: clientUuid,
+          method: p.method,
+          amountMinor: p.amountMinor,
+          appliedMinor,
+          changeMinor: entryChangeMinor,
+          reference: p.reference,
+          verificationStatus: p.verificationStatus === 'PENDING' ? 'PENDING' : 'MANUAL_RECORDED',
+          recordedByUid: user.id,
+          recordedByName: user.name.slice(0, 120),
+          source: 'COUNTER',
+          createdAt: fs.serverTimestamp(),
+        });
+      }
 
       tx.set(idempRef, {
         clientUuid,
@@ -1720,10 +1797,9 @@ export async function createOrderAtomicInFirestore(
         });
       }
 
-      if (customerId && customerSnapData && orderStatus === 'PAID') {
-        const earnedPoints = Math.floor(totalMinor / 10000);
+      if (settlement.shouldAwardLoyalty && customerId && customerSnapData) {
         tx.update(fs.doc(fs.db, 'tenants', tenantId, 'customers', customerId), {
-          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + earnedPoints,
+          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + settlement.loyaltyPointsToAward,
           updatedAt: fs.serverTimestamp(),
         });
       }
@@ -1739,7 +1815,7 @@ export async function createOrderAtomicInFirestore(
         action: 'CREATE_ORDER',
         entityType: 'ORDER',
         entityId: orderId,
-        details: `${orderNumber} (${orderType}) · Total ${totalMinor} minor · ${warnings.length ? warnings.join(' ') : 'OK'}`.slice(0, 500),
+        details: `${orderNumber} (${orderType}) · Total ${totalMinor} minor · ${paymentStatus} · ${warnings.length ? warnings.join(' ') : 'OK'}`.slice(0, 500),
         createdAt: fs.serverTimestamp(),
       });
 
@@ -1748,6 +1824,9 @@ export async function createOrderAtomicInFirestore(
         clientUuid,
         orderNumber,
         status: orderStatus,
+        paymentStatus,
+        paidMinor,
+        changeMinor,
         totalMinor,
         warnings,
         syncedAt: new Date().toISOString(),
@@ -1827,6 +1906,203 @@ export async function handleFirestoreRequest<T>(
     throw new ApiError('Order not found in Cloud Firestore.', 404);
   };
 
+  const settleOrderAtomicInFirestore = async (
+    orderIdOrUuid: string,
+    reqBody: Record<string, unknown>,
+    source: 'SETTLE' | 'OFFLINE_SYNC'
+  ) => {
+    requireRole(user, ['OWNER', 'MANAGER', 'CASHIER'], 'Only Owners, Managers, or Cashiers can settle payments.');
+    const orderRef = await resolveOrderDocRef(orderIdOrUuid);
+    const idempotencyKeyRaw =
+      typeof reqBody.idempotencyKey === 'string' && reqBody.idempotencyKey.trim()
+        ? reqBody.idempotencyKey.trim()
+        : `stl_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const idempotencyKey = idempotencyKeyRaw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+    if (idempotencyKey.length < 6) {
+      throw new ApiError('Invalid settlement idempotency key.', 400);
+    }
+
+    const rawPayments = Array.isArray(reqBody.payments) ? (reqBody.payments as RawPaymentInput[]) : [];
+
+    // Delegate to Firebase Cloud Function settlement endpoint when configured
+    const serverRes = await callAuthoritativeSettlementFunction({
+      tenantId: tenantId!,
+      orderId: orderRef.id,
+      payments: rawPayments.map((p) => ({
+        method: String(p.method || 'CASH'),
+        amountMinor: Math.round(Number(p.amountMinor) || 0),
+        reference: typeof p.reference === 'string' ? p.reference : undefined,
+      })),
+      idempotencyKey,
+    });
+    if (serverRes) {
+      return serverRes;
+    }
+
+    const reqRef = fs.doc(fs.db, 'tenants', tenantId!, 'settlementRequests', idempotencyKey);
+
+    return fs.runTransaction(fs.db, async (tx) => {
+      const [reqSnap, oSnap, tSnap] = await Promise.all([
+        tx.get(reqRef),
+        tx.get(orderRef),
+        tx.get(fs.doc(fs.db, 'tenants', tenantId!)),
+      ]);
+      if (!oSnap.exists()) throw new ApiError('Order not found.', 404);
+      const order = oSnap.data();
+
+      if (reqSnap.exists()) {
+        const prevReq = reqSnap.data();
+        return {
+          ok: true,
+          deduplicated: true,
+          status: String(prevReq.nextStatus || order.status),
+          paymentStatus: String(prevReq.nextPaymentStatus || order.paymentStatus || 'PAID'),
+          paidMinor: Number(order.paidMinor || 0),
+          changeMinor: Number(order.changeMinor || 0),
+        };
+      }
+
+      if (tSnap.exists()) {
+        const td = tSnap.data();
+        if (td.subscriptionStatus === 'SUSPENDED' || td.subscriptionStatus === 'EXPIRED') {
+          throw new ApiError(`Workspace subscription is ${String(td.subscriptionStatus)}.`, 403);
+        }
+        if (
+          td.subscriptionStatus === 'TRIAL' &&
+          typeof td.trialEndDate === 'string' &&
+          Date.parse(td.trialEndDate) < Date.now()
+        ) {
+          throw new ApiError('Your 14-day free trial has ended. Renew subscription to continue.', 403);
+        }
+      }
+
+      let customerSnapData: DocumentData | null = null;
+      const customerId = order.customerId ? String(order.customerId) : null;
+      if (customerId) {
+        const cSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId!, 'customers', customerId));
+        if (cSnap.exists()) customerSnapData = cSnap.data();
+      }
+
+      const nowIso = new Date().toISOString();
+      let settlement;
+      try {
+        settlement = computeSettlementTransition({
+          orderTotalMinor: Number(order.totalMinor || 0),
+          existingPaidMinor: Number(order.paidMinor || 0),
+          currentOrderStatus: String(order.status || 'OPEN') as 'OPEN' | 'PAID' | 'REFUNDED' | 'VOIDED' | 'PARTIAL',
+          holdOpen: false,
+          customerId,
+          loyaltyAwarded: Boolean(order.loyaltyAwarded),
+          payments: rawPayments,
+          recordedByUid: user.id,
+          recordedByName: user.name.slice(0, 120),
+          idempotencyKey,
+          recordedAtIso: nowIso,
+        });
+      } catch (err) {
+        if (err instanceof SettlementValidationError) {
+          throw new ApiError(err.message, err.status);
+        }
+        throw err;
+      }
+
+      const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
+      const mergedPayments = [...existingPayments, ...settlement.newPayments];
+      const ownerUid = String(order.ownerUid || tSnap.data()?.ownerUid || '');
+      const memberUids = Array.isArray(order.memberUids) ? order.memberUids : [ownerUid];
+      const invitedEmails = Array.isArray(order.invitedEmails) ? order.invitedEmails : [];
+
+      tx.update(orderRef, {
+        payments: mergedPayments,
+        paidMinor: settlement.nextPaidMinor,
+        changeMinor: settlement.nextChangeMinor,
+        status: settlement.nextOrderStatus,
+        paymentStatus: settlement.nextPaymentStatus,
+        loyaltyAwarded: Boolean(order.loyaltyAwarded) || settlement.shouldAwardLoyalty,
+        updatedAt: fs.serverTimestamp(),
+      });
+
+      tx.set(reqRef, {
+        id: idempotencyKey,
+        tenantId: tenantId!,
+        orderId: orderRef.id,
+        idempotencyKey,
+        addedMinor: settlement.addedTenderMinor,
+        nextStatus: settlement.nextOrderStatus,
+        nextPaymentStatus: settlement.nextPaymentStatus,
+        createdAt: fs.serverTimestamp(),
+      });
+
+      let remainingToApply = Math.max(0, Number(order.totalMinor || 0) - Number(order.paidMinor || 0));
+      for (const p of settlement.newPayments) {
+        const appliedMinor = Math.min(remainingToApply, p.amountMinor);
+        remainingToApply = Math.max(0, remainingToApply - appliedMinor);
+        const entryChangeMinor = Math.max(0, p.amountMinor - appliedMinor);
+        const ledgerId = `led_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        tx.set(fs.doc(fs.db, 'tenants', tenantId!, 'paymentLedger', ledgerId), {
+          id: ledgerId,
+          tenantId: tenantId!,
+          ownerUid,
+          memberUids,
+          invitedEmails,
+          orderId: orderRef.id,
+          orderNumber: String(order.orderNumber || ''),
+          idempotencyKey,
+          method: p.method,
+          amountMinor: p.amountMinor,
+          appliedMinor,
+          changeMinor: entryChangeMinor,
+          reference: p.reference,
+          verificationStatus: p.verificationStatus === 'PENDING' ? 'PENDING' : 'MANUAL_RECORDED',
+          recordedByUid: user.id,
+          recordedByName: user.name.slice(0, 120),
+          source,
+          createdAt: fs.serverTimestamp(),
+        });
+      }
+
+      if (settlement.nextOrderStatus === 'PAID' && order.tableId) {
+        tx.update(fs.doc(fs.db, 'tenants', tenantId!, 'tables', String(order.tableId)), {
+          status: 'AVAILABLE',
+          guestCount: 0,
+          activeOrderId: null,
+          updatedAt: fs.serverTimestamp(),
+        });
+      }
+
+      if (settlement.shouldAwardLoyalty && customerId && customerSnapData) {
+        tx.update(fs.doc(fs.db, 'tenants', tenantId!, 'customers', customerId), {
+          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + settlement.loyaltyPointsToAward,
+          updatedAt: fs.serverTimestamp(),
+        });
+      }
+
+      const audId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      tx.set(fs.doc(fs.db, 'tenants', tenantId!, 'auditLogs', audId), {
+        id: audId,
+        tenantId: tenantId!,
+        ownerUid,
+        actorId: user.id,
+        actorName: user.name.slice(0, 120),
+        actorRole: user.role,
+        action: source === 'OFFLINE_SYNC' ? 'SETTLE_PAYMENT_SYNC' : 'SETTLE_PAYMENT',
+        entityType: 'ORDER',
+        entityId: orderRef.id,
+        details: `${String(order.orderNumber || orderRef.id)} settled +${settlement.addedTenderMinor} minor (${settlement.nextPaymentStatus}) · key ${idempotencyKey}`.slice(0, 500),
+        createdAt: fs.serverTimestamp(),
+      });
+
+      return {
+        ok: true,
+        deduplicated: false,
+        status: settlement.nextOrderStatus,
+        paymentStatus: settlement.nextPaymentStatus,
+        paidMinor: settlement.nextPaidMinor,
+        changeMinor: settlement.nextChangeMinor,
+      };
+    });
+  };
+
   if (path === '/sync' && method === 'POST') {
     if (!tenantId) throw new ApiError('Missing tenant workspace.', 400);
     const type = String(body.type || '');
@@ -1853,6 +2129,19 @@ export async function handleFirestoreRequest<T>(
       return { ok: true, syncedAt: new Date().toISOString() } as T;
     }
 
+    if (type === 'SETTLE_ORDER') {
+      const orderId = String(payload.orderId || '');
+      if (!orderId) throw new ApiError('orderId is required for SETTLE_ORDER sync.', 400);
+      return (await settleOrderAtomicInFirestore(
+        orderId,
+        {
+          payments: payload.payments,
+          idempotencyKey: typeof payload.idempotencyKey === 'string' ? payload.idempotencyKey : clientUuid,
+        },
+        'OFFLINE_SYNC'
+      )) as T;
+    }
+
     throw new ApiError(`Unsupported sync operation: ${type}`, 400);
   }
 
@@ -1875,55 +2164,7 @@ export async function handleFirestoreRequest<T>(
   // Settle Order
   const settleMatch = path.match(/^\/pos\/orders\/([^/]+)\/settle$/);
   if (settleMatch && method === 'POST' && tenantId) {
-    requireRole(user, ['OWNER', 'MANAGER', 'CASHIER'], 'Only Owners, Managers, or Cashiers can settle payments.');
-    const orderRef = await resolveOrderDocRef(settleMatch[1]);
-    return (await fs.runTransaction(fs.db, async (tx) => {
-      const oSnap = await tx.get(orderRef);
-      if (!oSnap.exists()) throw new ApiError('Order not found.', 404);
-      const order = oSnap.data();
-      const rawPayments = Array.isArray(body.payments) ? (body.payments as Array<Record<string, unknown>>) : [];
-      const nowIso = new Date().toISOString();
-      const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
-      let added = 0;
-
-      for (const p of rawPayments) {
-        const amt = Math.max(0, Math.round(Number(p.amountMinor) || 0));
-        if (amt <= 0) continue;
-        added += amt;
-        const payMethod = String(p.method || 'CASH');
-        existingPayments.push({
-          id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-          method: payMethod,
-          amountMinor: amt,
-          reference: String(p.reference || 'MANUAL-SETTLE').slice(0, 100),
-          isManualRecord: payMethod !== 'CASH',
-          recordedAt: nowIso,
-        });
-      }
-
-      const nextPaid = Number(order.paidMinor || 0) + added;
-      const total = Number(order.totalMinor || 0);
-      const nextStatus = nextPaid >= total ? 'PAID' : 'OPEN';
-      const change = nextStatus === 'PAID' ? Math.max(0, nextPaid - total) : 0;
-
-      tx.update(orderRef, {
-        payments: existingPayments,
-        paidMinor: nextPaid,
-        changeMinor: change,
-        status: nextStatus,
-        updatedAt: fs.serverTimestamp(),
-      });
-
-      if (nextStatus === 'PAID' && order.tableId) {
-        tx.update(fs.doc(fs.db, 'tenants', tenantId, 'tables', String(order.tableId)), {
-          status: 'AVAILABLE',
-          guestCount: 0,
-          activeOrderId: null,
-          updatedAt: fs.serverTimestamp(),
-        });
-      }
-      return { ok: true, status: nextStatus, paidMinor: nextPaid, changeMinor: change };
-    })) as T;
+    return (await settleOrderAtomicInFirestore(settleMatch[1], body, 'SETTLE')) as T;
   }
 
   // Refund / Void
@@ -2754,6 +2995,105 @@ export async function handleFirestoreRequest<T>(
     return { ok: true } as T;
   }
 
+  if (path === '/pos/subscription/renewal-request' && method === 'POST' && tenantId) {
+    requireRole(user, ['OWNER', 'MANAGER'], 'Only restaurant Owners or Managers can request subscription renewal.');
+    const meta = await getTenantMeta(tenantId);
+    const tenantSnap = await fs.getDoc(fs.doc(fs.db, 'tenants', tenantId));
+    const tenantData = tenantSnap.exists() ? tenantSnap.data() : {};
+    const requestedPlanId = (['starter', 'growth', 'professional', 'enterprise'].includes(String(body.planId))
+      ? String(body.planId)
+      : String(tenantData.planId || 'growth')) as SubscriptionPlanId;
+    const requestedCycle = (body.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY') as 'MONTHLY' | 'YEARLY';
+    const paymentReference = typeof body.paymentReference === 'string' ? body.paymentReference.trim().slice(0, 120) : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 160) : '';
+
+    const cfgSnap = await fs.getDoc(fs.doc(fs.db, 'platformConfig', 'default'));
+    const annualDiscountPct = cfgSnap.exists() ? Math.max(0, Math.min(50, Number(cfgSnap.data().annualDiscountPercent ?? 0))) : 0;
+    const monthlyPrices: Record<SubscriptionPlanId, number> = {
+      starter: 49900,
+      growth: 99900,
+      professional: 199900,
+      enterprise: 0,
+    };
+    const baseMonthly = monthlyPrices[requestedPlanId];
+    const amountMinor =
+      requestedCycle === 'YEARLY'
+        ? Math.round(baseMonthly * 12 * ((100 - annualDiscountPct) / 100))
+        : baseMonthly;
+
+    const now = new Date();
+    const due = new Date(now.getTime() + 7 * 86400000);
+    const batch = fs.writeBatch(fs.db);
+    let invoiceNumber: string | null = null;
+    let invoiceId: string | null = null;
+
+    if (meta.ownerUid === user.id || isStrictBootstrappedOwnerEmail(user.email, true)) {
+      invoiceId = `inv_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+      invoiceNumber = `INV-${Date.now().toString().slice(-6)}`;
+      batch.set(fs.doc(fs.db, 'billingInvoices', invoiceId), {
+        id: invoiceId,
+        invoiceNumber,
+        tenantId,
+        ownerUid: meta.ownerUid,
+        tenantName: String(tenantData.name || tenantId).slice(0, 160),
+        planId: requestedPlanId,
+        billingCycle: requestedCycle,
+        amountMinor,
+        status: 'PENDING',
+        issuedAt: fs.serverTimestamp(),
+        dueDate: due.toISOString(),
+      });
+    }
+
+    const ticketId = `tkt_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+    const subjectParts = [
+      `Renewal Request: ${requestedPlanId.toUpperCase()} (${requestedCycle})`,
+      invoiceNumber ? `Invoice ${invoiceNumber}` : null,
+      paymentReference ? `Ref: ${paymentReference}` : null,
+      notes ? notes : null,
+    ].filter(Boolean);
+
+    batch.set(fs.doc(fs.db, 'supportTickets', ticketId), {
+      id: ticketId,
+      tenantId,
+      ownerUid: user.id,
+      tenantName: String(tenantData.name || tenantId).slice(0, 160),
+      subject: subjectParts.join(' · ').slice(0, 200),
+      priority: 'HIGH',
+      status: 'OPEN',
+      createdAt: fs.serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
+    });
+
+    const audId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    batch.set(fs.doc(fs.db, 'tenants', tenantId, 'auditLogs', audId), {
+      id: audId,
+      tenantId,
+      ownerUid: meta.ownerUid,
+      actorId: user.id,
+      actorName: user.name.slice(0, 120),
+      actorRole: user.role,
+      action: 'SUBSCRIPTION_RENEWAL_REQUESTED',
+      entityType: 'SUBSCRIPTION',
+      entityId: invoiceId || ticketId,
+      details: `Requested ${requestedPlanId} (${requestedCycle}) renewal${invoiceNumber ? ` · ${invoiceNumber}` : ''}${paymentReference ? ` · Ref: ${paymentReference}` : ''}`.slice(0, 500),
+      createdAt: fs.serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    return {
+      ok: true,
+      ticketId,
+      invoiceId,
+      invoiceNumber,
+      amountMinor,
+      planId: requestedPlanId,
+      billingCycle: requestedCycle,
+      status: 'PENDING',
+    } as T;
+  }
+
   if (path === '/pos/restore-catalog' && method === 'POST' && tenantId) {
     if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
       throw new ApiError('Only authorized restaurant Owners or Managers can restore catalog backups.', 403);
@@ -3331,6 +3671,41 @@ export async function handleFirestoreRequest<T>(
         status: String(body.status),
         updatedAt: fs.serverTimestamp(),
       });
+      return { ok: true } as T;
+    }
+
+    const adminInvoiceMatch = path.match(/^\/admin\/invoices\/([^/]+)$/);
+    if (adminInvoiceMatch && method === 'PATCH') {
+      const invRef = fs.doc(fs.db, 'billingInvoices', adminInvoiceMatch[1]);
+      const invSnap = await fs.getDoc(invRef);
+      if (!invSnap.exists()) {
+        throw new ApiError('Billing invoice not found.', 404);
+      }
+      const inv = invSnap.data();
+      const nextStatus = String(body.status || 'PAID') as 'PAID' | 'PENDING' | 'DUE' | 'TRIAL';
+      if (!['PAID', 'PENDING', 'DUE', 'TRIAL'].includes(nextStatus)) {
+        throw new ApiError('Invalid invoice status.', 400);
+      }
+      const batch = fs.writeBatch(fs.db);
+      batch.update(invRef, { status: nextStatus });
+
+      if (nextStatus === 'PAID' && body.activateTenant !== false && typeof inv.tenantId === 'string') {
+        const tenantRef = fs.doc(fs.db, 'tenants', inv.tenantId);
+        const tenantSnap = await fs.getDoc(tenantRef);
+        if (tenantSnap.exists()) {
+          const days = String(inv.billingCycle) === 'YEARLY' ? 365 : 30;
+          const nextRenewal = new Date(Date.now() + days * 86400000).toISOString();
+          batch.update(tenantRef, {
+            subscriptionStatus: 'ACTIVE',
+            planId: String(inv.planId || tenantSnap.data().planId || 'growth'),
+            billingCycle: String(inv.billingCycle || 'MONTHLY'),
+            renewalDate: nextRenewal,
+            updatedAt: fs.serverTimestamp(),
+          });
+        }
+      }
+
+      await batch.commit();
       return { ok: true } as T;
     }
   }

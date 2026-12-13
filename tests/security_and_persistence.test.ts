@@ -440,7 +440,7 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
       },
     };
 
-    const first = await handleFirestoreRequest<{ orderId: string; orderNumber: string; deduplicated?: boolean; status: string }>(
+    const first = await handleFirestoreRequest<{ orderId: string; orderNumber: string; deduplicated?: boolean; status: string; totalMinor: number }>(
       '/sync',
       { method: 'POST', body: JSON.stringify(orderPayload) },
       cashier
@@ -488,7 +488,7 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
       {
         method: 'POST',
         body: JSON.stringify({
-          payments: [{ method: 'BKASH', amountMinor: burger.sellingPriceMinor * 3, reference: 'MANUAL-TRX-99' }],
+          payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
         }),
       },
       cashier
@@ -696,6 +696,8 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(rulesText, /function isAdmin\(\) \{\s*return isBootstrappedOwnerEmail\(\) && exists\(/);
     assert.match(rulesText, /match \/platformMeta\/\{metaId\}/);
     assert.match(rulesText, /match \/staffInvites\/\{inviteId\}/);
+    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}/);
+    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}/);
     assert.match(rulesText, /data\.status in \['LIVE', 'LIVE_DEMO', 'COMING_SOON'\]/);
     assert.match(blueprintText, /"enum": \["LIVE", "LIVE_DEMO", "COMING_SOON"\]/);
   });

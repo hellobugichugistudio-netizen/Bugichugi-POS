@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { PosProvider } from './context/PosContext';
@@ -9,87 +9,98 @@ import {
   RequirePaymentSettingsRole,
 } from './components/RouteGuards';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LandingPage } from './pages/public/LandingPage';
-import {
-  LoginPage,
-  RegisterBusinessPage,
-  ForgotResetPasswordPage,
-  AccountProfilePage,
-  ClaimAdminPage,
-  WorkspaceSelectPage,
-} from './pages/auth/AuthPages';
-import { PosLayout } from './pages/pos/PosLayout';
-import { DashboardPage } from './pages/pos/DashboardPage';
-import { PosCounterPage } from './pages/pos/PosCounterPage';
-import { TablesPage } from './pages/pos/TablesPage';
-import { KitchenDisplayPage } from './pages/pos/KitchenDisplayPage';
-import { MenuManagementPage } from './pages/pos/MenuManagementPage';
-import { InventoryRecipesPage } from './pages/pos/InventoryRecipesPage';
-import { SuppliersPurchasingPage } from './pages/pos/SuppliersPurchasingPage';
-import { CustomersCrmPage } from './pages/pos/CustomersCrmPage';
-import { StaffManagementPage } from './pages/pos/StaffManagementPage';
-import { FinanceReportsPage } from './pages/pos/FinanceReportsPage';
-import { OfflineSyncPage } from './pages/pos/OfflineSyncPage';
-import { PaymentSettingsPage } from './pages/pos/PaymentSettingsPage';
-import { SuperAdminWorkspace } from './pages/admin/SuperAdminWorkspace';
+const LandingPage = lazy(() => import('./pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
+const GuidedWalkthroughPage = lazy(() => import('./pages/public/GuidedWalkthroughPage').then((m) => ({ default: m.GuidedWalkthroughPage })));
+const LoginPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.LoginPage })));
+const RegisterBusinessPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.RegisterBusinessPage })));
+const ForgotResetPasswordPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ForgotResetPasswordPage })));
+const AccountProfilePage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.AccountProfilePage })));
+const ClaimAdminPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ClaimAdminPage })));
+const WorkspaceSelectPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.WorkspaceSelectPage })));
+
+const PosLayout = lazy(() => import('./pages/pos/PosLayout').then((m) => ({ default: m.PosLayout })));
+const DashboardPage = lazy(() => import('./pages/pos/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const PosCounterPage = lazy(() => import('./pages/pos/PosCounterPage').then((m) => ({ default: m.PosCounterPage })));
+const TablesPage = lazy(() => import('./pages/pos/TablesPage').then((m) => ({ default: m.TablesPage })));
+const KitchenDisplayPage = lazy(() => import('./pages/pos/KitchenDisplayPage').then((m) => ({ default: m.KitchenDisplayPage })));
+const MenuManagementPage = lazy(() => import('./pages/pos/MenuManagementPage').then((m) => ({ default: m.MenuManagementPage })));
+const InventoryRecipesPage = lazy(() => import('./pages/pos/InventoryRecipesPage').then((m) => ({ default: m.InventoryRecipesPage })));
+const SuppliersPurchasingPage = lazy(() => import('./pages/pos/SuppliersPurchasingPage').then((m) => ({ default: m.SuppliersPurchasingPage })));
+const CustomersCrmPage = lazy(() => import('./pages/pos/CustomersCrmPage').then((m) => ({ default: m.CustomersCrmPage })));
+const StaffManagementPage = lazy(() => import('./pages/pos/StaffManagementPage').then((m) => ({ default: m.StaffManagementPage })));
+const FinanceReportsPage = lazy(() => import('./pages/pos/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
+const OfflineSyncPage = lazy(() => import('./pages/pos/OfflineSyncPage').then((m) => ({ default: m.OfflineSyncPage })));
+const PaymentSettingsPage = lazy(() => import('./pages/pos/PaymentSettingsPage').then((m) => ({ default: m.PaymentSettingsPage })));
+const SuperAdminWorkspace = lazy(() => import('./pages/admin/SuperAdminWorkspace').then((m) => ({ default: m.SuperAdminWorkspace })));
+
+function RouteFallback() {
+  return (
+    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center text-xs font-medium text-neutral-500">
+      Loading Bugichugi POS module...
+    </div>
+  );
+}
 
 export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/auth/login" element={<LoginPage />} />
-            <Route path="/auth/claim-admin" element={<ClaimAdminPage />} />
-            <Route path="/auth/register" element={<RegisterBusinessPage />} />
-            <Route path="/auth/forgot-password" element={<ForgotResetPasswordPage mode="forgot" />} />
-            <Route path="/auth/reset-password" element={<ForgotResetPasswordPage mode="reset" />} />
-            <Route
-              path="/workspaces"
-              element={
-                <RequireAuthenticatedGoogle>
-                  <WorkspaceSelectPage />
-                </RequireAuthenticatedGoogle>
-              }
-            />
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/walkthrough" element={<GuidedWalkthroughPage />} />
+              <Route path="/auth/login" element={<LoginPage />} />
+              <Route path="/auth/claim-admin" element={<ClaimAdminPage />} />
+              <Route path="/auth/register" element={<RegisterBusinessPage />} />
+              <Route path="/auth/forgot-password" element={<ForgotResetPasswordPage mode="forgot" />} />
+              <Route path="/auth/reset-password" element={<ForgotResetPasswordPage mode="reset" />} />
+              <Route
+                path="/workspaces"
+                element={
+                  <RequireAuthenticatedGoogle>
+                    <WorkspaceSelectPage />
+                  </RequireAuthenticatedGoogle>
+                }
+              />
 
-            <Route
-              path="/pos"
-              element={
-                <RequirePosAuth>
-                  <PosProvider>
-                    <PosLayout />
-                  </PosProvider>
-                </RequirePosAuth>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="counter" element={<PosCounterPage />} />
-              <Route path="tables" element={<TablesPage />} />
-              <Route path="kitchen" element={<KitchenDisplayPage />} />
-              <Route path="menu" element={<MenuManagementPage />} />
-              <Route path="inventory" element={<InventoryRecipesPage />} />
-              <Route path="suppliers" element={<SuppliersPurchasingPage />} />
-              <Route path="customers" element={<CustomersCrmPage />} />
-              <Route path="staff" element={<StaffManagementPage />} />
-              <Route path="reports" element={<FinanceReportsPage />} />
-              <Route path="sync" element={<OfflineSyncPage />} />
-              <Route path="profile" element={<AccountProfilePage />} />
-              <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
-            </Route>
+              <Route
+                path="/pos"
+                element={
+                  <RequirePosAuth>
+                    <PosProvider>
+                      <PosLayout />
+                    </PosProvider>
+                  </RequirePosAuth>
+                }
+              >
+                <Route index element={<DashboardPage />} />
+                <Route path="counter" element={<PosCounterPage />} />
+                <Route path="tables" element={<TablesPage />} />
+                <Route path="kitchen" element={<KitchenDisplayPage />} />
+                <Route path="menu" element={<MenuManagementPage />} />
+                <Route path="inventory" element={<InventoryRecipesPage />} />
+                <Route path="suppliers" element={<SuppliersPurchasingPage />} />
+                <Route path="customers" element={<CustomersCrmPage />} />
+                <Route path="staff" element={<StaffManagementPage />} />
+                <Route path="reports" element={<FinanceReportsPage />} />
+                <Route path="sync" element={<OfflineSyncPage />} />
+                <Route path="profile" element={<AccountProfilePage />} />
+                <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
+              </Route>
 
-            <Route
-              path="/admin/*"
-              element={
-                <RequireSuperAdmin>
-                  <SuperAdminWorkspace />
-                </RequireSuperAdmin>
-              }
-            />
+              <Route
+                path="/admin/*"
+                element={
+                  <RequireSuperAdmin>
+                    <SuperAdminWorkspace />
+                  </RequireSuperAdmin>
+                }
+              />
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ErrorBoundary>

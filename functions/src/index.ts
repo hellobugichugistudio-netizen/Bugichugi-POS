@@ -1,0 +1,405 @@
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { onRequest } from 'firebase-functions/v2/https';
+import * as crypto from 'node:crypto';
+
+if (getApps().length === 0) {
+  initializeApp();
+}
+
+const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || 'ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd';
+const SUPER_ADMIN_EMAIL = 'hello.bugichugistudio@gmail.com';
+const ALLOWED_METHODS = new Set(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER']);
+
+const db = getFirestore(DATABASE_ID);
+
+function setCorsHeaders(req: { headers?: { origin?: string } }, res: { setHeader: (k: string, v: string) => void }): void {
+  const allowedOriginsRaw = process.env.ALLOWED_ORIGINS || '';
+  const allowedOrigins = allowedOriginsRaw
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const origin = req.headers?.origin || '';
+
+  if (allowedOrigins.length === 0) {
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+  } else if (allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Vary', 'Origin');
+}
+
+interface IncomingPayment {
+  method: 'CASH' | 'BKASH' | 'NAGAD' | 'CARD' | 'BANK_TRANSFER';
+  amountMinor: number;
+  reference: string;
+}
+
+function validatePaymentArray(rawPayments: unknown): IncomingPayment[] {
+  if (!Array.isArray(rawPayments) || rawPayments.length === 0 || rawPayments.length > 20) {
+    throw new HttpError(400, 'Between 1 and 20 payment entries are required.');
+  }
+  return rawPayments.map((entry) => {
+    const rec = (entry || {}) as Record<string, unknown>;
+    const method = String(rec.method || '').trim().toUpperCase();
+    if (!ALLOWED_METHODS.has(method)) {
+      throw new HttpError(400, `Invalid payment method: ${method || 'EMPTY'}.`);
+    }
+    const amount = Number(rec.amountMinor);
+    if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0 || amount > 500_000_000) {
+      throw new HttpError(400, 'Each payment amountMinor must be a positive integer within transaction bounds.');
+    }
+    const reference = typeof rec.reference === 'string' && rec.reference.trim()
+      ? rec.reference.trim().slice(0, 100)
+      : `MANUAL-${method}`;
+    return {
+      method: method as IncomingPayment['method'],
+      amountMinor: amount,
+      reference,
+    };
+  });
+}
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * Authoritative health endpoint confirming runtime status without leaking secrets.
+ */
+export const health = onRequest({ cors: false }, (req, res) => {
+  setCorsHeaders(req, res);
+  if (req.method === 'OPTIONS') {
+    res.status(204).send('');
+    return;
+  }
+  res.status(200).json({
+    ok: true,
+    service: 'bugichugi-pos-settlement',
+    databaseConfigured: Boolean(DATABASE_ID),
+    bkashGatewayConfigured: Boolean(process.env.BKASH_APP_KEY && process.env.BKASH_APP_SECRET),
+    nagadGatewayConfigured: Boolean(process.env.NAGAD_MERCHANT_ID && process.env.NAGAD_MERCHANT_PRIVATE_KEY),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+/**
+ * Server-authoritative POS payment settlement endpoint.
+ * Verifies Firebase ID token (email_verified === true), checks active tenant membership & subscription,
+ * enforces integer minor-unit math, guards against duplicate idempotencyKey & overpayment/closed orders,
+ * writes immutable paymentLedger + settlementRequests + order update atomically, and awards loyalty once.
+ */
+export const settleOrderPayment = onRequest({ cors: false }, async (req, res) => {
+  setCorsHeaders(req, res);
+  if (req.method === 'OPTIONS') {
+    res.status(204).send('');
+    return;
+  }
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Method not allowed. Use POST.' });
+    return;
+  }
+
+  try {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      throw new HttpError(401, 'Missing Bearer Firebase ID token.');
+    }
+
+    const decoded = await getAuth().verifyIdToken(token, true);
+    if (!decoded.email || decoded.email_verified !== true) {
+      throw new HttpError(403, 'Verified Google Account email is required for payment settlement.');
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const tenantId = String(body.tenantId || '').trim();
+    const orderId = String(body.orderId || '').trim();
+    const idempotencyKey = String(body.idempotencyKey || '').trim();
+    if (!/^[a-zA-Z0-9_-]{3,128}$/.test(tenantId) || !/^[a-zA-Z0-9_-]{3,128}$/.test(orderId)) {
+      throw new HttpError(400, 'Valid tenantId and orderId are required.');
+    }
+    if (!/^[a-zA-Z0-9_-]{6,128}$/.test(idempotencyKey)) {
+      throw new HttpError(400, 'Valid settlement idempotencyKey is required.');
+    }
+
+    const payments = validatePaymentArray(body.payments);
+
+    // Verify user identity & authorization strictly server-side
+    const actorEmail = decoded.email.toLowerCase();
+    const isSuperAdminEmail = actorEmail === SUPER_ADMIN_EMAIL;
+    let isSuperAdmin = false;
+    if (isSuperAdminEmail) {
+      const adminSnap = await db.doc(`admins/${decoded.uid}`).get();
+      isSuperAdmin = adminSnap.exists;
+    }
+
+    const tenantRef = db.doc(`tenants/${tenantId}`);
+    const memberRef = db.doc(`tenants/${tenantId}/members/${decoded.uid}`);
+    const orderRef = db.doc(`tenants/${tenantId}/orders/${orderId}`);
+    const settlementReqRef = db.doc(`tenants/${tenantId}/settlementRequests/${idempotencyKey}`);
+
+    const [tenantSnap, memberSnap] = await Promise.all([tenantRef.get(), memberRef.get()]);
+    if (!tenantSnap.exists) {
+      throw new HttpError(404, 'Tenant workspace not found.');
+    }
+
+    const tenantData = tenantSnap.data()!;
+    const trialEnd = typeof tenantData.trialEndDate === 'string' ? Date.parse(tenantData.trialEndDate) : NaN;
+    const isTrialExpired = tenantData.subscriptionStatus === 'TRIAL' && Number.isFinite(trialEnd) && trialEnd < Date.now();
+    const effectiveSubStatus = isTrialExpired ? 'EXPIRED' : String(tenantData.subscriptionStatus || 'TRIAL');
+    if (!['TRIAL', 'ACTIVE'].includes(effectiveSubStatus)) {
+      throw new HttpError(403, `Workspace subscription is ${effectiveSubStatus}. Renew subscription before settling orders.`);
+    }
+
+    let actorName = String(decoded.name || actorEmail);
+    let actorRole = 'CASHIER';
+
+    if (isSuperAdmin) {
+      actorRole = 'SUPER_ADMIN';
+    } else {
+      if (!memberSnap.exists) {
+        throw new HttpError(403, 'User is not an authorized member of this tenant workspace.');
+      }
+      const member = memberSnap.data()!;
+      if (member.isActive !== true) {
+        throw new HttpError(403, 'User staff membership is inactive.');
+      }
+      actorRole = String(member.role || '');
+      actorName = String(member.name || actorName);
+      if (!['OWNER', 'MANAGER', 'CASHIER'].includes(actorRole)) {
+        throw new HttpError(403, 'Only Owner, Manager, or Cashier roles may settle order payments.');
+      }
+    }
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const existingReqSnap = await tx.get(settlementReqRef);
+      const orderSnap = await tx.get(orderRef);
+
+      if (!orderSnap.exists) {
+        throw new HttpError(404, 'Order not found.');
+      }
+      const order = orderSnap.data()!;
+
+      // Replay protection: return previously recorded outcome without double-charging
+      if (existingReqSnap.exists) {
+        const prev = existingReqSnap.data()!;
+        return {
+          ok: true,
+          deduplicated: true,
+          orderId,
+          orderNumber: String(order.orderNumber || ''),
+          status: String(prev.nextStatus || order.status) as 'OPEN' | 'PAID',
+          paymentStatus: String(prev.nextPaymentStatus || order.paymentStatus || 'PAID') as 'UNPAID' | 'PARTIALLY_PAID' | 'PAID',
+          paidMinor: Number(order.paidMinor || 0),
+          changeMinor: Number(order.changeMinor || 0),
+          verificationMode: 'AUTHORITATIVE_SERVER' as const,
+          ledgerEntryIds: [] as string[],
+        };
+      }
+
+      const currentStatus = String(order.status || 'OPEN');
+      if (currentStatus === 'VOIDED' || currentStatus === 'REFUNDED') {
+        throw new HttpError(409, `Cannot settle payments on a ${currentStatus} order.`);
+      }
+      if (currentStatus === 'PAID') {
+        throw new HttpError(409, 'Order is already fully PAID.');
+      }
+
+      const totalMinor = Math.round(Number(order.totalMinor || 0));
+      const existingPaidMinor = Math.round(Number(order.paidMinor || 0));
+      const remainingDueMinor = Math.max(0, totalMinor - existingPaidMinor);
+
+      const nonCashTotal = payments.filter((p) => p.method !== 'CASH').reduce((s, p) => s + p.amountMinor, 0);
+      const cashTotal = payments.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.amountMinor, 0);
+      if (nonCashTotal > remainingDueMinor) {
+        throw new HttpError(
+          400,
+          `Digital/card tender (${nonCashTotal} minor) exceeds remaining balance due (${remainingDueMinor} minor).`
+        );
+      }
+
+      const addedMinor = nonCashTotal + cashTotal;
+      const nextPaidMinor = existingPaidMinor + addedMinor;
+      const remainingAfterNonCash = Math.max(0, remainingDueMinor - nonCashTotal);
+      const nextChangeMinor = nextPaidMinor >= totalMinor ? Math.max(0, cashTotal - remainingAfterNonCash) : 0;
+      const nextStatus: 'OPEN' | 'PAID' = nextPaidMinor >= totalMinor ? 'PAID' : 'OPEN';
+      const nextPaymentStatus = nextStatus === 'PAID' ? 'PAID' : nextPaidMinor > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+
+      const nowIso = new Date().toISOString();
+      const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
+      const ledgerEntryIds: string[] = [];
+      let remainingToApply = remainingDueMinor;
+
+      for (let i = 0; i < payments.length; i += 1) {
+        const p = payments[i];
+        const appliedMinor = Math.min(remainingToApply, p.amountMinor);
+        remainingToApply = Math.max(0, remainingToApply - appliedMinor);
+        const entryChangeMinor = Math.max(0, p.amountMinor - appliedMinor);
+
+        // Counter & manual MFS/card entries via POS settle are strictly MANUAL_RECORDED until live gateway webhook verifies
+        const verificationStatus = 'MANUAL_RECORDED';
+        const payId = `pay_${crypto.randomUUID().slice(0, 12)}`;
+        const ledgerId = `led_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        ledgerEntryIds.push(ledgerId);
+
+        existingPayments.push({
+          id: payId,
+          method: p.method,
+          amountMinor: p.amountMinor,
+          reference: p.reference,
+          isManualRecord: p.method !== 'CASH',
+          verificationStatus,
+          recordedByUid: decoded.uid,
+          recordedByName: actorName.slice(0, 120),
+          idempotencyKey,
+          recordedAt: nowIso,
+        });
+
+        tx.set(db.doc(`tenants/${tenantId}/paymentLedger/${ledgerId}`), {
+          id: ledgerId,
+          tenantId,
+          ownerUid: String(order.ownerUid || tenantData.ownerUid || ''),
+          memberUids: Array.isArray(order.memberUids) ? order.memberUids : [decoded.uid],
+          orderId,
+          orderNumber: String(order.orderNumber || ''),
+          idempotencyKey,
+          method: p.method,
+          amountMinor: p.amountMinor,
+          appliedMinor,
+          changeMinor: entryChangeMinor,
+          reference: p.reference,
+          verificationStatus,
+          recordedByUid: decoded.uid,
+          recordedByName: actorName.slice(0, 120),
+          source: 'CLOUD_FUNCTION',
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      const customerId = order.customerId ? String(order.customerId) : null;
+      const shouldAwardLoyalty = Boolean(customerId && nextStatus === 'PAID' && order.loyaltyAwarded !== true);
+      let custSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (shouldAwardLoyalty && customerId) {
+        custSnap = await tx.get(db.doc(`tenants/${tenantId}/customers/${customerId}`));
+      }
+
+      tx.update(orderRef, {
+        payments: existingPayments,
+        paidMinor: nextPaidMinor,
+        changeMinor: nextChangeMinor,
+        status: nextStatus,
+        paymentStatus: nextPaymentStatus,
+        loyaltyAwarded: Boolean(order.loyaltyAwarded) || shouldAwardLoyalty,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      tx.set(settlementReqRef, {
+        id: idempotencyKey,
+        tenantId,
+        orderId,
+        idempotencyKey,
+        addedMinor,
+        nextStatus,
+        nextPaymentStatus,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      if (nextStatus === 'PAID' && order.tableId) {
+        tx.update(db.doc(`tenants/${tenantId}/tables/${String(order.tableId)}`), {
+          status: 'AVAILABLE',
+          guestCount: 0,
+          activeOrderId: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      if (shouldAwardLoyalty && customerId && custSnap?.exists) {
+        const earnedPoints = Math.floor(totalMinor / 10000);
+        tx.update(db.doc(`tenants/${tenantId}/customers/${customerId}`), {
+          loyaltyPoints: Number(custSnap.data()?.loyaltyPoints || 0) + earnedPoints,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      const audId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      tx.set(db.doc(`tenants/${tenantId}/auditLogs/${audId}`), {
+        id: audId,
+        tenantId,
+        ownerUid: String(order.ownerUid || tenantData.ownerUid || ''),
+        actorId: decoded.uid,
+        actorName: actorName.slice(0, 120),
+        actorRole,
+        action: 'SETTLE_PAYMENT_SERVER',
+        entityType: 'ORDER',
+        entityId: orderId,
+        details: `${String(order.orderNumber || orderId)} settled +${addedMinor} minor (${nextPaymentStatus}) · key ${idempotencyKey}`.slice(0, 500),
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      return {
+        ok: true,
+        deduplicated: false,
+        orderId,
+        orderNumber: String(order.orderNumber || ''),
+        status: nextStatus,
+        paymentStatus: nextPaymentStatus,
+        paidMinor: nextPaidMinor,
+        changeMinor: nextChangeMinor,
+        verificationMode: 'AUTHORITATIVE_SERVER' as const,
+        ledgerEntryIds,
+      };
+    });
+
+    res.status(200).json(txResult);
+  } catch (err) {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    const msg = err instanceof Error ? err.message : 'Unexpected server settlement error.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+/**
+ * Webhook verification guard for future bKash Tokenized Checkout & Nagad Merchant API rollouts.
+ * Strictly rejects requests unless merchant credentials/HMAC secret are provisioned in Cloud Functions secrets.
+ */
+export const paymentGatewayWebhook = onRequest({ cors: false }, (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Method not allowed.' });
+    return;
+  }
+
+  const webhookSecret = process.env.PAYMENT_WEBHOOK_HMAC_SECRET || '';
+  if (!webhookSecret) {
+    res.status(501).json({
+      error: 'Live bKash/Nagad merchant gateway credentials and HMAC webhook secrets are not yet provisioned.',
+      verificationStatus: 'UNCONFIGURED',
+    });
+    return;
+  }
+
+  const signature = String(req.headers['x-bugichugi-signature'] || '');
+  const rawBody = JSON.stringify(req.body || {});
+  const expected = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    res.status(401).json({ error: 'Invalid webhook signature.' });
+    return;
+  }
+
+  res.status(202).json({
+    ok: true,
+    message: 'Webhook signature verified; connect merchant execute/query callback handler before activating live gateway.',
+  });
+});

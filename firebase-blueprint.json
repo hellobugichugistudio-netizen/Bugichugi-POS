@@ -304,6 +304,8 @@
         "paidMinor": { "type": "number" },
         "changeMinor": { "type": "number" },
         "payments": { "type": "array" },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PARTIALLY_PAID", "PAID"] },
+        "loyaltyAwarded": { "type": "boolean" },
         "status": { "type": "string", "enum": ["OPEN", "PAID", "PARTIAL", "VOIDED", "REFUNDED"] },
         "kitchenStatus": { "type": "string", "enum": ["PENDING", "PREPARING", "READY", "SERVED", "CANCELLED"] },
         "priority": { "type": "string", "enum": ["NORMAL", "HIGH"] },
@@ -327,6 +329,47 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["clientUuid", "tenantId", "orderId", "orderNumber", "createdAt"]
+    },
+    "PaymentLedgerEntry": {
+      "title": "PaymentLedgerEntry",
+      "description": "Immutable append-only payment settlement ledger entry recording method, minor amounts, verification status, and idempotency key.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "method": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "CARD", "BANK_TRANSFER"] },
+        "amountMinor": { "type": "number" },
+        "appliedMinor": { "type": "number" },
+        "changeMinor": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "verificationStatus": { "type": "string", "enum": ["MANUAL_RECORDED", "PENDING", "VERIFIED", "FAILED"] },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "source": { "type": "string", "enum": ["COUNTER", "SETTLE", "CLOUD_FUNCTION", "OFFLINE_SYNC"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "memberUids", "orderId", "orderNumber", "idempotencyKey", "method", "amountMinor", "appliedMinor", "changeMinor", "reference", "verificationStatus", "recordedByUid", "recordedByName", "source", "createdAt"]
+    },
+    "SettlementRequest": {
+      "title": "SettlementRequest",
+      "description": "Immutable settlement idempotency lock preventing duplicate open-tab payment replays.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "addedMinor": { "type": "number" },
+        "nextStatus": { "type": "string", "enum": ["OPEN", "PAID"] },
+        "nextPaymentStatus": { "type": "string", "enum": ["UNPAID", "PARTIALLY_PAID", "PAID"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "orderId", "idempotencyKey", "addedMinor", "nextStatus", "nextPaymentStatus", "createdAt"]
     },
     "Supplier": {
       "title": "Supplier",

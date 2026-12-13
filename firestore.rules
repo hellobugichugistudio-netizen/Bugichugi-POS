@@ -341,7 +341,7 @@ service cloud.firestore {
           'orderType', 'tableId', 'tableNumber', 'guestCount', 'customerId', 'customerName',
           'staffId', 'staffName', 'items', 'subtotalMinor', 'itemDiscountsMinor',
           'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor',
-          'paidMinor', 'changeMinor', 'payments', 'status', 'kitchenStatus',
+          'paidMinor', 'changeMinor', 'payments', 'paymentStatus', 'loyaltyAwarded', 'status', 'kitchenStatus',
           'priority', 'notes', 'stockDeducted', 'stockReversed', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id.size() <= 128
@@ -369,6 +369,8 @@ service cloud.firestore {
         && data.paidMinor is number && data.paidMinor >= 0
         && data.changeMinor is number && data.changeMinor >= 0
         && data.payments is list && data.payments.size() <= 20
+        && (!('paymentStatus' in data) || data.paymentStatus in ['UNPAID', 'PARTIALLY_PAID', 'PAID'])
+        && (!('loyaltyAwarded' in data) || data.loyaltyAwarded is bool)
         && data.status in ['OPEN', 'PAID', 'PARTIAL', 'VOIDED', 'REFUNDED']
         && data.kitchenStatus in ['PENDING', 'PREPARING', 'READY', 'SERVED', 'CANCELLED']
         && data.priority in ['NORMAL', 'HIGH']
@@ -377,6 +379,51 @@ service cloud.firestore {
         && data.stockReversed is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentLedger(data, tenantId, ledgerId) {
+      return data.keys().hasAll([
+          'id', 'tenantId', 'ownerUid', 'memberUids', 'orderId', 'orderNumber',
+          'idempotencyKey', 'method', 'amountMinor', 'appliedMinor', 'changeMinor',
+          'reference', 'verificationStatus', 'recordedByUid', 'recordedByName', 'source', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tenantId', 'ownerUid', 'memberUids', 'invitedEmails', 'orderId', 'orderNumber',
+          'idempotencyKey', 'method', 'amountMinor', 'appliedMinor', 'changeMinor',
+          'reference', 'verificationStatus', 'recordedByUid', 'recordedByName', 'source', 'createdAt'
+        ])
+        && data.id == ledgerId
+        && data.tenantId == tenantId
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidUidArray(data.memberUids, 50)
+        && hasOptionalInvitedEmails(data)
+        && data.orderId is string && data.orderId.size() <= 128
+        && data.orderNumber is string && data.orderNumber.size() <= 40
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 128
+        && data.method in ['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER']
+        && data.amountMinor is number && data.amountMinor > 0
+        && data.appliedMinor is number && data.appliedMinor >= 0
+        && data.changeMinor is number && data.changeMinor >= 0
+        && data.reference is string && data.reference.size() <= 120
+        // Client SDK writes may only record manual or pending verification states; VERIFIED is reserved for server/Admin SDK.
+        && data.verificationStatus in ['MANUAL_RECORDED', 'PENDING']
+        && data.recordedByUid == request.auth.uid
+        && data.recordedByName is string && data.recordedByName.size() <= 120
+        && data.source in ['COUNTER', 'SETTLE', 'OFFLINE_SYNC']
+        && data.createdAt == request.time;
+    }
+
+    function isValidSettlementRequest(data, tenantId, settlementKey) {
+      return data.keys().hasAll(['id', 'tenantId', 'orderId', 'idempotencyKey', 'addedMinor', 'nextStatus', 'nextPaymentStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'tenantId', 'orderId', 'idempotencyKey', 'addedMinor', 'nextStatus', 'nextPaymentStatus', 'createdAt'])
+        && data.id == settlementKey
+        && data.idempotencyKey == settlementKey
+        && data.tenantId == tenantId
+        && data.orderId is string && data.orderId.size() <= 128
+        && data.addedMinor is number && data.addedMinor > 0
+        && data.nextStatus in ['OPEN', 'PAID']
+        && data.nextPaymentStatus in ['UNPAID', 'PARTIALLY_PAID', 'PAID']
+        && data.createdAt == request.time;
     }
 
     function isValidIdempotency(data, tenantId, clientUuid) {
@@ -486,7 +533,7 @@ service cloud.firestore {
         && data.planId in ['starter', 'growth', 'professional', 'enterprise']
         && data.billingCycle in ['MONTHLY', 'YEARLY']
         && data.amountMinor is number && data.amountMinor >= 0
-        && data.status in ['TRIAL', 'PAID', 'DUE']
+        && data.status in ['TRIAL', 'PAID', 'PENDING', 'DUE']
         && data.issuedAt is timestamp
         && data.dueDate is string && data.dueDate.size() <= 64;
     }
@@ -903,8 +950,11 @@ service cloud.firestore {
               !(existing().status in ['VOIDED', 'REFUNDED']) && (
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
-                // Settle Payment Transition
-                (isTenantCashierOrAbove(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'updatedAt'])) ||
+                // Settle Payment Transition (strictly blocked on VOIDED, REFUNDED, or already PAID orders)
+                (isTenantCashierOrAbove(tenantId)
+                  && existing().status in ['OPEN', 'PARTIAL']
+                  && incoming().paidMinor >= existing().paidMinor
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'loyaltyAwarded', 'updatedAt'])) ||
                 // Manager Refund / Void Transition
                 (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
               )
@@ -918,6 +968,24 @@ service cloud.firestore {
         allow list: if false;
         allow create: if isValidId(tenantId) && isValidId(clientUuid) && isVerifiedUser()
           && isValidIdempotency(incoming(), tenantId, clientUuid)
+          && (isAdmin() || isTenantCashierOrAbove(tenantId));
+        allow update, delete: if false;
+      }
+
+      match /paymentLedger/{ledgerId} {
+        allow get: if isValidId(tenantId) && isValidId(ledgerId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow list: if isVerifiedUser() && (isBootstrappedOwnerEmail() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+        allow create: if isValidId(tenantId) && isValidId(ledgerId) && isVerifiedUser()
+          && isValidPaymentLedger(incoming(), tenantId, ledgerId)
+          && (isAdmin() || isTenantCashierOrAbove(tenantId));
+        allow update, delete: if false;
+      }
+
+      match /settlementRequests/{settlementKey} {
+        allow get: if isValidId(tenantId) && isValidId(settlementKey) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow list: if false;
+        allow create: if isValidId(tenantId) && isValidId(settlementKey) && isVerifiedUser()
+          && isValidSettlementRequest(incoming(), tenantId, settlementKey)
           && (isAdmin() || isTenantCashierOrAbove(tenantId));
         allow update, delete: if false;
       }
@@ -1026,7 +1094,7 @@ service cloud.firestore {
         && isValidBillingInvoice(incoming())
         && incoming().id == invoiceId
         && incoming().issuedAt == request.time
-        && (isAdmin() || (incoming().ownerUid == request.auth.uid && incoming().status == 'TRIAL' && incoming().amountMinor == 0 && existsAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId))));
+        && (isAdmin() || (incoming().ownerUid == request.auth.uid && ((incoming().status == 'TRIAL' && incoming().amountMinor == 0 && existsAfter(/databases/$(database)/documents/tenants/$(incoming().tenantId))) || (incoming().status == 'PENDING' && exists(/databases/$(database)/documents/tenants/$(incoming().tenantId)) && get(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid))));
       allow update: if isValidId(invoiceId) && isAdmin() && isValidBillingInvoice(incoming());
       allow delete: if false;
     }

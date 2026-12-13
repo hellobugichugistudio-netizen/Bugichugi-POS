@@ -410,7 +410,7 @@ describe('Financial Integrity — Historical Snapshots, Price Changes & Recipe R
       clientUuid: 'hist_ord_2',
       orderType: 'TAKEAWAY',
       items: [{ productId: 'prod_smash', quantity: 1 }],
-      payments: [{ method: 'CARD', amountMinor: 50000 }],
+      payments: [{ method: 'CARD', amountMinor: 42000 }],
     });
 
     const savedOrd2 = mem.store.get(`tenants/tenant_fin_test/orders/${ord2.orderId}`) as unknown as PosOrder;

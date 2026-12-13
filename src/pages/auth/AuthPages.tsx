@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
+import { SubscriptionRenewalModal } from '../../components/ui/SubscriptionRenewalModal';
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
@@ -806,7 +807,7 @@ export function ForgotResetPasswordPage({ mode }: { mode: 'forgot' | 'reset' }) 
 }
 
 export function AccountProfilePage() {
-  const { user, tenant: authTenant, refreshMe } = useAuth();
+  const { user, tenant: authTenant, refreshMe, platformSettings } = useAuth();
   const { tenant: posTenant, refreshData } = usePos();
   const tenant = posTenant || authTenant;
 
@@ -814,6 +815,7 @@ export function AccountProfilePage() {
   const [phone, setPhone] = useState(user?.phone || '');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [renewalModalOpen, setRenewalModalOpen] = useState(false);
 
   const [storeForm, setStoreForm] = useState({
     name: tenant?.name || '',
@@ -1010,11 +1012,22 @@ export function AccountProfilePage() {
               <span className="font-mono font-medium">{user.role}</span>
             </div>
             {tenant && (
-              <div>
-                <span className="text-neutral-500 block">Plan &amp; Renewal</span>
-                <span className="font-medium capitalize">
-                  {tenant.planId} · {tenant.subscriptionStatus} ({new Date(tenant.renewalDate).toLocaleDateString()})
-                </span>
+              <div className="space-y-2">
+                <div>
+                  <span className="text-neutral-500 block">Plan &amp; Renewal</span>
+                  <span className="font-medium capitalize">
+                    {tenant.planId} · {tenant.subscriptionStatus} ({new Date(tenant.renewalDate).toLocaleDateString()})
+                  </span>
+                </div>
+                {canManageStore && (
+                  <button
+                    type="button"
+                    onClick={() => setRenewalModalOpen(true)}
+                    className="px-3.5 py-2 rounded-lg border border-violet-500 text-violet-700 dark:text-violet-300 font-semibold hover:bg-violet-50 dark:hover:bg-violet-950/30 transition-colors"
+                  >
+                    Request Plan Renewal Invoice
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1164,6 +1177,15 @@ export function AccountProfilePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {tenant && (
+        <SubscriptionRenewalModal
+          open={renewalModalOpen}
+          onClose={() => setRenewalModalOpen(false)}
+          tenant={tenant}
+          annualDiscountPercent={platformSettings.annualDiscountPercent}
+        />
       )}
     </div>
   );

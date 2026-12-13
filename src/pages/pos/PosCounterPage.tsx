@@ -70,6 +70,7 @@ export function PosCounterPage() {
     activeTableForPos,
     setActiveTableForPos,
     createOrder,
+    settleOrder,
     refreshData,
   } = usePos();
 
@@ -151,7 +152,19 @@ export function PosCounterPage() {
   // Open Order settlement modal (for Delivery COD, Takeaway, or unseated Open tabs)
   const [settleTarget, setSettleTarget] = useState<PosOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('CASH');
+  const [settleAmountBdt, setSettleAmountBdt] = useState<string>('');
+  const [settleReference, setSettleReference] = useState<string>('');
+  const [settleIdempotencyKey, setSettleIdempotencyKey] = useState<string>('');
   const [settleSubmitting, setSettleSubmitting] = useState(false);
+
+  const openSettleModal = (order: PosOrder) => {
+    const dueMinor = Math.max(0, order.totalMinor - order.paidMinor);
+    setSettleMethod('CASH');
+    setSettleAmountBdt(dueMinor > 0 ? String(Number((dueMinor / 100).toFixed(2))) : '');
+    setSettleReference('');
+    setSettleIdempotencyKey(`stl_${order.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`);
+    setSettleTarget(order);
+  };
 
   useEffect(() => {
     if (activeTableForPos) {
@@ -161,7 +174,7 @@ export function PosCounterPage() {
   }, [activeTableForPos]);
 
   const openTabs = useMemo(
-    () => orders.filter((o) => o.status === 'OPEN' && o.syncState === 'SYNCED').slice(0, 8),
+    () => orders.filter((o) => o.status === 'OPEN').slice(0, 8),
     [orders]
   );
 
@@ -402,6 +415,16 @@ export function PosCounterPage() {
     }
 
     const totalPaying = parsedPayments.reduce((acc, p) => acc + p.amountMinor, 0);
+    const nonCashPaying = parsedPayments
+      .filter((p) => p.method !== 'CASH')
+      .reduce((acc, p) => acc + p.amountMinor, 0);
+    if (!holdOpen && nonCashPaying > totals.totalMinor) {
+      setFeedback({
+        type: 'error',
+        text: `Non-cash tenders (${formatBDT(nonCashPaying)}) cannot exceed bill total (${formatBDT(totals.totalMinor)}). Only Cash may tender change.`,
+      });
+      return;
+    }
     if (!holdOpen && totalPaying < totals.totalMinor) {
       setFeedback({ type: 'error', text: `Payment amount (${formatBDT(totalPaying)}) is less than bill total (${formatBDT(totals.totalMinor)}).` });
       return;
@@ -481,24 +504,36 @@ export function PosCounterPage() {
       setSettleTarget(null);
       return;
     }
+    const enteredMinor = bdtToMinor(Number(settleAmountBdt) || 0);
+    const amountMinor = enteredMinor > 0 ? enteredMinor : balanceDueMinor;
+    if (settleMethod !== 'CASH' && amountMinor > balanceDueMinor) {
+      setFeedback({
+        type: 'error',
+        text: `Non-cash tender (${formatBDT(amountMinor)}) cannot exceed remaining balance (${formatBDT(balanceDueMinor)}).`,
+      });
+      return;
+    }
+
     setSettleSubmitting(true);
     try {
-      const refPrefix = 'MANUAL-SETTLE';
-      await apiRequest(`/pos/orders/${settleTarget.id}/settle`, {
-        method: 'POST',
-        body: JSON.stringify({
-          payments: [
-            {
-              method: settleMethod,
-              amountMinor: balanceDueMinor,
-              reference: `${refPrefix}-${settleMethod}`,
-            },
-          ],
-        }),
+      const refValue = settleReference.trim() || `MANUAL-SETTLE-${settleMethod}`;
+      const res = await settleOrder(
+        settleTarget.id || settleTarget.clientUuid,
+        [
+          {
+            method: settleMethod,
+            amountMinor,
+            reference: refValue,
+          },
+        ],
+        settleIdempotencyKey
+      );
+      const syncLabel = res.syncState === 'SYNCED' ? 'Synced to Cloud Firestore' : 'Queued Offline in IndexedDB';
+      setFeedback({
+        type: 'success',
+        text: `Order ${settleTarget.orderNumber} recorded ${formatBDT(amountMinor)} via ${settleMethod} (${res.paymentStatus.replace('_', ' ')} · ${syncLabel}).`,
       });
-      setFeedback({ type: 'success', text: `Order ${settleTarget.orderNumber} settled via ${settleMethod}.` });
       setSettleTarget(null);
-      await refreshData();
     } catch (err) {
       setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Order settlement failed.' });
     } finally {
@@ -570,14 +605,11 @@ export function PosCounterPage() {
                     <button
                       key={tab.clientUuid}
                       type="button"
-                      onClick={() => {
-                        setSettleMethod('CASH');
-                        setSettleTarget(tab);
-                      }}
+                      onClick={() => openSettleModal(tab)}
                       className="px-2.5 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 hover:border-emerald-500 text-left font-mono tabular-nums"
                     >
                       {tab.orderNumber}
-                      {tab.tableNumber ? ` · ${tab.tableNumber}` : ''} · {formatBDT(tab.totalMinor)}
+                      {tab.tableNumber ? ` · ${tab.tableNumber}` : ''} · Due {formatBDT(Math.max(0, tab.totalMinor - tab.paidMinor))}
                     </button>
                   ))}
                 </div>
@@ -1138,18 +1170,19 @@ export function PosCounterPage() {
                         {o.tableNumber ? ` · ${o.tableNumber}` : ''}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-semibold">{o.status}</span> · {o.kitchenStatus}
+                        <span className="font-semibold">{o.status}</span>
+                        {o.paymentStatus && o.paymentStatus !== o.status ? (
+                          <span className="text-[11px] text-amber-700 dark:text-amber-400"> ({o.paymentStatus.replace('_', ' ')})</span>
+                        ) : null}
+                        {' '}· {o.kitchenStatus}
                       </td>
                       <td className="py-3 px-4 font-mono">{o.syncState}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">{formatBDT(o.totalMinor)}</td>
                       <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                        {o.status === 'OPEN' && o.syncState === 'SYNCED' && (
+                        {o.status === 'OPEN' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setSettleMethod('CASH');
-                              setSettleTarget(o);
-                            }}
+                            onClick={() => openSettleModal(o)}
                             className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
                           >
                             Settle
@@ -1351,7 +1384,7 @@ export function PosCounterPage() {
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Settle Open Order {settleTarget.orderNumber}</h3>
-              <button type="button" onClick={() => setSettleTarget(null)} className="p-1">
+              <button type="button" onClick={() => setSettleTarget(null)} className="p-1" aria-label="Close settlement dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1359,26 +1392,56 @@ export function PosCounterPage() {
               <div>
                 Type: <span className="font-semibold">{settleTarget.orderType.replace('_', '-')}</span>
                 {settleTarget.tableNumber ? ` · ${settleTarget.tableNumber}` : ''}
+                {settleTarget.paidMinor > 0 ? ` · Paid ${formatBDT(settleTarget.paidMinor)}` : ''}
               </div>
               <div className="flex justify-between pt-2 border-t border-neutral-200 dark:border-neutral-800 text-sm font-bold">
                 <span>Balance Due</span>
                 <span className="font-mono tabular-nums">{formatBDT(Math.max(0, settleTarget.totalMinor - settleTarget.paidMinor))}</span>
               </div>
             </div>
-            <div>
-              <label className="text-xs font-medium text-neutral-500">Payment Method</label>
-              <select
-                value={settleMethod}
-                onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
-                className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
-              >
-                <option value="CASH">Cash</option>
-                <option value="BKASH">bKash (Manual)</option>
-                <option value="NAGAD">Nagad (Manual)</option>
-                <option value="CARD">Card (Manual)</option>
-                <option value="BANK_TRANSFER">Bank Transfer</option>
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-neutral-500">Payment Method</label>
+                <select
+                  value={settleMethod}
+                  onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
+                  className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+                >
+                  <option value="CASH">Cash</option>
+                  <option value="BKASH">bKash (Manual)</option>
+                  <option value="NAGAD">Nagad (Manual)</option>
+                  <option value="CARD">Card (Manual)</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-neutral-500">Tender Amount (BDT)</label>
+                <input
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  value={settleAmountBdt}
+                  onChange={(e) => setSettleAmountBdt(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
+                />
+              </div>
             </div>
+            <div>
+              <label className="text-xs font-medium text-neutral-500">Transaction / Receipt Reference (Optional)</label>
+              <input
+                type="text"
+                maxLength={80}
+                placeholder={settleMethod === 'CASH' ? 'Counter cash' : `${settleMethod} TrxID / Terminal Slip`}
+                value={settleReference}
+                onChange={(e) => setSettleReference(e.target.value)}
+                className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs"
+              />
+            </div>
+            {settleMethod !== 'CASH' && (
+              <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
+                Recorded as <strong>Manual Record</strong> for counter reconciliation until automated merchant gateway verification is connected.
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setSettleTarget(null)} className="px-4 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs">
                 Cancel
