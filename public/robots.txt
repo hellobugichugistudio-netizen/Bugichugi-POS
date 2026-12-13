@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /pos/
+Disallow: /auth/
+Disallow: /workspaces
+
+Sitemap: https://bugichugi-pos.vercel.app/sitemap.xml

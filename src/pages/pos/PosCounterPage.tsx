@@ -588,7 +588,7 @@ export function PosCounterPage() {
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {feedback.text}
           </span>
-          <button type="button" onClick={() => setFeedback(null)} className="p-1">
+          <button type="button" onClick={() => setFeedback(null)} aria-label="Dismiss notification" className="p-1">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1029,6 +1029,7 @@ export function PosCounterPage() {
                   {payments.length > 1 && (
                     <button
                       type="button"
+                      aria-label="Remove payment line"
                       onClick={() => setPayments((prev) => prev.filter((_, i) => i !== idx))}
                       className="col-span-1 text-neutral-400 hover:text-red-600"
                     >
@@ -1233,7 +1234,7 @@ export function PosCounterPage() {
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">{modifierProduct.name}</h3>
-              <button type="button" onClick={() => setModifierProduct(null)} className="p-1">
+              <button type="button" onClick={() => setModifierProduct(null)} aria-label="Close item customization dialog" className="p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1468,7 +1469,7 @@ export function PosCounterPage() {
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Quick Add Guest</h3>
-              <button type="button" onClick={() => setQuickGuestOpen(false)} className="p-1">
+              <button type="button" onClick={() => setQuickGuestOpen(false)} aria-label="Close quick add guest dialog" className="p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>

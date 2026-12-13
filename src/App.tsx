@@ -19,6 +19,7 @@ const ProductDemoPage = lazy(() => import('./pages/public/ProductDemoPage').then
 const SupportFaqPage = lazy(() => import('./pages/public/SupportFaqPage').then((m) => ({ default: m.SupportFaqPage })));
 const LegalPage = lazy(() => import('./pages/public/LegalPage').then((m) => ({ default: m.LegalPage })));
 const GuidedWalkthroughPage = lazy(() => import('./pages/public/GuidedWalkthroughPage').then((m) => ({ default: m.GuidedWalkthroughPage })));
+const NotFoundPage = lazy(() => import('./pages/public/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 const LoginPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.LoginPage })));
 const RegisterBusinessPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.RegisterBusinessPage })));
 const ForgotResetPasswordPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ForgotResetPasswordPage })));
@@ -133,7 +134,7 @@ export default function App() {
                 }
               />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>
         </BrowserRouter>

@@ -9,6 +9,9 @@ import { SolutionsPage } from '../src/pages/public/SolutionsPage';
 import { RegisterBusinessPage } from '../src/pages/auth/AuthPages';
 import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
 import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
+import { NotFoundPage } from '../src/pages/public/NotFoundPage';
+import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage';
+import { LoginPage, resolveInitialSignupPlan } from '../src/pages/auth/AuthPages';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
 
 const mockApiRequest = vi.fn();
@@ -19,6 +22,14 @@ vi.mock('../src/context/AuthContext', () => ({
     firebaseUser: null,
     workspaces: [],
     isSuperAdmin: false,
+    workspaceError: null,
+    hasClaimedAdmin: true,
+    backendConnected: true,
+    isAuthLoading: false,
+    isAuthReady: true,
+    signInWithGoogle: vi.fn(async () => ({ user: null, isSuperAdmin: false, workspacesCount: 0, needsOnboarding: false })),
+    retryWorkspaceSync: vi.fn(async () => {}),
+    logout: vi.fn(async () => {}),
     publicProducts: DEFAULT_SAAS_PRODUCTS,
     publicPlans: DEFAULT_SUBSCRIPTION_PLANS,
     platformSettings: DEFAULT_PLATFORM_SETTINGS,
@@ -144,5 +155,56 @@ describe('Public BUGICHUGI POS Website', () => {
       expect(mockApiRequest).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByText('Inquiry saved for support review.')).toBeInTheDocument();
+  });
+
+  it('maps commercial preview query parameters cleanly via resolveInitialSignupPlan', () => {
+    expect(resolveInitialSignupPlan(null, 'starter')).toEqual({
+      planId: 'starter',
+      previewLabel: 'Starter (Commercial Preview: Free ৳0)',
+    });
+    expect(resolveInitialSignupPlan(null, 'grow')).toEqual({
+      planId: 'growth',
+      previewLabel: 'Grow (Commercial Preview: ৳499/mo proposed)',
+    });
+    expect(resolveInitialSignupPlan(null, 'growth-plus')).toEqual({
+      planId: 'professional',
+      previewLabel: 'Growth+ (Commercial Preview: ৳999/mo proposed)',
+    });
+    expect(resolveInitialSignupPlan('professional', null)).toEqual({
+      planId: 'professional',
+      previewLabel: null,
+    });
+    expect(resolveInitialSignupPlan('unknown', 'unknown')).toEqual({
+      planId: 'growth',
+      previewLabel: null,
+    });
+  });
+
+  it('renders branded NotFoundPage with noindex directive and links to /demo#book-demo from Walkthrough and Login', () => {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/non-existent-route']}>
+        <NotFoundPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Error 404 · Route Not Found/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Back to Homepage/i })).toHaveAttribute('href', '/');
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, follow');
+    unmount();
+
+    const wt = render(
+      <MemoryRouter initialEntries={['/walkthrough']}>
+        <GuidedWalkthroughPage />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('link', { name: /Book a Free Demo/i })).toHaveAttribute('href', '/demo#book-demo');
+    wt.unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/auth/login']}>
+        <LoginPage />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('link', { name: /Contact Sales/i })).toHaveAttribute('href', '/demo#book-demo');
   });
 });

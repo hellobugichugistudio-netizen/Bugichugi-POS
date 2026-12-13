@@ -150,14 +150,14 @@ export function FinanceReportsPage() {
       {statusMsg && (
         <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs flex items-center justify-between print:hidden">
           <span className="inline-flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{statusMsg}</span>
-          <button type="button" onClick={() => setStatusMsg('')}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setStatusMsg('')} aria-label="Dismiss notification"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
       {errorMsg && (
         <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs flex items-center justify-between print:hidden">
           <span className="inline-flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg('')}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setErrorMsg('')} aria-label="Dismiss error"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -416,7 +416,7 @@ export function FinanceReportsPage() {
           <form onSubmit={(e) => void handleAddExpense(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Record Operational Expense</h3>
-              <button type="button" onClick={() => setExpModal(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setExpModal(false)} aria-label="Close expense dialog"><X className="w-4 h-4" /></button>
             </div>
             <select value={expForm.category} onChange={(e) => setExpForm((f) => ({ ...f, category: e.target.value as ExpenseRecord['category'] }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm">
               <option value="INGREDIENTS">Ingredients</option>

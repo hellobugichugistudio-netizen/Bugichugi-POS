@@ -299,7 +299,7 @@ export function MenuManagementPage() {
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {statusMsg}
           </span>
-          <button type="button" onClick={() => setStatusMsg('')}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setStatusMsg('')} aria-label="Dismiss notification"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -309,7 +309,7 @@ export function MenuManagementPage() {
             <AlertCircle className="w-4 h-4 shrink-0" />
             {errorMsg}
           </span>
-          <button type="button" onClick={() => setErrorMsg('')}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setErrorMsg('')} aria-label="Dismiss error"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -414,7 +414,7 @@ export function MenuManagementPage() {
           <form onSubmit={(e) => void handleSave(e)} className="w-full max-w-2xl rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-lg">{editing ? 'Edit Menu Item' : 'Add Menu Item'}</h3>
-              <button type="button" onClick={() => setModalOpen(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setModalOpen(false)} aria-label="Close menu item dialog"><X className="w-4 h-4" /></button>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
@@ -670,7 +670,7 @@ export function MenuManagementPage() {
           <form onSubmit={(e) => void handleCreateCategory(e)} className="w-full max-w-sm rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-lg">Add Menu Category</h3>
-              <button type="button" onClick={() => setCatModalOpen(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setCatModalOpen(false)} aria-label="Close add category dialog"><X className="w-4 h-4" /></button>
             </div>
             <div>
               <label className="text-xs font-medium">Category Name</label>

@@ -315,7 +315,7 @@ export function StaffManagementPage() {
           <form onSubmit={(e) => void handleAddStaff(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Invite Staff Member</h3>
-              <button type="button" onClick={() => setModalOpen(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setModalOpen(false)} aria-label="Close invite staff dialog"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-[11px] text-neutral-500 leading-relaxed">
               Enter your employee&apos;s individual Google email address. When they sign in with Google, their account automatically links to this restaurant workspace with their assigned role.

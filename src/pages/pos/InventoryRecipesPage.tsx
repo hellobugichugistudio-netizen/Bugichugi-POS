@@ -224,14 +224,14 @@ export function InventoryRecipesPage() {
       {statusMsg && (
         <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs flex items-center justify-between">
           <span className="inline-flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{statusMsg}</span>
-          <button type="button" onClick={() => setStatusMsg('')}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setStatusMsg('')} aria-label="Dismiss notification"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
       {errorMsg && (
         <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs flex items-center justify-between">
           <span className="inline-flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg('')}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setErrorMsg('')} aria-label="Dismiss error"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -545,7 +545,7 @@ export function InventoryRecipesPage() {
           <form onSubmit={(e) => void handleAddIngredient(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Add Ingredient</h3>
-              <button type="button" onClick={() => setAddOpen(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setAddOpen(false)} aria-label="Close add ingredient dialog"><X className="w-4 h-4" /></button>
             </div>
             <input type="text" required placeholder="Ingredient Name" value={newIng.name} onChange={(e) => setNewIng((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <div className="grid grid-cols-2 gap-3">
@@ -569,7 +569,7 @@ export function InventoryRecipesPage() {
           <form onSubmit={(e) => void handleSaveEdit(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Edit Ingredient · {editTarget.name}</h3>
-              <button type="button" onClick={() => setEditTarget(null)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setEditTarget(null)} aria-label="Close edit ingredient dialog"><X className="w-4 h-4" /></button>
             </div>
             <div>
               <label className="text-xs font-medium">Ingredient Name</label>
@@ -604,7 +604,7 @@ export function InventoryRecipesPage() {
           <form onSubmit={(e) => void handleAdjust(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Adjust Stock · {adjustTarget.name}</h3>
-              <button type="button" onClick={() => setAdjustTarget(null)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setAdjustTarget(null)} aria-label="Close adjust stock dialog"><X className="w-4 h-4" /></button>
             </div>
             <select value={adjForm.type} onChange={(e) => setAdjForm((f) => ({ ...f, type: e.target.value as typeof f.type }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm">
               <option value="STOCK_IN">Stock In (+)</option>
