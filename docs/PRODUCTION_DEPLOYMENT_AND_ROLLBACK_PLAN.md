@@ -50,7 +50,9 @@ gcloud firestore backups schedules create \
 
 ## 3. Controlled Production Deployment Sequence
 
-### Step A: Deploy Firestore Rules & Indexes (`gen-lang-client-0999744249`)
+### Step A: Deploy Firestore Rules (`gen-lang-client-0999744249` Named Database)
+> **Important Named-Database Note:** Production uses the named Firestore database `ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd`, whereas `firebase.json` currently sets `"firestore": { "rules": "firestore.rules" }` without `"database"` (used by `(default)` on `bugichugi-pos-staging`). Either deploy production rules through the AI Studio Firebase integration (`DeployRules`) or add a named-database target in `firebase.json` / multi-db config before running `firebase deploy --only firestore:rules`.
+
 ```bash
 # Confirm active account and rules diff before applying
 firebase login:list
@@ -61,19 +63,20 @@ firebase deploy --only firestore:rules --project gen-lang-client-0999744249 --no
 1. Confirm `functions/.env.gen-lang-client-0999744249` (or Google Cloud Secret Manager / runtime env) sets:
    - `FIRESTORE_DATABASE_ID=ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd`
    - `ALLOWED_ORIGINS=https://bugichugi-pos.vercel.app` (plus `<CUSTOM_DOMAIN>` once cut over)
+   - Note: `functions/src/index.ts` does not pass a custom `region` option to `onRequest(...)`, so Functions v2 deploys to `us-central1` by default unless configured otherwise. Record the exact `health` and `settleOrderPayment` URLs printed by `firebase deploy`.
 2. Build and deploy:
    ```bash
    npm --prefix functions run build
    firebase deploy --only functions --project gen-lang-client-0999744249 --non-interactive
    ```
-3. Verify the HTTPS `health` endpoint responds HTTP `200`:
+3. Verify the HTTPS `health` endpoint responds HTTP `200` (using the deployed URL printed in Step B.2):
    ```bash
-   curl -fsSL https://asia-south1-gen-lang-client-0999744249.cloudfunctions.net/health
+   curl -fsSL "<DEPLOYED_HEALTH_FUNCTION_URL>"
    ```
 
 ### Step C: Update Production Frontend Env & Trigger Vercel Production Deploy
 1. In **Vercel -> Project Settings -> Environment Variables (Production only)**:
-   - Set `VITE_SETTLEMENT_API_URL=https://asia-south1-gen-lang-client-0999744249.cloudfunctions.net` (if server settlement API is enabled for production).
+   - Set `VITE_SETTLEMENT_API_URL=<DEPLOYED_SETTLE_ORDER_PAYMENT_FUNCTION_URL>` (or base function URL; confirm client path matches `src/services/settlementClient.ts`).
    - Verify `VITE_FIREBASE_ENV` is **not** set to `staging` in Production.
 2. Promote the verified `main` commit in Vercel Production and wait for completion.
 

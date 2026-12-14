@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ReceiptModal } from '../src/components/ui/ReceiptModal';
 import { OfflineSyncPage } from '../src/pages/pos/OfflineSyncPage';
 import { PaymentSettingsPage } from '../src/pages/pos/PaymentSettingsPage';
@@ -67,7 +67,6 @@ vi.mock('../src/services/api', () => ({
 const SAMPLE_TENANT: TenantBusiness = {
   id: 'tenant-qa',
   name: 'Nawab Biryani House',
-  ownerUid: 'owner-1',
   ownerName: 'Tariq Mahmud',
   email: 'owner@nawabbiryani.example',
   phone: '+8801711000000',
@@ -96,6 +95,7 @@ const SAMPLE_ORDER: PosOrder = {
   tableId: 'tbl-4',
   tableNumber: 'T-04',
   guestCount: 3,
+  customerId: 'cust-qa-1',
   customerName: 'Nadia Rahman',
   staffId: 'staff-1',
   staffName: 'Sadia Counter',
@@ -106,10 +106,12 @@ const SAMPLE_ORDER: PosOrder = {
       productName: 'Mutton Kacchi',
       variationName: 'Full',
       addonNames: ['Borhani', 'Jali Kabab'],
+      addonTotalMinor: 0,
       quantity: 2,
       unitPriceMinor: 42000,
       itemDiscountMinor: 0,
       lineTotalMinor: 84000,
+      costEstimateMinor: 48000,
       notes: 'Less spice on one plate',
     },
   ],
@@ -126,15 +128,17 @@ const SAMPLE_ORDER: PosOrder = {
       id: 'pay-1',
       method: 'CASH',
       amountMinor: 50000,
+      reference: 'MANUAL-CASH',
       verificationStatus: 'MANUAL_RECORDED',
-      createdAt: '2026-01-01T12:00:00.000Z',
+      recordedAt: '2026-01-01T12:00:00.000Z',
     },
     {
       id: 'pay-2',
       method: 'BKASH',
       amountMinor: 40000,
+      reference: 'BKASH-REF-1042',
       verificationStatus: 'MANUAL_RECORDED',
-      createdAt: '2026-01-01T12:00:30.000Z',
+      recordedAt: '2026-01-01T12:00:30.000Z',
     },
   ],
   paymentStatus: 'PAID',
@@ -244,7 +248,9 @@ describe('POS Printing, Offline Sync, Payment Honesty & Admin Recovery QA', () =
 
     render(
       <MemoryRouter initialEntries={['/admin']}>
-        <SuperAdminWorkspace />
+        <Routes>
+          <Route path="/admin/*" element={<SuperAdminWorkspace />} />
+        </Routes>
       </MemoryRouter>,
     );
 

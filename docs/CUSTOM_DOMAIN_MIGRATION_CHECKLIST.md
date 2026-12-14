@@ -65,7 +65,7 @@ Google Sign-In will fail with `auth/unauthorized-domain` until the new hostname 
 3. `public/robots.txt`:
    - Update `Sitemap: https://<CUSTOM_DOMAIN>/sitemap.xml` (keep `Disallow: /admin/`, `/pos/`, `/auth/`, `/workspaces`).
 4. `src/pages/public/LandingPage.tsx`:
-   - Update JSON-LD `Organization` / `SoftwareApplication` `url` if switching canonical origin permanently.
+   - `HOME_JSON_LD` omits hardcoded URLs and inherits canonical origin dynamically through `SeoHead.tsx`, so no static URL edit is required there unless adding a `url` field manually.
 
 ---
 

@@ -26,8 +26,8 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
       : 'mx-auto max-w-[340px] bg-white text-neutral-950 p-5 border border-neutral-200 rounded-lg font-mono text-xs space-y-3';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:static print:block print:p-0 print:bg-transparent">
+      <div className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xl overflow-hidden flex flex-col max-h-[90vh] print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:max-w-none print:bg-transparent">
         <div className="print:hidden flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 dark:border-neutral-800 gap-2">
           <div className="min-w-0">
             <h3 className="font-display font-semibold text-sm text-neutral-950 dark:text-white truncate">
@@ -96,7 +96,7 @@ export function ReceiptModal({ order, tenant, onClose, initialMode = 'RECEIPT' }
           </button>
         </div>
 
-        <div className="overflow-y-auto p-5 bg-neutral-50 dark:bg-neutral-950">
+        <div className="overflow-y-auto p-5 bg-neutral-50 dark:bg-neutral-950 print:overflow-visible print:p-0 print:bg-transparent">
           {mode === 'KOT' ? (
             <div
               id="printable-receipt"
