@@ -18,26 +18,35 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v4
         with:
-          node-version: '22'
-          cache: 'npm'
+          distribution: temurin
+          java-version: '25'
 
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies from bun.lock
+        run: bun install --frozen-lockfile
+
+      - name: Install pinned Firestore Rules test utility
+        run: bun install @firebase/rules-unit-testing@6.0.0 --no-save --ignore-scripts
 
       - name: TypeScript typecheck & ESLint security rules
-        run: npm run lint
+        run: bun run lint
 
-      - name: Run Node unit & integration tests
-        run: npm test
+      - name: Run Node unit & Firestore Emulator integration tests
+        run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test"
+
+      - name: Run real Firestore Security Rules authorization tests
+        run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test:rules"
 
       - name: Run Vitest component & route guard tests
-        run: npm run test:vitest
+        run: bun run test:vitest
 
       - name: Run Vite production build
-        run: npm run build
+        run: bun run build
 
   verify-functions-typecheck:
     name: Cloud Functions TypeScript Check
@@ -51,9 +60,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: functions/package-lock.json
 
       - name: Install & typecheck Firebase Functions
         working-directory: functions
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
