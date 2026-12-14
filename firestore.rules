@@ -64,6 +64,12 @@ service cloud.firestore {
       return isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && tenantRole(tenantId) in ['OWNER', 'MANAGER', 'CASHIER'];
     }
 
+    function isOnboardingTenantOwner(tenantId) {
+      return !exists(/databases/$(database)/documents/tenants/$(tenantId))
+        && getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.subscriptionStatus == 'TRIAL';
+    }
+
     function isValidUidArray(arr, maxLen) {
       return arr is list && arr.size() >= 1 && arr.size() <= maxLen && arr[0] is string;
     }
@@ -805,7 +811,7 @@ service cloud.firestore {
               memberUid == request.auth.uid
               && incoming().ownerUid == request.auth.uid
               && incoming().role == 'OWNER'
-              && getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid
+              && isOnboardingTenantOwner(tenantId)
             ) || (
               memberUid == request.auth.uid
               && 'inviteId' in incoming()
@@ -850,7 +856,7 @@ service cloud.firestore {
           && isValidMenuCategory(incoming(), tenantId)
           && incoming().id == categoryId
           && incoming().updatedAt == request.time
-          && (isAdmin() || isTenantManager(tenantId) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || isTenantManager(tenantId) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
           && isValidMenuCategory(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid
@@ -870,7 +876,7 @@ service cloud.firestore {
           && isValidMenuProduct(incoming(), tenantId)
           && incoming().id == productId
           && incoming().updatedAt == request.time
-          && (isAdmin() || isTenantManager(tenantId) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || isTenantManager(tenantId) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(productId) && isVerifiedUser()
           && isValidMenuProduct(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid
@@ -892,7 +898,7 @@ service cloud.firestore {
           && isValidIngredient(incoming(), tenantId)
           && incoming().id == ingredientId
           && incoming().updatedAt == request.time
-          && (isAdmin() || isTenantManager(tenantId) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || isTenantManager(tenantId) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(ingredientId) && isVerifiedUser()
           && isValidIngredient(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid
@@ -913,7 +919,7 @@ service cloud.firestore {
           && isValidMovement(incoming(), tenantId)
           && incoming().id == movementId
           && incoming().createdAt == request.time
-          && (isAdmin() || (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId)) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId)) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(movementId) && isVerifiedUser()
           && isValidMovement(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
@@ -928,7 +934,7 @@ service cloud.firestore {
           && isValidTable(incoming(), tenantId)
           && incoming().id == tableId
           && incoming().updatedAt == request.time
-          && (isAdmin() || isTenantManager(tenantId) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || isTenantManager(tenantId) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(tableId) && isVerifiedUser()
           && isValidTable(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid
@@ -1016,7 +1022,7 @@ service cloud.firestore {
           && isValidSupplier(incoming(), tenantId)
           && incoming().id == supplierId
           && incoming().updatedAt == request.time
-          && (isAdmin() || (isTenantManager(tenantId) && isTenantPlanAtLeastGrowth(tenantId)) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || (isTenantManager(tenantId) && isTenantPlanAtLeastGrowth(tenantId)) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(supplierId) && isVerifiedUser()
           && isValidSupplier(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid
@@ -1064,7 +1070,7 @@ service cloud.firestore {
           && incoming().id == customerId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && (isAdmin() || isTenantCashierOrAbove(tenantId) || getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+          && (isAdmin() || isTenantCashierOrAbove(tenantId) || isOnboardingTenantOwner(tenantId));
         allow update: if isValidId(tenantId) && isValidId(customerId) && isVerifiedUser()
           && isValidCustomer(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt

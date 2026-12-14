@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   KeyRound,
@@ -196,7 +196,7 @@ export function LoginPage() {
                 Start 14-Day Free Trial
               </Link>
               <Link
-                to="/#contact"
+                to="/demo#book-demo"
                 className="px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold text-center hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
               >
                 Contact Sales
@@ -532,11 +532,7 @@ export function WorkspaceSelectPage() {
 
 export function RegisterBusinessPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { publicProducts, publicPlans, firebaseUser, registerBusiness, isAuthLoading } = useAuth();
-
-  const initialPlan = searchParams.get('plan') || 'growth';
-  const initialCycle = searchParams.get('cycle') === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+  const { publicProducts, firebaseUser, registerBusiness, isAuthLoading } = useAuth();
 
   const [form, setForm] = useState({
     businessName: '',
@@ -545,9 +541,10 @@ export function RegisterBusinessPage() {
     phone: '+880 ',
     industryId: 'restaurant-pos',
     address: '',
-    planId: initialPlan,
+    // Keep the existing backend trial entitlement unchanged; public registration does not select a paid plan.
+    planId: 'growth',
     currency: 'BDT',
-    billingCycle: initialCycle as 'MONTHLY' | 'YEARLY',
+    billingCycle: 'MONTHLY' as 'MONTHLY' | 'YEARLY',
     vatPercent: '5',
     serviceChargePercent: '5',
     businessHours: '10:00 AM – 11:00 PM',
@@ -730,29 +727,11 @@ export function RegisterBusinessPage() {
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-medium">Selected Subscription (14-Day Free Trial · No Live Card Charge)</label>
-            <div className="grid sm:grid-cols-3 gap-2.5">
-              {publicPlans
-                .filter((pl) => pl.monthlyPriceMinor !== null)
-                .map((pl) => (
-                  <button
-                    key={pl.id}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, planId: pl.id }))}
-                    className={`p-3 rounded-lg border text-left transition-colors ${
-                      form.planId === pl.id
-                        ? 'border-violet-600 bg-violet-50/50 dark:bg-violet-950/30'
-                        : 'border-neutral-200 dark:border-neutral-700'
-                    }`}
-                  >
-                    <div className="font-semibold text-sm">{pl.name}</div>
-                    <div className="font-mono text-xs text-neutral-600 dark:text-neutral-400 mt-0.5">
-                      {formatBDT(pl.monthlyPriceMinor || 0)}/mo
-                    </div>
-                  </button>
-                ))}
-            </div>
+          <div className="p-4 rounded-lg border border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/20 space-y-1.5">
+            <div className="text-xs font-semibold text-neutral-900 dark:text-white">14-Day Trial Workspace</div>
+            <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+              Your business starts with a standard 14-day trial workspace. No paid subscription tier or price is selected or charged during registration. Commercial plan and billing terms will be agreed separately before any paid activation.
+            </p>
           </div>
 
           <div className="p-3 rounded-lg bg-neutral-100 dark:bg-neutral-800/70 text-[11px] text-neutral-600 dark:text-neutral-300">

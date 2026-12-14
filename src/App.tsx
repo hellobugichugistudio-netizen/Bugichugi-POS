@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { PosProvider } from './context/PosContext';
 import {
@@ -9,8 +9,17 @@ import {
   RequirePaymentSettingsRole,
 } from './components/RouteGuards';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
 const LandingPage = lazy(() => import('./pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
+const FeaturesPage = lazy(() => import('./pages/public/FeaturesPage').then((m) => ({ default: m.FeaturesPage })));
+const SolutionsPage = lazy(() => import('./pages/public/SolutionsPage').then((m) => ({ default: m.SolutionsPage })));
+const AiIntelligencePage = lazy(() => import('./pages/public/AiIntelligencePage').then((m) => ({ default: m.AiIntelligencePage })));
+const PricingPage = lazy(() => import('./pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
+const ProductDemoPage = lazy(() => import('./pages/public/ProductDemoPage').then((m) => ({ default: m.ProductDemoPage })));
+const SupportFaqPage = lazy(() => import('./pages/public/SupportFaqPage').then((m) => ({ default: m.SupportFaqPage })));
+const LegalPage = lazy(() => import('./pages/public/LegalPage').then((m) => ({ default: m.LegalPage })));
 const GuidedWalkthroughPage = lazy(() => import('./pages/public/GuidedWalkthroughPage').then((m) => ({ default: m.GuidedWalkthroughPage })));
+const NotFoundPage = lazy(() => import('./pages/public/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 const LoginPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.LoginPage })));
 const RegisterBusinessPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.RegisterBusinessPage })));
 const ForgotResetPasswordPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ForgotResetPasswordPage })));
@@ -33,9 +42,24 @@ const OfflineSyncPage = lazy(() => import('./pages/pos/OfflineSyncPage').then((m
 const PaymentSettingsPage = lazy(() => import('./pages/pos/PaymentSettingsPage').then((m) => ({ default: m.PaymentSettingsPage })));
 const SuperAdminWorkspace = lazy(() => import('./pages/admin/SuperAdminWorkspace').then((m) => ({ default: m.SuperAdminWorkspace })));
 
+function ScrollManager() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+    }
+    window.scrollTo(0, 0);
+  }, [pathname, hash]);
+  return null;
+}
+
 function RouteFallback() {
   return (
-    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center text-xs font-medium text-neutral-500">
+    <div className="min-h-screen bg-white dark:bg-[#09090B] flex items-center justify-center text-xs font-medium text-neutral-500">
       Loading Bugichugi POS module...
     </div>
   );
@@ -46,10 +70,22 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <BrowserRouter>
+          <ScrollManager />
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<LandingPage />} />
+              <Route path="/features" element={<FeaturesPage />} />
+              <Route path="/solutions" element={<SolutionsPage />} />
+              <Route path="/ai-intelligence" element={<AiIntelligencePage />} />
+              <Route path="/pricing" element={<PricingPage />} />
+              <Route path="/demo" element={<ProductDemoPage />} />
+              <Route path="/faq" element={<SupportFaqPage />} />
+              <Route path="/support" element={<SupportFaqPage />} />
+              <Route path="/privacy" element={<LegalPage mode="privacy" />} />
+              <Route path="/terms" element={<LegalPage mode="terms" />} />
+              <Route path="/data-protection" element={<LegalPage mode="data-protection" />} />
               <Route path="/walkthrough" element={<GuidedWalkthroughPage />} />
+
               <Route path="/auth/login" element={<LoginPage />} />
               <Route path="/auth/claim-admin" element={<ClaimAdminPage />} />
               <Route path="/auth/register" element={<RegisterBusinessPage />} />
@@ -98,7 +134,7 @@ export default function App() {
                 }
               />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>
         </BrowserRouter>

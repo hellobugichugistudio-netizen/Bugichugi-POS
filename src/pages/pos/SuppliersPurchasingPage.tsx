@@ -405,7 +405,7 @@ export function SuppliersPurchasingPage() {
           <form onSubmit={(e) => void handleSaveSupplier(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">{editingSupplierId ? 'Edit Supplier' : 'Add Supplier'}</h3>
-              <button type="button" onClick={() => setSupModal(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setSupModal(false)} aria-label="Close supplier dialog"><X className="w-4 h-4" /></button>
             </div>
             <input type="text" required placeholder="Supplier Company Name" value={supForm.name} onChange={(e) => setSupForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <input type="text" required placeholder="Contact Person" value={supForm.contactPerson} onChange={(e) => setSupForm((f) => ({ ...f, contactPerson: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
@@ -427,7 +427,7 @@ export function SuppliersPurchasingPage() {
           <form onSubmit={(e) => void handleCreatePo(e)} className="w-full max-w-xl rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Create Purchase Order</h3>
-              <button type="button" onClick={() => setPoModal(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setPoModal(false)} aria-label="Close purchase order dialog"><X className="w-4 h-4" /></button>
             </div>
             <div>
               <label className="text-xs font-medium">Supplier</label>
@@ -506,6 +506,7 @@ export function SuppliersPurchasingPage() {
                   {poLines.length > 1 && (
                     <button
                       type="button"
+                      aria-label="Remove purchase order line"
                       onClick={() => setPoLines((prev) => prev.filter((_, i) => i !== idx))}
                       className="col-span-1 text-neutral-400 hover:text-red-600"
                     >
@@ -536,7 +537,7 @@ export function SuppliersPurchasingPage() {
           <form onSubmit={(e) => void handlePaySupplierSubmit(e)} className="w-full max-w-sm rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Pay Supplier · {payTarget.name}</h3>
-              <button type="button" onClick={() => setPayTarget(null)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setPayTarget(null)} aria-label="Close supplier payment dialog"><X className="w-4 h-4" /></button>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-neutral-500">Outstanding Payable</span>

@@ -151,7 +151,7 @@ export function GuidedWalkthroughPage() {
               Home
             </Link>
             <Link
-              to="/#contact"
+              to="/demo#book-demo"
               className="hidden sm:inline-flex px-3.5 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-900 whitespace-nowrap"
             >
               Book a Free Demo

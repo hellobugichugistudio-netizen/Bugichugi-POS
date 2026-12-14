@@ -139,7 +139,7 @@ export function OfflineSyncPage() {
             {syncFeedback.type === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
             {syncFeedback.text}
           </span>
-          <button type="button" onClick={() => setSyncFeedback(null)}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setSyncFeedback(null)} aria-label="Dismiss sync notification"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 

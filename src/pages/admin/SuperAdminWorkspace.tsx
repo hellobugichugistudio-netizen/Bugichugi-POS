@@ -55,13 +55,17 @@ export function SuperAdminWorkspace() {
   const { user, workspaces, logout, theme, toggleTheme, refreshPublicCatalog } = useAuth();
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const loadOverview = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await apiRequest<AdminOverviewData>('/admin/overview');
       setData(res);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load Super Admin telemetry.');
     } finally {
       setLoading(false);
     }
@@ -172,7 +176,27 @@ export function SuperAdminWorkspace() {
 
         <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
           {!data ? (
-            <div className="py-16 text-center text-sm text-neutral-500">Loading Super Admin telemetry...</div>
+            loadError ? (
+              <div
+                role="alert"
+                className="max-w-lg mx-auto my-12 p-6 rounded-xl border border-red-200 dark:border-red-900 bg-white dark:bg-neutral-900 space-y-3 text-center"
+              >
+                <div className="font-display font-bold text-base text-red-700 dark:text-red-300">
+                  Failed to Load Super Admin Telemetry
+                </div>
+                <p className="text-xs text-neutral-600 dark:text-neutral-300">{loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry Telemetry Load
+                </button>
+              </div>
+            ) : (
+              <div className="py-16 text-center text-sm text-neutral-500">Loading Super Admin telemetry...</div>
+            )
           ) : (
             <Routes>
               <Route index element={<AdminDashboardView data={data} />} />
@@ -302,6 +326,7 @@ function AdminDashboardView({ data }: { data: AdminOverviewData }) {
 function AdminClientsView({ data, onReload }: { data: AdminOverviewData; onReload: () => Promise<void> }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<TenantBusiness | null>(null);
+  const [actionError, setActionError] = useState('');
   const [form, setForm] = useState({
     name: '',
     ownerName: '',
@@ -315,15 +340,25 @@ function AdminClientsView({ data, onReload }: { data: AdminOverviewData; onReloa
 
   const handleCreateClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/clients', { method: 'POST', body: JSON.stringify(form) });
-    setModalOpen(false);
-    setForm({ name: '', ownerName: '', email: '', phone: '+880 ', industryId: 'restaurant-pos', address: 'Dhaka, Bangladesh', planId: 'starter', subscriptionStatus: 'TRIAL' });
-    await onReload();
+    setActionError('');
+    try {
+      await apiRequest('/admin/clients', { method: 'POST', body: JSON.stringify(form) });
+      setModalOpen(false);
+      setForm({ name: '', ownerName: '', email: '', phone: '+880 ', industryId: 'restaurant-pos', address: 'Dhaka, Bangladesh', planId: 'starter', subscriptionStatus: 'TRIAL' });
+      await onReload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create SaaS client.');
+    }
   };
 
   const updateClient = async (tenantId: string, patch: Record<string, unknown>) => {
-    await apiRequest(`/admin/clients/${tenantId}`, { method: 'PATCH', body: JSON.stringify(patch) });
-    await onReload();
+    setActionError('');
+    try {
+      await apiRequest(`/admin/clients/${tenantId}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      await onReload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update SaaS client.');
+    }
   };
 
   return (
@@ -337,6 +372,15 @@ function AdminClientsView({ data, onReload }: { data: AdminOverviewData; onReloa
           <Plus className="w-3.5 h-3.5" /> Add SaaS Client
         </button>
       </div>
+
+      {actionError && (
+        <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Dismiss error" className="p-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-x-auto">
         <table className="w-full text-left text-xs sm:text-sm">
@@ -425,7 +469,7 @@ function AdminClientsView({ data, onReload }: { data: AdminOverviewData; onReloa
           <form onSubmit={(e) => void handleCreateClient(e)} className="w-full max-w-md rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base">Create SaaS Client</h3>
-              <button type="button" onClick={() => setModalOpen(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setModalOpen(false)} aria-label="Close dialog"><X className="w-4 h-4" /></button>
             </div>
             <input type="text" required placeholder="Business Name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <input type="text" required placeholder="Owner Name" value={form.ownerName} onChange={(e) => setForm((f) => ({ ...f, ownerName: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
@@ -456,7 +500,7 @@ function AdminClientsView({ data, onReload }: { data: AdminOverviewData; onReloa
           <div className="w-full max-w-lg rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-lg">{selectedClient.name}</h3>
-              <button type="button" onClick={() => setSelectedClient(null)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setSelectedClient(null)} aria-label="Close client details"><X className="w-4 h-4" /></button>
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div><span className="text-neutral-500">Tenant ID:</span> <span className="font-mono">{selectedClient.id}</span></div>
@@ -485,6 +529,7 @@ function AdminClientsView({ data, onReload }: { data: AdminOverviewData; onReloa
 
 function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; onReload: () => Promise<void> }) {
   const [filter, setFilter] = useState<'ALL' | 'TRIAL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
+  const [actionError, setActionError] = useState('');
   const visibleTenants = data.tenants.filter((t) => (filter === 'ALL' ? true : t.subscriptionStatus === filter));
 
   return (
@@ -502,6 +547,15 @@ function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; o
           ))}
         </div>
       </div>
+
+      {actionError && (
+        <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Dismiss error" className="p-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-x-auto">
         <table className="w-full text-left text-xs sm:text-sm">
@@ -522,8 +576,13 @@ function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; o
                   <select
                     value={t.billingCycle}
                     onChange={async (e) => {
-                      await apiRequest(`/admin/clients/${t.id}`, { method: 'PATCH', body: JSON.stringify({ billingCycle: e.target.value }) });
-                      await onReload();
+                      setActionError('');
+                      try {
+                        await apiRequest(`/admin/clients/${t.id}`, { method: 'PATCH', body: JSON.stringify({ billingCycle: e.target.value }) });
+                        await onReload();
+                      } catch (err) {
+                        setActionError(err instanceof Error ? err.message : 'Unable to update billing cycle.');
+                      }
                     }}
                     className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs capitalize"
                   >
@@ -586,11 +645,16 @@ function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; o
                     <button
                       type="button"
                       onClick={async () => {
-                        await apiRequest(`/admin/invoices/${inv.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({ status: 'PAID', activateTenant: true }),
-                        });
-                        await onReload();
+                        setActionError('');
+                        try {
+                          await apiRequest(`/admin/invoices/${inv.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ status: 'PAID', activateTenant: true }),
+                          });
+                          await onReload();
+                        } catch (err) {
+                          setActionError(err instanceof Error ? err.message : 'Unable to mark invoice as paid.');
+                        }
                       }}
                       className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 whitespace-nowrap"
                     >
@@ -608,16 +672,23 @@ function AdminSubscriptionsView({ data, onReload }: { data: AdminOverviewData; o
 }
 
 function AdminProductsView({ data, onReload }: { data: AdminOverviewData; onReload: () => Promise<void> }) {
+  const [actionError, setActionError] = useState('');
+
   const toggleProduct = async (p: SaaSProduct) => {
     if (p.id === 'restaurant-pos') return; // Core Restaurant POS stays enabled
-    await apiRequest(`/admin/products/${p.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        isEnabled: !p.isEnabled,
-        status: !p.isEnabled ? 'LIVE' : 'COMING_SOON',
-      }),
-    });
-    await onReload();
+    setActionError('');
+    try {
+      await apiRequest(`/admin/products/${p.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isEnabled: !p.isEnabled,
+          status: !p.isEnabled ? 'LIVE' : 'COMING_SOON',
+        }),
+      });
+      await onReload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update product status.');
+    }
   };
 
   return (
@@ -628,6 +699,15 @@ function AdminProductsView({ data, onReload }: { data: AdminOverviewData; onRelo
           Only 01 — Restaurant POS has its full operational module live today. Products 02–10 reuse the Common SaaS Core and are marked Coming Soon until released.
         </p>
       </div>
+
+      {actionError && (
+        <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Dismiss error" className="p-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {data.products.map((p) => (
@@ -672,18 +752,25 @@ function AdminPlatformView({ data, onReload }: { data: AdminOverviewData; onRelo
   const [discountPct, setDiscountPct] = useState(String(data.settings.annualDiscountPercent));
   const [trialDays, setTrialDays] = useState(String(data.settings.defaultTrialDays));
   const [savedMsg, setSavedMsg] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/admin/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        annualDiscountPercent: Number(discountPct) || 0,
-        defaultTrialDays: Number(trialDays) || 14,
-      }),
-    });
-    setSavedMsg('Platform settings saved and synced to public pricing.');
-    await onReload();
+    setSavedMsg('');
+    setActionError('');
+    try {
+      await apiRequest('/admin/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          annualDiscountPercent: Number(discountPct) || 0,
+          defaultTrialDays: Number(trialDays) || 14,
+        }),
+      });
+      setSavedMsg('Platform settings saved and synced to public pricing.');
+      await onReload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save platform settings.');
+    }
   };
 
   return (
@@ -691,6 +778,15 @@ function AdminPlatformView({ data, onReload }: { data: AdminOverviewData; onRelo
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Platform Settings, Tickets &amp; Security Audit</h1>
       </div>
+
+      {actionError && (
+        <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Dismiss error" className="p-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-12 gap-6">
         <form onSubmit={(e) => void saveSettings(e)} className="lg:col-span-5 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
@@ -721,8 +817,13 @@ function AdminPlatformView({ data, onReload }: { data: AdminOverviewData; onRelo
                 <select
                   value={t.status}
                   onChange={async (e) => {
-                    await apiRequest(`/admin/tickets/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: e.target.value }) });
-                    await onReload();
+                    setActionError('');
+                    try {
+                      await apiRequest(`/admin/tickets/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: e.target.value }) });
+                      await onReload();
+                    } catch (err) {
+                      setActionError(err instanceof Error ? err.message : 'Unable to update ticket status.');
+                    }
                   }}
                   className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs"
                 >

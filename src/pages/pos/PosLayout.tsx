@@ -138,7 +138,7 @@ export function PosLayout() {
           <Link to="/" className="whitespace-nowrap">
             <BrandLogo inverted compact />
           </Link>
-          <button type="button" onClick={() => setSidebarOpen(false)} className="lg:hidden p-1 text-neutral-400 hover:text-white">
+          <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar" className="lg:hidden p-1 text-neutral-400 hover:text-white">
             <X className="w-5 h-5" />
           </button>
         </div>

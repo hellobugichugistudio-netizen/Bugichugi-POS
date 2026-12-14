@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { BOOTSTRAP_OWNER_EMAIL } from '../services/firebase';
 import { normalizeEmailLower } from '../services/firestoreData';
@@ -110,12 +110,12 @@ export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
               >
                 Open Super Admin
               </button>
-              <a
-                href="/pos"
+              <Link
+                to="/pos"
                 className="px-4 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium"
               >
                 Return to POS
-              </a>
+              </Link>
             </div>
           </div>
         </div>

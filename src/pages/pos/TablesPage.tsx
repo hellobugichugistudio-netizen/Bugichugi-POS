@@ -207,7 +207,7 @@ export function TablesPage() {
             <CheckCircle2 className="w-4 h-4" />
             {statusMsg}
           </span>
-          <button type="button" onClick={() => setStatusMsg('')}>
+          <button type="button" onClick={() => setStatusMsg('')} aria-label="Dismiss notification">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -219,7 +219,7 @@ export function TablesPage() {
             <AlertCircle className="w-4 h-4 shrink-0" />
             {errorMsg}
           </span>
-          <button type="button" onClick={() => setErrorMsg('')}>
+          <button type="button" onClick={() => setErrorMsg('')} aria-label="Dismiss error">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -304,7 +304,7 @@ export function TablesPage() {
                   Status: {selectedTable.status.replace('_', ' ')} · Capacity: {selectedTable.capacity}
                 </p>
               </div>
-              <button type="button" onClick={() => setSelectedTable(null)} className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800">
+              <button type="button" onClick={() => setSelectedTable(null)} aria-label="Close table workflow dialog" className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -520,7 +520,7 @@ export function TablesPage() {
           <form onSubmit={(e) => void handleCreateTable(e)} className="w-full max-w-sm rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-lg">Add Dining Table</h3>
-              <button type="button" onClick={() => setAddTableOpen(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setAddTableOpen(false)} aria-label="Close add dining table dialog"><X className="w-4 h-4" /></button>
             </div>
             <div>
               <label className="text-xs font-medium">Table Number</label>

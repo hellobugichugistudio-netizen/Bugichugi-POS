@@ -43,6 +43,9 @@
 
 /* Print receipt optimization */
 @media print {
+  @page {
+    margin: 2mm;
+  }
   body * {
     visibility: hidden;
   }
@@ -57,11 +60,17 @@
     left: 0;
     top: 0;
     width: 80mm;
-    padding: 8px;
+    max-width: none !important;
+    padding: 4mm;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
     border: none !important;
+  }
+  #printable-receipt[data-paper='58mm'] {
+    width: 58mm;
+    padding: 2.5mm;
+    font-size: 10px;
   }
   #printable-report {
     position: absolute;
