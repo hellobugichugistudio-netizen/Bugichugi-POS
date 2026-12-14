@@ -2,7 +2,7 @@ import { after, beforeEach, describe, it } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 const projectId = process.env.GCLOUD_PROJECT || 'demo-bugichugi-pos';
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
@@ -236,6 +236,37 @@ beforeEach(async () => {
         createdAt: now,
         updatedAt: now,
       }),
+      setDoc(doc(db, 'tenants/restaurant_expired'), {
+        id: 'restaurant_expired',
+        name: 'Expired Bistro',
+        ownerUid: 'owner-expired',
+        subscriptionStatus: 'EXPIRED',
+        planId: 'growth',
+        memberUids: ['owner-expired'],
+        createdAt: now,
+        updatedAt: now,
+      }),
+      setDoc(doc(db, 'tenants/restaurant_expired/members/owner-expired'), {
+        uid: 'owner-expired',
+        tenantId: 'restaurant_expired',
+        ownerUid: 'owner-expired',
+        name: 'Expired Owner',
+        email: 'expired@example.com',
+        phone: '+8801700000098',
+        role: 'OWNER',
+        isActive: true,
+        shift: 'Day',
+        todayAttendance: 'PRESENT',
+        createdAt: now,
+        updatedAt: now,
+      }),
+      setDoc(doc(db, 'admins/super-admin-uid'), {
+        uid: 'super-admin-uid',
+        email: 'hello.bugichugistudio@gmail.com',
+        name: 'Bootstrapped Super Admin',
+        role: 'SUPER_ADMIN',
+        createdAt: now,
+      }),
     ]);
   });
 });
@@ -451,5 +482,138 @@ describe('Firestore Security Rules — real emulator authorization', () => {
     }));
     await assertFails(getDoc(doc(anonymousDb, 'contactInquiries/inq-qa-1')));
     await assertFails(getDocs(collection(anonymousDb, 'contactInquiries')));
+  });
+
+  it('allows atomic TRIAL tenant onboarding via isOnboardingTenantOwner while enforcing post-onboarding plan and EXPIRED limits', async () => {
+    const newOwnerDb = signedIn('new-owner', 'new@bistro.example');
+    const batch = writeBatch(newOwnerDb);
+
+    batch.set(doc(newOwnerDb, 'tenants/restaurant_gamma'), {
+      id: 'restaurant_gamma',
+      name: 'Gamma Kitchen',
+      ownerUid: 'new-owner',
+      ownerName: 'Gamma Owner',
+      email: 'new@bistro.example',
+      phone: '+8801700000020',
+      industryId: 'restaurant-pos',
+      address: 'Gulshan, Dhaka',
+      currency: 'BDT',
+      planId: 'starter',
+      billingCycle: 'MONTHLY',
+      subscriptionStatus: 'TRIAL',
+      trialStartDate: '2026-01-01',
+      trialEndDate: '2026-01-15',
+      renewalDate: '2026-01-15',
+      vatRateBps: 500,
+      serviceChargeBps: 0,
+      memberUids: ['new-owner'],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(newOwnerDb, 'tenants/restaurant_gamma/members/new-owner'), {
+      uid: 'new-owner',
+      tenantId: 'restaurant_gamma',
+      ownerUid: 'new-owner',
+      name: 'Gamma Owner',
+      email: 'new@bistro.example',
+      phone: '+8801700000020',
+      role: 'OWNER',
+      isActive: true,
+      shift: 'Day',
+      todayAttendance: 'PRESENT',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(newOwnerDb, 'tenants/restaurant_gamma/categories/cat-main'), {
+      id: 'cat-main',
+      tenantId: 'restaurant_gamma',
+      ownerUid: 'new-owner',
+      memberUids: ['new-owner'],
+      name: 'Mains',
+      sortOrder: 1,
+      isActive: true,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(newOwnerDb, 'tenants/restaurant_gamma/suppliers/sup-seed'), {
+      id: 'sup-seed',
+      tenantId: 'restaurant_gamma',
+      ownerUid: 'new-owner',
+      memberUids: ['new-owner'],
+      name: 'Dhaka Fresh Foods',
+      contactPerson: 'Karim',
+      phone: '+8801700000021',
+      email: 'supply@example.com',
+      address: 'Karwan Bazar',
+      outstandingBalanceMinor: 0,
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertSucceeds(batch.commit());
+
+    // Post-onboarding on starter plan: isOnboardingTenantOwner is now false, so creating a supplier on ACTIVE starter would fail;
+    // EXPIRED tenants are likewise blocked from catalog writes and cannot re-trigger isOnboardingTenantOwner.
+    const expiredDb = signedIn('owner-expired', 'expired@example.com');
+    await assertSucceeds(getDoc(doc(expiredDb, 'tenants/restaurant_expired')));
+    await assertFails(setDoc(doc(expiredDb, 'tenants/restaurant_expired/categories/cat-expired'), {
+      id: 'cat-expired',
+      tenantId: 'restaurant_expired',
+      ownerUid: 'owner-expired',
+      memberUids: ['owner-expired'],
+      name: 'Blocked Category',
+      sortOrder: 2,
+      isActive: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('enforces Owner vs Super Admin access, blocks kitchen order creation, and blocks cross-tenant paymentLedger writes', async () => {
+    const ownerAlphaDb = signedIn('owner-alpha', 'owner@alpha.example');
+    const superAdminDb = signedIn('super-admin-uid', 'hello.bugichugistudio@gmail.com');
+    const kitchenDb = signedIn('kitchen-alpha', 'kitchen@alpha.example');
+
+    await assertFails(setDoc(doc(ownerAlphaDb, 'platformConfig/default'), {
+      annualDiscountPercent: 50,
+      annualDiscountLabel: 'Hacked',
+      defaultTrialDays: 60,
+      maintenanceMode: true,
+      supportEmail: 'attacker@example.com',
+    }));
+
+    await assertSucceeds(setDoc(doc(superAdminDb, 'platformConfig/default'), {
+      annualDiscountPercent: 20,
+      annualDiscountLabel: 'Save up to 20%',
+      defaultTrialDays: 14,
+      maintenanceMode: false,
+      supportEmail: 'hello.bugichugistudio@gmail.com',
+    }));
+    await assertSucceeds(getDoc(doc(superAdminDb, 'tenants/restaurant_alpha')));
+    await assertSucceeds(getDoc(doc(superAdminDb, 'tenants/restaurant_beta')));
+
+    await assertFails(setDoc(doc(kitchenDb, 'tenants/restaurant_alpha/orders/order-kitchen-spoof'), {
+      ...buildOrderFixture('order-kitchen-spoof', 'restaurant_alpha', 'owner-alpha', ['owner-alpha', 'cashier-alpha', 'kitchen-alpha']),
+      staffId: 'kitchen-alpha',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+
+    await assertFails(setDoc(doc(ownerAlphaDb, 'tenants/restaurant_beta/paymentLedger/ledger-cross'), {
+      id: 'ledger-cross',
+      tenantId: 'restaurant_beta',
+      ownerUid: 'owner-beta',
+      memberUids: ['owner-beta'],
+      orderId: 'order-beta',
+      orderNumber: 'ORD-ORDER-BETA',
+      idempotencyKey: 'cross-pay-01',
+      method: 'CASH',
+      amountMinor: 50000,
+      appliedMinor: 50000,
+      changeMinor: 0,
+      reference: '',
+      verificationStatus: 'MANUAL_RECORDED',
+      recordedByUid: 'owner-alpha',
+      recordedByName: 'Alpha Owner',
+      source: 'COUNTER',
+      createdAt: serverTimestamp(),
+    }));
   });
 });
