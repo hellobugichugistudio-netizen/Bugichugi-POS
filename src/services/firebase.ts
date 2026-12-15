@@ -17,14 +17,17 @@ import { isStagingFirebaseEnvironment } from './firebaseEnvironment';
 const runtimeEnvironment = (import.meta as ImportMeta & {
   env?: {
     VITE_FIREBASE_ENV?: string;
+    VITE_VERCEL_ENV?: string;
     VERCEL_ENV?: string;
   };
 }).env ?? {};
 
-const firebaseConfig = isStagingFirebaseEnvironment(
+export const IS_STAGING_FIREBASE = isStagingFirebaseEnvironment(
   runtimeEnvironment.VITE_FIREBASE_ENV,
-  runtimeEnvironment.VERCEL_ENV
-)
+  runtimeEnvironment.VERCEL_ENV || runtimeEnvironment.VITE_VERCEL_ENV
+);
+
+const firebaseConfig = IS_STAGING_FIREBASE
   ? stagingFirebaseConfig
   : productionFirebaseConfig;
 

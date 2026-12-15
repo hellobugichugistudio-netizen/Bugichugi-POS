@@ -8,6 +8,9 @@ const ROOT_DIR = import.meta.dirname;
 
 export default defineConfig(() => {
   return {
+    define: {
+      'import.meta.env.VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV ?? ''),
+    },
     plugins: [
       react(),
       tailwindcss(),

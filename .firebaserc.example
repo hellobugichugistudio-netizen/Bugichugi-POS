@@ -1,6 +1,6 @@
 {
   "projects": {
-    "staging": "YOUR_STAGING_FIREBASE_PROJECT_ID",
+    "staging": "bugichugi-pos-staging",
     "production": "gen-lang-client-0999744249"
   }
 }

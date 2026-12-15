@@ -19,7 +19,7 @@ import { SubscriptionRenewalModal } from '../../components/ui/SubscriptionRenewa
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
-import { BOOTSTRAP_OWNER_EMAIL } from '../../services/firebase';
+import { BOOTSTRAP_OWNER_EMAIL, IS_STAGING_FIREBASE } from '../../services/firebase';
 import { normalizeEmailLower } from '../../services/firestoreData';
 import { formatBDT } from '../../utils/money';
 
@@ -117,7 +117,9 @@ export function LoginPage() {
               className="w-full py-3 px-4 rounded-lg bg-neutral-950 dark:bg-violet-600 text-white text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-violet-700 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
             >
               <LogIn className="w-4 h-4" />
-              {isAuthLoading ? 'Verifying Google Session...' : 'Sign in with Google (Cloud Production)'}
+              {isAuthLoading
+                ? 'Verifying Google Session...'
+                : `Sign in with Google (${IS_STAGING_FIREBASE ? 'Cloud Staging' : 'Cloud Production'})`}
             </button>
 
             {workspaceError && firebaseUser && (
