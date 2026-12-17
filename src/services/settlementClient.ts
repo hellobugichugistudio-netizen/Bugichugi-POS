@@ -28,6 +28,7 @@ export async function callAuthoritativeSettlementFunction(params: {
   orderId: string;
   payments: Array<{ method: string; amountMinor: number; reference?: string }>;
   idempotencyKey: string;
+  holdOpen?: boolean;
 }): Promise<ServerSettlementResponse> {
   const endpointUrl = getSettlementEndpointUrl();
   if (!endpointUrl) {
@@ -51,6 +52,7 @@ export async function callAuthoritativeSettlementFunction(params: {
       orderId: params.orderId,
       payments: params.payments,
       idempotencyKey: params.idempotencyKey,
+      holdOpen: params.holdOpen === true,
     }),
   });
 
