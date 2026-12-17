@@ -411,7 +411,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
       }
       const remainingAfterNonCash = Math.max(0, remainingDueMinor - nonCashTotal);
       const nextChangeMinor = nextPaidMinor >= totalMinor ? Math.max(0, cashTotal - remainingAfterNonCash) : 0;
-      const nextStatus: 'OPEN' | 'PAID' = !holdOpen && nextPaidMinor >= totalMinor ? 'PAID' : 'OPEN';
+      // Never leave a fully funded order OPEN: it would have no remaining balance for a later close/settlement.
+      const nextStatus: 'OPEN' | 'PAID' = nextPaidMinor >= totalMinor ? 'PAID' : 'OPEN';
       const nextPaymentStatus = nextStatus === 'PAID' ? 'PAID' : nextPaidMinor > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
 
       const nowIso = new Date().toISOString();
