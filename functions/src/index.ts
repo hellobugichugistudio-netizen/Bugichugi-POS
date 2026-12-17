@@ -168,6 +168,7 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     const memberRef = db.doc(`tenants/${tenantId}/members/${decoded.uid}`);
     const orderRef = db.doc(`tenants/${tenantId}/orders/${orderId}`);
     const settlementReqRef = db.doc(`tenants/${tenantId}/settlementRequests/${idempotencyKey}`);
+    const adminRef = db.doc(`admins/${decoded.uid}`);
 
     const [tenantSnap, memberSnap] = await Promise.all([tenantRef.get(), memberRef.get()]);
     if (!tenantSnap.exists) {
@@ -203,14 +204,16 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     }
 
     const txResult = await db.runTransaction(async (tx) => {
-      const [existingReqSnap, orderSnap, txTenantSnap, txMemberSnap] = await Promise.all([
+      const [existingReqSnap, orderSnap, txTenantSnap, txMemberSnap, txAdminSnap] = await Promise.all([
         tx.get(settlementReqRef),
         tx.get(orderRef),
         tx.get(tenantRef),
         isSuperAdmin ? Promise.resolve(null) : tx.get(memberRef),
+        isSuperAdmin ? tx.get(adminRef) : Promise.resolve(null),
       ]);
       if (!txTenantSnap.exists) throw new HttpError(404, 'Tenant workspace not found.');
       const currentTenant = txTenantSnap.data()!;
+      if (isSuperAdmin && !txAdminSnap?.exists) throw new HttpError(403, 'Platform administrator authorization is no longer active.');
       const currentSubscription = String(currentTenant.subscriptionStatus || 'TRIAL');
       if (!['TRIAL', 'ACTIVE'].includes(currentSubscription)) {
         throw new HttpError(403, `Workspace subscription is ${currentSubscription}. Renew subscription before settling orders.`);
@@ -234,7 +237,7 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         throw new HttpError(404, 'Order not found.');
       }
       const order = orderSnap.data()!;
-      if (String(order.tenantId || '') !== tenantId || String(order.ownerUid || '') !== String(tenantData.ownerUid || '')) {
+      if (String(order.tenantId || '') !== tenantId || String(order.ownerUid || '') !== String(currentTenant.ownerUid || '')) {
         throw new HttpError(403, 'Order does not belong to the selected tenant workspace.');
       }
 
