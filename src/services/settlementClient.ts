@@ -28,10 +28,10 @@ export async function callAuthoritativeSettlementFunction(params: {
   orderId: string;
   payments: Array<{ method: string; amountMinor: number; reference?: string }>;
   idempotencyKey: string;
-}): Promise<ServerSettlementResponse | null> {
+}): Promise<ServerSettlementResponse> {
   const endpointUrl = getSettlementEndpointUrl();
   if (!endpointUrl) {
-    return null;
+    throw new Error('Secure payment settlement is unavailable: VITE_SETTLEMENT_API_URL is not configured. Payment was not recorded.');
   }
 
   const currentUser = auth.currentUser;
