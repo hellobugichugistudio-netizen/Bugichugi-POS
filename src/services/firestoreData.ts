@@ -67,7 +67,7 @@ import {
   SettlementValidationError,
   type RawPaymentInput,
 } from './paymentSettlement';
-import { callAuthoritativeSettlementFunction } from './settlementClient';
+import { callAuthoritativeSettlementFunction, getSettlementEndpointUrl } from './settlementClient';
 
 export { isFirestoreTransientNetworkError };
 
@@ -1890,8 +1890,11 @@ export async function handleFirestoreRequest<T>(
     }
 
     const rawPayments = Array.isArray(reqBody.payments) ? (reqBody.payments as RawPaymentInput[]) : [];
+    if (!getSettlementEndpointUrl()) {
+      throw new ApiError('Secure payment settlement is unavailable: VITE_SETTLEMENT_API_URL is not configured. Payment was not recorded.', 503);
+    }
 
-    // Delegate to Firebase Cloud Function settlement endpoint when configured
+    // Delegate to the mandatory Firebase Cloud Function settlement endpoint
     const serverRes = await callAuthoritativeSettlementFunction({
       tenantId: tenantId!,
       orderId: orderRef.id,
