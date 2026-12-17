@@ -618,7 +618,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
           if (res.paymentStatus) constructedOrder.paymentStatus = res.paymentStatus;
-          if (!input.holdOpen && input.payments.length > 0) {
+          if (input.payments.length > 0) {
             const settled = await apiRequest<{
               status: OrderStatus;
               paymentStatus: PaymentStatus;
@@ -629,7 +629,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
               body: JSON.stringify({
                 idempotencyKey: `stl_${clientUuid}`,
                 payments: input.payments,
-                holdOpen: false,
+                holdOpen: Boolean(input.holdOpen),
               }),
             });
             constructedOrder.status = settled.status;
