@@ -345,6 +345,20 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
             if (item.type === 'CREATE_ORDER' && res?.orderId) {
               resolvedOrderIds.set(item.clientUuid, res.orderId);
+              const queuedPayments = Array.isArray(item.payload.payments)
+                ? item.payload.payments as Array<{ method: string; amountMinor: number; reference?: string }>
+                : [];
+              if (queuedPayments.length > 0) {
+                const settlementIdempotencyKey = String(item.payload.settlementIdempotencyKey || `stl_${item.clientUuid}`);
+                await apiRequest(`/pos/orders/${res.orderId}/settle`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    idempotencyKey: settlementIdempotencyKey,
+                    payments: queuedPayments,
+                    holdOpen: Boolean(item.payload.holdOpen),
+                  }),
+                });
+              }
             }
 
             const doneItem: SyncQueueItem = {
@@ -577,6 +591,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         holdOpen: input.holdOpen,
         createdAt: nowIso,
         payments: input.payments,
+        settlementIdempotencyKey: `stl_${clientUuid}`,
       };
 
       if (isEffectivelyOnline) {
@@ -603,6 +618,25 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
           if (res.paymentStatus) constructedOrder.paymentStatus = res.paymentStatus;
+          if (!input.holdOpen && input.payments.length > 0) {
+            const settled = await apiRequest<{
+              status: OrderStatus;
+              paymentStatus: PaymentStatus;
+              paidMinor: number;
+              changeMinor: number;
+            }>(`/pos/orders/${res.orderId}/settle`, {
+              method: 'POST',
+              body: JSON.stringify({
+                idempotencyKey: `stl_${clientUuid}`,
+                payments: input.payments,
+                holdOpen: false,
+              }),
+            });
+            constructedOrder.status = settled.status;
+            constructedOrder.paymentStatus = settled.paymentStatus;
+            constructedOrder.paidMinor = settled.paidMinor;
+            constructedOrder.changeMinor = settled.changeMinor;
+          }
           constructedOrder.syncState = 'SYNCED';
           await refreshData();
           return constructedOrder;
