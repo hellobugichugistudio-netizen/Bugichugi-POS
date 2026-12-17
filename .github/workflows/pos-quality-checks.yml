@@ -17,6 +17,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Java for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -28,5 +34,5 @@ jobs:
       - name: TypeScript typecheck
         run: bun run lint
 
-      - name: Security and persistence tests
-        run: bun run test
+      - name: Security and persistence tests with Firestore Emulator
+        run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test"
