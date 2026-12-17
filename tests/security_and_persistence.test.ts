@@ -482,23 +482,25 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     assert.equal(kdsRes.ok, true);
     assert.equal(mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`)?.kitchenStatus, 'PREPARING');
 
-    // Settle open order resolved by offline clientUuid with bKash manual record
-    const settleRes = await handleFirestoreRequest<{ ok: boolean; status: string }>(
-      `/pos/orders/${offlineUuid}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
-        }),
-      },
-      cashier
+    // Client-side settlement must fail closed without the authoritative Functions endpoint.
+    await assert.rejects(
+      () => handleFirestoreRequest(
+        `/pos/orders/${offlineUuid}/settle`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotencyKey: 'stl_offline_fail_closed',
+            payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
+          }),
+        },
+        cashier
+      ),
+      (err: unknown) => err instanceof Error && /VITE_SETTLEMENT_API_URL is not configured/.test(err.message)
     );
-    assert.equal(settleRes.ok, true);
-    assert.equal(settleRes.status, 'PAID');
-    assert.equal(mem.store.get('tenants/tenant_dhaka_real/tables/tbl_t1')?.status, 'AVAILABLE');
-    const savedOrder = mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`);
-    const savedPayments = (savedOrder?.payments as Array<{ isManualRecord?: boolean }>) || [];
-    assert.equal(savedPayments[0]?.isManualRecord, true);
+    const stillUnpaid = mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`);
+    assert.equal(stillUnpaid?.status, 'OPEN');
+    assert.equal(stillUnpaid?.paidMinor, 0);
+    assert.deepEqual(stillUnpaid?.payments, []);
 
     // Owner voids order with stock reversal
     const voidRes = await handleFirestoreRequest<{ ok: boolean; status: string; stockReversed: boolean }>(
