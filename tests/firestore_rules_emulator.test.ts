@@ -25,10 +25,10 @@ describe('Cloud Firestore Security Rules & Emulator Verification', () => {
   it('enforces paymentLedger client restrictions and immutable settlementRequests in firestore.rules', () => {
     assert.match(rulesText, /function isValidPaymentLedger\(data, tenantId, ledgerId\)/);
     assert.match(rulesText, /data\.verificationStatus in \['MANUAL_RECORDED', 'PENDING'\]/);
-    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow update, delete: if false;/);
-    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow update, delete: if false;/);
-    assert.match(rulesText, /existing\(\)\.status in \['OPEN', 'PARTIAL'\]/);
-    assert.match(rulesText, /incoming\(\)\.paidMinor >= existing\(\)\.paidMinor/);
+    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;[\s\S]*allow update, delete: if false;/);
+    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;[\s\S]*allow update, delete: if false;/);
+    assert.match(rulesText, /No browser\/client SDK identity[\s\S]*hasAny\(\[\s*'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'/);
+    assert.doesNotMatch(rulesText, /Settle Payment Transition/);
   });
 
   it('prevents non-admin escalation and cross-tenant reads in security rules structure', () => {
