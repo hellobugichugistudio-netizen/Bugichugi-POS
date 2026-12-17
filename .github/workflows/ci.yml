@@ -38,6 +38,9 @@ jobs:
       - name: Install pinned Firestore Rules test utility
         run: bun install @firebase/rules-unit-testing@6.0.0 --no-save --ignore-scripts
 
+      - name: Ensure Testing Library DOM peer dependency is installed
+        run: bun install @testing-library/dom@10.4.2 --no-save --ignore-scripts
+
       - name: TypeScript typecheck & ESLint security rules
         run: bun run lint
 
