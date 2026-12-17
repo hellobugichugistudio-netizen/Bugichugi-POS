@@ -1430,8 +1430,8 @@ export async function createOrderAtomicInFirestore(
   const billDiscountMinor = Math.max(0, Math.round(Number(body.billDiscountMinor) || 0));
   const notes = typeof body.notes === 'string' ? body.notes.slice(0, 400) : '';
   const priority = body.priority === 'HIGH' ? 'HIGH' : 'NORMAL';
-  const holdOpen = Boolean(body.holdOpen);
-  const rawPayments = Array.isArray(body.payments) ? (body.payments as Array<Record<string, unknown>>) : [];
+  // Payment input is intentionally ignored here. New orders are always created unpaid;
+  // all payment writes must go through the authenticated server settlement endpoint.
 
   const path = `tenants/${tenantId}/orders`;
   const idempRef = fs.doc(fs.db, 'tenants', tenantId, 'idempotency', clientUuid);
@@ -1660,10 +1660,10 @@ export async function createOrderAtomicInFirestore(
           orderTotalMinor: totalMinor,
           existingPaidMinor: 0,
           currentOrderStatus: 'OPEN',
-          holdOpen,
+          holdOpen: true,
           customerId,
           loyaltyAwarded: false,
-          payments: rawPayments as unknown as RawPaymentInput[],
+          payments: [],
           recordedByUid: user.id,
           recordedByName: user.name.slice(0, 120),
           idempotencyKey: clientUuid,
@@ -1936,10 +1936,11 @@ export async function handleFirestoreRequest<T>(
       })),
       idempotencyKey,
     });
-    if (serverRes) {
-      return serverRes;
-    }
+    // The server endpoint is mandatory. There is deliberately no client-side transaction fallback.
+    return serverRes;
 
+    // Legacy client-side settlement implementation is unreachable and will be removed after
+    // compatibility tests confirm all callers use the server endpoint.
     const reqRef = fs.doc(fs.db, 'tenants', tenantId!, 'settlementRequests', idempotencyKey);
 
     return fs.runTransaction(fs.db, async (tx) => {
