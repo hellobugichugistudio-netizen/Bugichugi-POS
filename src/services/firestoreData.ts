@@ -1753,33 +1753,6 @@ export async function createOrderAtomicInFirestore(
         updatedAt: fs.serverTimestamp(),
       });
 
-      let remainingToApply = totalMinor;
-      for (const p of validPayments) {
-        const appliedMinor = Math.min(remainingToApply, p.amountMinor);
-        remainingToApply = Math.max(0, remainingToApply - appliedMinor);
-        const entryChangeMinor = Math.max(0, p.amountMinor - appliedMinor);
-        const ledgerId = `led_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        tx.set(fs.doc(fs.db, 'tenants', tenantId, 'paymentLedger', ledgerId), {
-          id: ledgerId,
-          tenantId,
-          ownerUid,
-          memberUids,
-          invitedEmails,
-          orderId,
-          orderNumber,
-          idempotencyKey: clientUuid,
-          method: p.method,
-          amountMinor: p.amountMinor,
-          appliedMinor,
-          changeMinor: entryChangeMinor,
-          reference: p.reference,
-          verificationStatus: p.verificationStatus === 'PENDING' ? 'PENDING' : 'MANUAL_RECORDED',
-          recordedByUid: user.id,
-          recordedByName: user.name.slice(0, 120),
-          source: 'COUNTER',
-          createdAt: fs.serverTimestamp(),
-        });
-      }
 
       tx.set(idempRef, {
         clientUuid,
@@ -1798,12 +1771,6 @@ export async function createOrderAtomicInFirestore(
         });
       }
 
-      if (settlement.shouldAwardLoyalty && customerId && customerSnapData) {
-        tx.update(fs.doc(fs.db, 'tenants', tenantId, 'customers', customerId), {
-          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + settlement.loyaltyPointsToAward,
-          updatedAt: fs.serverTimestamp(),
-        });
-      }
 
       const audId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       tx.set(fs.doc(fs.db, 'tenants', tenantId, 'auditLogs', audId), {
@@ -1909,7 +1876,7 @@ export async function handleFirestoreRequest<T>(
 
   const settleOrderAtomicInFirestore = async (
     orderIdOrUuid: string,
-    reqBody: Record<string, unknown>,
+    reqBody: Record<string, unknown>
   ) => {
     requireRole(user, ['OWNER', 'MANAGER', 'CASHIER'], 'Only Owners, Managers, or Cashiers can settle payments.');
     const orderRef = await resolveOrderDocRef(orderIdOrUuid);
