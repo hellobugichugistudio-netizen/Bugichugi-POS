@@ -1,6 +1,6 @@
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import * as crypto from 'node:crypto';
 
@@ -84,6 +84,109 @@ class HttpError extends Error {
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
+  }
+}
+
+/**
+ * Rebuild the order's payable total from the current tenant catalog before accepting money.
+ * The browser may create an unpaid order, but it cannot choose its own item prices or totals.
+ * If catalog pricing changed after the order was opened, require the operator to refresh/recreate it.
+ */
+async function assertOrderPricingMatchesCatalog(
+  tx: Transaction,
+  tenantId: string,
+  tenant: Record<string, unknown>,
+  order: Record<string, unknown>
+): Promise<void> {
+  const items = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
+  if (items.length < 1 || items.length > 100) throw new HttpError(409, 'Order item snapshot is invalid. Reopen the order before payment.');
+
+  const productIds = Array.from(new Set(items.map((item) => String(item.productId || '')).filter(Boolean)));
+  if (productIds.length !== items.length && items.some((item) => !String(item.productId || ''))) {
+    throw new HttpError(409, 'Order contains an invalid product reference.');
+  }
+  const productSnaps = await Promise.all(productIds.map((id) => tx.get(db.doc(`tenants/${tenantId}/products/${id}`))));
+  const products = new Map<string, Record<string, unknown>>();
+  productSnaps.forEach((snap, index) => {
+    if (!snap.exists) throw new HttpError(409, 'A menu item in this order no longer exists. Reopen the order before payment.');
+    const product = snap.data() as Record<string, unknown>;
+    if (product.tenantId && String(product.tenantId) !== tenantId) {
+      throw new HttpError(403, 'An order item does not belong to this tenant workspace.');
+    }
+    products.set(productIds[index], product);
+  });
+
+  let grossSubtotalMinor = 0;
+  let itemDiscountsMinor = 0;
+  for (const item of items) {
+    const productId = String(item.productId || '');
+    const product = products.get(productId);
+    if (!product) throw new HttpError(409, 'Order product snapshot could not be verified.');
+    const quantity = Number(item.quantity);
+    if (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 10000) {
+      throw new HttpError(409, 'Order quantity is invalid. Reopen the order before payment.');
+    }
+
+    const variations = Array.isArray(product.variations) ? product.variations as Array<Record<string, unknown>> : [];
+    const variationName = String(item.variationName || 'Standard');
+    const matchedVariation = variations.find((variation) => String(variation.name || '') === variationName);
+    if (variationName !== 'Standard' && !matchedVariation) {
+      throw new HttpError(409, 'A selected menu variation has changed. Reopen the order before payment.');
+    }
+    const basePrice = Number(product.sellingPriceMinor);
+    const variationDelta = matchedVariation ? Number(matchedVariation.priceDeltaMinor || 0) : 0;
+    const expectedUnitPrice = basePrice + variationDelta;
+    if (!Number.isSafeInteger(basePrice) || !Number.isSafeInteger(variationDelta) || !Number.isSafeInteger(expectedUnitPrice) || expectedUnitPrice < 0) {
+      throw new HttpError(409, 'Current menu pricing is invalid.');
+    }
+
+    const addons = Array.isArray(product.addons) ? product.addons as Array<Record<string, unknown>> : [];
+    const addonNames = Array.isArray(item.addonNames) ? item.addonNames.map(String) : [];
+    let expectedAddonTotal = 0;
+    for (const addonName of addonNames) {
+      const addon = addons.find((candidate) => String(candidate.name || '') === addonName);
+      if (!addon) throw new HttpError(409, 'A selected add-on has changed. Reopen the order before payment.');
+      const addonPrice = Number(addon.priceMinor);
+      if (!Number.isSafeInteger(addonPrice) || addonPrice < 0) throw new HttpError(409, 'Current add-on pricing is invalid.');
+      expectedAddonTotal += addonPrice;
+    }
+
+    const lineGross = (expectedUnitPrice + expectedAddonTotal) * quantity;
+    const itemDiscount = Number(item.itemDiscountMinor || 0);
+    if (!Number.isSafeInteger(lineGross) || !Number.isSafeInteger(itemDiscount) || itemDiscount < 0 || itemDiscount > lineGross) {
+      throw new HttpError(409, 'Order item discount or line amount is invalid.');
+    }
+    const lineTotal = lineGross - itemDiscount;
+    if (Number(item.unitPriceMinor) !== expectedUnitPrice ||
+        Number(item.addonTotalMinor || 0) !== expectedAddonTotal ||
+        Number(item.lineTotalMinor) !== lineTotal) {
+      throw new HttpError(409, 'Order item prices no longer match the tenant menu. Refresh or recreate the order before payment.');
+    }
+    grossSubtotalMinor += lineGross;
+    itemDiscountsMinor += itemDiscount;
+  }
+
+  const billDiscountMinor = Number(order.billDiscountMinor || 0);
+  const netAfterItemDiscounts = grossSubtotalMinor - itemDiscountsMinor;
+  if (!Number.isSafeInteger(grossSubtotalMinor) || !Number.isSafeInteger(itemDiscountsMinor) ||
+      !Number.isSafeInteger(billDiscountMinor) || billDiscountMinor < 0 || billDiscountMinor > netAfterItemDiscounts) {
+    throw new HttpError(409, 'Order discount totals are invalid.');
+  }
+  const taxableAmount = netAfterItemDiscounts - billDiscountMinor;
+  const vatRateBps = Number(tenant.vatRateBps ?? 500);
+  const serviceChargeBps = String(order.orderType || '') === 'DINE_IN' ? Number(tenant.serviceChargeBps ?? 500) : 0;
+  if (!Number.isSafeInteger(vatRateBps) || vatRateBps < 0 || !Number.isSafeInteger(serviceChargeBps) || serviceChargeBps < 0) {
+    throw new HttpError(409, 'Tenant tax configuration is invalid.');
+  }
+  const expectedTaxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
+  const expectedServiceChargeMinor = Math.round((taxableAmount * serviceChargeBps) / 10000);
+  const expectedTotalMinor = taxableAmount + expectedTaxMinor + expectedServiceChargeMinor;
+  if (Number(order.subtotalMinor) !== grossSubtotalMinor ||
+      Number(order.itemDiscountsMinor) !== itemDiscountsMinor ||
+      Number(order.taxMinor) !== expectedTaxMinor ||
+      Number(order.serviceChargeMinor) !== expectedServiceChargeMinor ||
+      Number(order.totalMinor) !== expectedTotalMinor) {
+    throw new HttpError(409, 'Order totals do not match the tenant menu and tax configuration. Refresh or recreate the order before payment.');
   }
 }
 
@@ -270,6 +373,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
           ledgerEntryIds: [] as string[],
         };
       }
+
+      await assertOrderPricingMatchesCatalog(tx, tenantId, currentTenant as Record<string, unknown>, order as Record<string, unknown>);
 
       const currentStatus = String(order.status || 'OPEN');
       if (currentStatus === 'VOIDED' || currentStatus === 'REFUNDED') {
