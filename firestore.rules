@@ -975,8 +975,10 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           // No browser/client SDK identity, including Super Admin, may mutate payment state.
           && !incoming().diff(existing()).affectedKeys().hasAny([
+            'items', 'subtotalMinor', 'itemDiscountsMinor', 'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor',
             'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'
           ])
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['status']) || incoming().status in ['VOIDED', 'REFUNDED'])
           && (
             isAdmin() ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
