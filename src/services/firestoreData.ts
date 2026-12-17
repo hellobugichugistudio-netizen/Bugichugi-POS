@@ -1934,6 +1934,7 @@ export async function handleFirestoreRequest<T>(
         reference: typeof p.reference === 'string' ? p.reference : undefined,
       })),
       idempotencyKey,
+      holdOpen: Boolean(reqBody.holdOpen),
     });
     // The server endpoint is mandatory. There is deliberately no client-side transaction fallback.
     return serverRes;
