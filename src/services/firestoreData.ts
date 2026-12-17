@@ -1910,7 +1910,6 @@ export async function handleFirestoreRequest<T>(
   const settleOrderAtomicInFirestore = async (
     orderIdOrUuid: string,
     reqBody: Record<string, unknown>,
-    source: 'SETTLE' | 'OFFLINE_SYNC'
   ) => {
     requireRole(user, ['OWNER', 'MANAGER', 'CASHIER'], 'Only Owners, Managers, or Cashiers can settle payments.');
     const orderRef = await resolveOrderDocRef(orderIdOrUuid);
@@ -1939,170 +1938,6 @@ export async function handleFirestoreRequest<T>(
     // The server endpoint is mandatory. There is deliberately no client-side transaction fallback.
     return serverRes;
 
-    // Legacy client-side settlement implementation is unreachable and will be removed after
-    // compatibility tests confirm all callers use the server endpoint.
-    const reqRef = fs.doc(fs.db, 'tenants', tenantId!, 'settlementRequests', idempotencyKey);
-
-    return fs.runTransaction(fs.db, async (tx) => {
-      const [reqSnap, oSnap, tSnap] = await Promise.all([
-        tx.get(reqRef),
-        tx.get(orderRef),
-        tx.get(fs.doc(fs.db, 'tenants', tenantId!)),
-      ]);
-      if (!oSnap.exists()) throw new ApiError('Order not found.', 404);
-      const order = oSnap.data();
-
-      if (reqSnap.exists()) {
-        const prevReq = reqSnap.data();
-        return {
-          ok: true,
-          deduplicated: true,
-          status: String(prevReq.nextStatus || order.status),
-          paymentStatus: String(prevReq.nextPaymentStatus || order.paymentStatus || 'PAID'),
-          paidMinor: Number(order.paidMinor || 0),
-          changeMinor: Number(order.changeMinor || 0),
-        };
-      }
-
-      if (tSnap.exists()) {
-        const td = tSnap.data();
-        if (td.subscriptionStatus === 'SUSPENDED' || td.subscriptionStatus === 'EXPIRED') {
-          throw new ApiError(`Workspace subscription is ${String(td.subscriptionStatus)}.`, 403);
-        }
-        if (
-          td.subscriptionStatus === 'TRIAL' &&
-          typeof td.trialEndDate === 'string' &&
-          Date.parse(td.trialEndDate) < Date.now()
-        ) {
-          throw new ApiError('Your 14-day free trial has ended. Renew subscription to continue.', 403);
-        }
-      }
-
-      let customerSnapData: DocumentData | null = null;
-      const customerId = order.customerId ? String(order.customerId) : null;
-      if (customerId) {
-        const cSnap = await tx.get(fs.doc(fs.db, 'tenants', tenantId!, 'customers', customerId));
-        if (cSnap.exists()) customerSnapData = cSnap.data();
-      }
-
-      const nowIso = new Date().toISOString();
-      let settlement;
-      try {
-        settlement = computeSettlementTransition({
-          orderTotalMinor: Number(order.totalMinor || 0),
-          existingPaidMinor: Number(order.paidMinor || 0),
-          currentOrderStatus: String(order.status || 'OPEN') as 'OPEN' | 'PAID' | 'REFUNDED' | 'VOIDED' | 'PARTIAL',
-          holdOpen: false,
-          customerId,
-          loyaltyAwarded: Boolean(order.loyaltyAwarded),
-          payments: rawPayments,
-          recordedByUid: user.id,
-          recordedByName: user.name.slice(0, 120),
-          idempotencyKey,
-          recordedAtIso: nowIso,
-        });
-      } catch (err) {
-        if (err instanceof SettlementValidationError) {
-          throw new ApiError(err.message, err.status);
-        }
-        throw err;
-      }
-
-      const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
-      const mergedPayments = [...existingPayments, ...settlement.newPayments];
-      const ownerUid = String(order.ownerUid || tSnap.data()?.ownerUid || '');
-      const memberUids = Array.isArray(order.memberUids) ? order.memberUids : [ownerUid];
-      const invitedEmails = Array.isArray(order.invitedEmails) ? order.invitedEmails : [];
-
-      tx.update(orderRef, {
-        payments: mergedPayments,
-        paidMinor: settlement.nextPaidMinor,
-        changeMinor: settlement.nextChangeMinor,
-        status: settlement.nextOrderStatus,
-        paymentStatus: settlement.nextPaymentStatus,
-        loyaltyAwarded: Boolean(order.loyaltyAwarded) || settlement.shouldAwardLoyalty,
-        updatedAt: fs.serverTimestamp(),
-      });
-
-      tx.set(reqRef, {
-        id: idempotencyKey,
-        tenantId: tenantId!,
-        orderId: orderRef.id,
-        idempotencyKey,
-        addedMinor: settlement.addedTenderMinor,
-        nextStatus: settlement.nextOrderStatus,
-        nextPaymentStatus: settlement.nextPaymentStatus,
-        createdAt: fs.serverTimestamp(),
-      });
-
-      let remainingToApply = Math.max(0, Number(order.totalMinor || 0) - Number(order.paidMinor || 0));
-      for (const p of settlement.newPayments) {
-        const appliedMinor = Math.min(remainingToApply, p.amountMinor);
-        remainingToApply = Math.max(0, remainingToApply - appliedMinor);
-        const entryChangeMinor = Math.max(0, p.amountMinor - appliedMinor);
-        const ledgerId = `led_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        tx.set(fs.doc(fs.db, 'tenants', tenantId!, 'paymentLedger', ledgerId), {
-          id: ledgerId,
-          tenantId: tenantId!,
-          ownerUid,
-          memberUids,
-          invitedEmails,
-          orderId: orderRef.id,
-          orderNumber: String(order.orderNumber || ''),
-          idempotencyKey,
-          method: p.method,
-          amountMinor: p.amountMinor,
-          appliedMinor,
-          changeMinor: entryChangeMinor,
-          reference: p.reference,
-          verificationStatus: p.verificationStatus === 'PENDING' ? 'PENDING' : 'MANUAL_RECORDED',
-          recordedByUid: user.id,
-          recordedByName: user.name.slice(0, 120),
-          source,
-          createdAt: fs.serverTimestamp(),
-        });
-      }
-
-      if (settlement.nextOrderStatus === 'PAID' && order.tableId) {
-        tx.update(fs.doc(fs.db, 'tenants', tenantId!, 'tables', String(order.tableId)), {
-          status: 'AVAILABLE',
-          guestCount: 0,
-          activeOrderId: null,
-          updatedAt: fs.serverTimestamp(),
-        });
-      }
-
-      if (settlement.shouldAwardLoyalty && customerId && customerSnapData) {
-        tx.update(fs.doc(fs.db, 'tenants', tenantId!, 'customers', customerId), {
-          loyaltyPoints: Number(customerSnapData.loyaltyPoints || 0) + settlement.loyaltyPointsToAward,
-          updatedAt: fs.serverTimestamp(),
-        });
-      }
-
-      const audId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-      tx.set(fs.doc(fs.db, 'tenants', tenantId!, 'auditLogs', audId), {
-        id: audId,
-        tenantId: tenantId!,
-        ownerUid,
-        actorId: user.id,
-        actorName: user.name.slice(0, 120),
-        actorRole: user.role,
-        action: source === 'OFFLINE_SYNC' ? 'SETTLE_PAYMENT_SYNC' : 'SETTLE_PAYMENT',
-        entityType: 'ORDER',
-        entityId: orderRef.id,
-        details: `${String(order.orderNumber || orderRef.id)} settled +${settlement.addedTenderMinor} minor (${settlement.nextPaymentStatus}) · key ${idempotencyKey}`.slice(0, 500),
-        createdAt: fs.serverTimestamp(),
-      });
-
-      return {
-        ok: true,
-        deduplicated: false,
-        status: settlement.nextOrderStatus,
-        paymentStatus: settlement.nextPaymentStatus,
-        paidMinor: settlement.nextPaidMinor,
-        changeMinor: settlement.nextChangeMinor,
-      };
-    });
   };
 
   if (path === '/sync' && method === 'POST') {
@@ -2139,8 +1974,7 @@ export async function handleFirestoreRequest<T>(
         {
           payments: payload.payments,
           idempotencyKey: typeof payload.idempotencyKey === 'string' ? payload.idempotencyKey : clientUuid,
-        },
-        'OFFLINE_SYNC'
+        }
       )) as T;
     }
 
@@ -2166,7 +2000,7 @@ export async function handleFirestoreRequest<T>(
   // Settle Order
   const settleMatch = path.match(/^\/pos\/orders\/([^/]+)\/settle$/);
   if (settleMatch && method === 'POST' && tenantId) {
-    return (await settleOrderAtomicInFirestore(settleMatch[1], body, 'SETTLE')) as T;
+    return (await settleOrderAtomicInFirestore(settleMatch[1], body)) as T;
   }
 
   // Refund / Void
