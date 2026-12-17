@@ -9,13 +9,12 @@ if (getApps().length === 0) {
 }
 
 const DATABASE_ID = (process.env.FIRESTORE_DATABASE_ID || '').trim();
-if (!DATABASE_ID) {
-  throw new Error('FIRESTORE_DATABASE_ID must be explicitly configured for this environment; refusing to fall back to another database.');
-}
 const SUPER_ADMIN_EMAIL = 'hello.bugichugistudio@gmail.com';
 const ALLOWED_METHODS = new Set(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER']);
 
-const db = getFirestore(DATABASE_ID);
+// Never silently target the default or production database when an environment ID is missing.
+// HTTP handlers below return 503 until the deployment supplies its explicit database ID.
+const db = DATABASE_ID ? getFirestore(DATABASE_ID) : getFirestore();
 
 const DEFAULT_DEV_ORIGINS = [
   'http://localhost:3000',
@@ -97,6 +96,10 @@ export const health = onRequest({ cors: false }, (req, res) => {
     res.status(204).send('');
     return;
   }
+  if (!DATABASE_ID) {
+    res.status(503).json({ ok: false, error: 'FIRESTORE_DATABASE_ID is not configured for this environment.' });
+    return;
+  }
   res.status(200).json({
     ok: true,
     service: 'bugichugi-pos-settlement',
@@ -125,6 +128,10 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
   }
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed. Use POST.' });
+    return;
+  }
+  if (!DATABASE_ID) {
+    res.status(503).json({ error: 'FIRESTORE_DATABASE_ID is not configured for this environment.' });
     return;
   }
 
