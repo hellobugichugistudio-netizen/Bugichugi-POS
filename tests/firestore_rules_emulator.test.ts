@@ -27,7 +27,7 @@ describe('Cloud Firestore Security Rules & Emulator Verification', () => {
     assert.match(rulesText, /data\.verificationStatus in \['MANUAL_RECORDED', 'PENDING'\]/);
     assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;[\s\S]*allow update, delete: if false;/);
     assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;[\s\S]*allow update, delete: if false;/);
-    assert.match(rulesText, /No browser\/client SDK identity[\s\S]*hasAny\(\[\s*'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'/);
+    assert.match(rulesText, /No browser\/client SDK identity[\s\S]*hasAny\(\[\s*'items', 'subtotalMinor', 'itemDiscountsMinor', 'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor',[\\s\\S]*'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'/);
     assert.doesNotMatch(rulesText, /Settle Payment Transition/);
   });
 
