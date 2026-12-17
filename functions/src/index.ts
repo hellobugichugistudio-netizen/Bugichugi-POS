@@ -8,7 +8,10 @@ if (getApps().length === 0) {
   initializeApp();
 }
 
-const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || 'ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd';
+const DATABASE_ID = (process.env.FIRESTORE_DATABASE_ID || '').trim();
+if (!DATABASE_ID) {
+  throw new Error('FIRESTORE_DATABASE_ID must be explicitly configured for this environment; refusing to fall back to another database.');
+}
 const SUPER_ADMIN_EMAIL = 'hello.bugichugistudio@gmail.com';
 const ALLOWED_METHODS = new Set(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER']);
 
@@ -200,9 +203,33 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     }
 
     const txResult = await db.runTransaction(async (tx) => {
-      const existingReqSnap = await tx.get(settlementReqRef);
-      const orderSnap = await tx.get(orderRef);
-
+      const [existingReqSnap, orderSnap, txTenantSnap, txMemberSnap] = await Promise.all([
+        tx.get(settlementReqRef),
+        tx.get(orderRef),
+        tx.get(tenantRef),
+        isSuperAdmin ? Promise.resolve(null) : tx.get(memberRef),
+      ]);
+      if (!txTenantSnap.exists) throw new HttpError(404, 'Tenant workspace not found.');
+      const currentTenant = txTenantSnap.data()!;
+      const currentSubscription = String(currentTenant.subscriptionStatus || 'TRIAL');
+      if (!['TRIAL', 'ACTIVE'].includes(currentSubscription)) {
+        throw new HttpError(403, `Workspace subscription is ${currentSubscription}. Renew subscription before settling orders.`);
+      }
+      if (currentSubscription === 'TRIAL') {
+        const currentTrialEnd = typeof currentTenant.trialEndDate === 'string' ? Date.parse(currentTenant.trialEndDate) : NaN;
+        if (!Number.isFinite(currentTrialEnd) || currentTrialEnd <= Date.now()) {
+          throw new HttpError(403, 'Workspace trial is expired or has no valid expiry date. Renew subscription before settling orders.');
+        }
+      }
+      if (!isSuperAdmin) {
+        if (!txMemberSnap?.exists) throw new HttpError(403, 'User is not an authorized member of this tenant workspace.');
+        const currentMember = txMemberSnap.data()!;
+        if (currentMember.isActive !== true || !['OWNER', 'MANAGER', 'CASHIER'].includes(String(currentMember.role || ''))) {
+          throw new HttpError(403, 'Active Owner, Manager, or Cashier membership is required for payment settlement.');
+        }
+        actorRole = String(currentMember.role);
+        actorName = String(currentMember.name || actorName);
+      }
       if (!orderSnap.exists) {
         throw new HttpError(404, 'Order not found.');
       }
