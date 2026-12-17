@@ -47,7 +47,9 @@ export function RequireAuthenticatedGoogle({ children }: { children: React.React
       </div>
     );
   }
-  if (!firebaseUser) {
+  // A Firebase session alone is insufficient: only verified Google identities
+  // may enter authenticated application routes.
+  if (!firebaseUser || !firebaseUser.emailVerified) {
     return <Navigate to="/auth/login" replace />;
   }
   return <>{children}</>;
@@ -62,11 +64,14 @@ export function RequirePosAuth({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (workspaceError && !user && firebaseUser) {
+  if (!firebaseUser || !firebaseUser.emailVerified) {
+    return <Navigate to="/auth/login" replace />;
+  }
+  if (workspaceError && !user) {
     return <WorkspaceSyncRecoveryCard title="Unable to Load Restaurant Workspace" />;
   }
-  if (!firebaseUser || !user) {
-    return <Navigate to={firebaseUser ? '/workspaces' : '/auth/login'} replace />;
+  if (!user) {
+    return <Navigate to="/workspaces" replace />;
   }
   if (user.role === 'SUPER_ADMIN' && !user.tenantId) {
     return <Navigate to="/admin" replace />;
@@ -83,15 +88,18 @@ export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (workspaceError && !user && firebaseUser) {
+  if (!firebaseUser || !firebaseUser.emailVerified) {
+    return <Navigate to="/auth/login" replace />;
+  }
+  if (workspaceError && !user) {
     return <WorkspaceSyncRecoveryCard title="Unable to Verify Super Admin Session" />;
   }
   if (!user) {
-    return <Navigate to={firebaseUser ? '/workspaces' : '/auth/login'} replace />;
+    return <Navigate to="/workspaces" replace />;
   }
   const isVerifiedBootstrapOwner =
-    Boolean(firebaseUser?.emailVerified) &&
-    normalizeEmailLower(firebaseUser?.email) === BOOTSTRAP_OWNER_EMAIL;
+    Boolean(firebaseUser.emailVerified) &&
+    normalizeEmailLower(firebaseUser.email) === BOOTSTRAP_OWNER_EMAIL;
 
   if (!isVerifiedBootstrapOwner || user.role !== 'SUPER_ADMIN') {
     if (isSuperAdmin && isVerifiedBootstrapOwner && user.role !== 'SUPER_ADMIN') {
