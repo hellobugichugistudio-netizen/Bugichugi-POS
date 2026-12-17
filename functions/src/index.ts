@@ -149,6 +149,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     }
 
     const payments = validatePaymentArray(body.payments);
+    const holdOpen = body.holdOpen === true;
+    const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify(payments)).digest('hex');
 
     // Verify user identity & authorization strictly server-side
     const actorEmail = decoded.email.toLowerCase();
@@ -171,8 +173,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
 
     const tenantData = tenantSnap.data()!;
     const trialEnd = typeof tenantData.trialEndDate === 'string' ? Date.parse(tenantData.trialEndDate) : NaN;
-    const isTrialExpired = tenantData.subscriptionStatus === 'TRIAL' && Number.isFinite(trialEnd) && trialEnd < Date.now();
-    const effectiveSubStatus = isTrialExpired ? 'EXPIRED' : String(tenantData.subscriptionStatus || 'TRIAL');
+    const trialIsInvalidOrExpired = tenantData.subscriptionStatus === 'TRIAL' && (!Number.isFinite(trialEnd) || trialEnd <= Date.now());
+    const effectiveSubStatus = trialIsInvalidOrExpired ? 'EXPIRED' : String(tenantData.subscriptionStatus || 'TRIAL');
     if (!['TRIAL', 'ACTIVE'].includes(effectiveSubStatus)) {
       throw new HttpError(403, `Workspace subscription is ${effectiveSubStatus}. Renew subscription before settling orders.`);
     }
@@ -205,10 +207,16 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         throw new HttpError(404, 'Order not found.');
       }
       const order = orderSnap.data()!;
+      if (String(order.tenantId || '') !== tenantId || String(order.ownerUid || '') !== String(tenantData.ownerUid || '')) {
+        throw new HttpError(403, 'Order does not belong to the selected tenant workspace.');
+      }
 
-      // Replay protection: return previously recorded outcome without double-charging
+      // Replay protection: an idempotency key is bound to its original normalized payment payload.
       if (existingReqSnap.exists) {
         const prev = existingReqSnap.data()!;
+        if (String(prev.requestFingerprint || '') !== requestFingerprint) {
+          throw new HttpError(409, 'This idempotency key was already used with a different payment request.');
+        }
         return {
           ok: true,
           deduplicated: true,
@@ -231,9 +239,12 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         throw new HttpError(409, 'Order is already fully PAID.');
       }
 
-      const totalMinor = Math.round(Number(order.totalMinor || 0));
-      const existingPaidMinor = Math.round(Number(order.paidMinor || 0));
-      const remainingDueMinor = Math.max(0, totalMinor - existingPaidMinor);
+      const totalMinor = Number(order.totalMinor);
+      const existingPaidMinor = Number(order.paidMinor || 0);
+      if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0 || !Number.isSafeInteger(existingPaidMinor) || existingPaidMinor < 0 || existingPaidMinor >= totalMinor) {
+        throw new HttpError(409, 'Order balance is invalid or already settled. Refresh the order before retrying.');
+      }
+      const remainingDueMinor = totalMinor - existingPaidMinor;
 
       const nonCashTotal = payments.filter((p) => p.method !== 'CASH').reduce((s, p) => s + p.amountMinor, 0);
       const cashTotal = payments.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.amountMinor, 0);
@@ -246,9 +257,12 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
 
       const addedMinor = nonCashTotal + cashTotal;
       const nextPaidMinor = existingPaidMinor + addedMinor;
+      if (!Number.isSafeInteger(addedMinor) || !Number.isSafeInteger(nextPaidMinor)) {
+        throw new HttpError(400, 'Payment total exceeds safe integer limits.');
+      }
       const remainingAfterNonCash = Math.max(0, remainingDueMinor - nonCashTotal);
       const nextChangeMinor = nextPaidMinor >= totalMinor ? Math.max(0, cashTotal - remainingAfterNonCash) : 0;
-      const nextStatus: 'OPEN' | 'PAID' = nextPaidMinor >= totalMinor ? 'PAID' : 'OPEN';
+      const nextStatus: 'OPEN' | 'PAID' = !holdOpen && nextPaidMinor >= totalMinor ? 'PAID' : 'OPEN';
       const nextPaymentStatus = nextStatus === 'PAID' ? 'PAID' : nextPaidMinor > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
 
       const nowIso = new Date().toISOString();
@@ -324,6 +338,7 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         tenantId,
         orderId,
         idempotencyKey,
+        requestFingerprint,
         addedMinor,
         nextStatus,
         nextPaymentStatus,
