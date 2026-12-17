@@ -153,7 +153,7 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
 
     const payments = validatePaymentArray(body.payments);
     const holdOpen = body.holdOpen === true;
-    const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify(payments)).digest('hex');
+    const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify({ payments, holdOpen })).digest('hex');
 
     // Verify user identity & authorization strictly server-side
     const actorEmail = decoded.email.toLowerCase();
@@ -244,6 +244,9 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
       // Replay protection: an idempotency key is bound to its original normalized payment payload.
       if (existingReqSnap.exists) {
         const prev = existingReqSnap.data()!;
+        if (String(prev.orderId || '') !== orderId) {
+          throw new HttpError(409, 'This idempotency key is already associated with a different order.');
+        }
         if (String(prev.requestFingerprint || '') !== requestFingerprint) {
           throw new HttpError(409, 'This idempotency key was already used with a different payment request.');
         }
