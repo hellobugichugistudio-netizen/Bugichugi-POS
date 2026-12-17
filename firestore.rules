@@ -955,6 +955,13 @@ service cloud.firestore {
           && incoming().id == orderId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
+          // All client-created orders start unpaid. Trusted Admin SDK settlement is the only payment writer.
+          && incoming().paidMinor == 0
+          && incoming().changeMinor == 0
+          && incoming().payments.size() == 0
+          && incoming().status == 'OPEN'
+          && incoming().paymentStatus == 'UNPAID'
+          && !('loyaltyAwarded' in incoming() && incoming().loyaltyAwarded == true)
           && !exists(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && (isAdmin() || isTenantCashierOrAbove(tenantId));
@@ -966,6 +973,10 @@ service cloud.firestore {
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
+          // No browser/client SDK identity, including Super Admin, may mutate payment state.
+          && !incoming().diff(existing()).affectedKeys().hasAny([
+            'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'
+          ])
           && (
             isAdmin() ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
@@ -973,13 +984,6 @@ service cloud.firestore {
               !(existing().status in ['VOIDED', 'REFUNDED']) && (
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
-                // Settle Payment Transition (strictly blocked on VOIDED, REFUNDED, already PAID, or underpaid PAID transitions)
-                (isTenantCashierOrAbove(tenantId)
-                  && existing().status in ['OPEN', 'PARTIAL']
-                  && incoming().totalMinor == existing().totalMinor
-                  && incoming().paidMinor >= existing().paidMinor
-                  && (incoming().status != 'PAID' || incoming().paidMinor >= existing().totalMinor)
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'loyaltyAwarded', 'updatedAt'])) ||
                 // Manager Refund / Void Transition
                 (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
               )
@@ -1000,18 +1004,16 @@ service cloud.firestore {
       match /paymentLedger/{ledgerId} {
         allow get: if isValidId(tenantId) && isValidId(ledgerId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
         allow list: if isVerifiedUser() && (isBootstrappedOwnerEmail() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
-        allow create: if isValidId(tenantId) && isValidId(ledgerId) && isVerifiedUser()
-          && isValidPaymentLedger(incoming(), tenantId, ledgerId)
-          && (isAdmin() || isTenantCashierOrAbove(tenantId));
+        // Payment ledger entries are created only by trusted Admin SDK settlement code.
+        allow create: if false;
         allow update, delete: if false;
       }
 
       match /settlementRequests/{settlementKey} {
         allow get: if isValidId(tenantId) && isValidId(settlementKey) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
         allow list: if false;
-        allow create: if isValidId(tenantId) && isValidId(settlementKey) && isVerifiedUser()
-          && isValidSettlementRequest(incoming(), tenantId, settlementKey)
-          && (isAdmin() || isTenantCashierOrAbove(tenantId));
+        // Idempotency request records are private server-side settlement state.
+        allow create: if false;
         allow update, delete: if false;
       }
 
