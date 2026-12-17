@@ -35,16 +35,16 @@ export function HeroProductPreview() {
   const total = subtotal + vat;
 
   return (
-    <div className="border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111113] overflow-hidden">
+    <div className="min-w-0 w-full max-w-full border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111113] overflow-hidden">
       {/* Top Window Chrome */}
-      <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-950 text-white flex items-center justify-between gap-4">
+      <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-950 text-white flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-xs min-w-0">
           <span className="font-semibold truncate">Restaurant Counter Preview</span>
           <span className="text-neutral-500" aria-hidden="true">·</span>
           <span className="text-neutral-400 truncate hidden sm:inline">Illustrative Sample Data</span>
         </div>
 
-        <div className="flex items-center gap-1 bg-neutral-900 p-0.5 rounded border border-neutral-800 shrink-0">
+        <div className="flex items-center gap-1 bg-neutral-900 p-0.5 rounded border border-neutral-800 shrink-0 max-w-full overflow-x-auto">
           {(
             [
               { id: 'COUNTER', label: 'POS' },
@@ -188,7 +188,7 @@ export function ProductShowcase() {
   const activeModule = MODULES.find((m) => m.key === activeKey) || MODULES[0];
 
   return (
-    <div className="border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111113] overflow-hidden">
+    <div className="min-w-0 w-full max-w-full border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111113] overflow-hidden">
       {/* Module Switcher */}
       <div className="border-b border-neutral-200 dark:border-neutral-800 px-4 py-3 bg-neutral-50 dark:bg-neutral-950 flex items-center gap-2 overflow-x-auto">
         {MODULES.map((mod) => {
