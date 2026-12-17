@@ -255,7 +255,7 @@ describe('RouteGuards Unit Verification Suite', () => {
       expect(screen.getByTestId('admin-protected')).toBeInTheDocument();
     });
 
-    it('rejects hello.bugichugistudio@gmail.com if emailVerified is false and redirects to /workspaces', () => {
+    it('rejects hello.bugichugistudio@gmail.com if emailVerified is false and redirects to /auth/login', () => {
       setAuthState({
         isAuthReady: true,
         isSuperAdmin: false,
@@ -272,7 +272,7 @@ describe('RouteGuards Unit Verification Suite', () => {
 
       renderWithRouter('/admin');
 
-      expect(screen.getByTestId('route-workspaces')).toBeInTheDocument();
+      expect(screen.getByTestId('route-login')).toBeInTheDocument();
       expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
     });
 
