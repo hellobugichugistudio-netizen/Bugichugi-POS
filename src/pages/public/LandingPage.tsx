@@ -61,7 +61,7 @@ export function LandingPage() {
         {/* 1. Hero Section */}
         <section className="pt-16 pb-20 sm:pt-24 sm:pb-28 border-b border-neutral-200 dark:border-neutral-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-12 lg:gap-14 items-center">
-            <div className="lg:col-span-6 space-y-6">
+            <div className="lg:col-span-6 min-w-0 space-y-6">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6D28D9] dark:text-[#A78BFA]">
                   BUGICHUGI DIGITAL PRESENTS
@@ -105,7 +105,7 @@ export function LandingPage() {
               </div>
             </div>
 
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-6 min-w-0">
               <HeroProductPreview />
             </div>
           </div>
