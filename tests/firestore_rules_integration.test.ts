@@ -421,6 +421,27 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       updatedAt: serverTimestamp(),
     }));
 
+    // Even valid-looking manual tenders and partial settlements are server-only writes.
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      payments: [{ id: 'p-partial', method: 'CASH', amountMinor: 10000, verificationStatus: 'MANUAL_RECORDED' }],
+      paidMinor: 10000,
+      changeMinor: 0,
+      paymentStatus: 'PARTIALLY_PAID',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(db, 'tenants/restaurant_alpha/paymentLedger/ledger-manual-client'), {
+      id: 'ledger-manual-client', tenantId: 'restaurant_alpha', ownerUid: 'owner-alpha',
+      memberUids: ['owner-alpha', 'cashier-alpha'], orderId: 'order-alpha', orderNumber: 'ORD-ORDER-ALPHA',
+      idempotencyKey: 'client-manual-01', method: 'CASH', amountMinor: 10000, appliedMinor: 10000,
+      changeMinor: 0, reference: '', verificationStatus: 'MANUAL_RECORDED',
+      recordedByUid: 'cashier-alpha', recordedByName: 'Cashier Alpha', source: 'COUNTER', createdAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(db, 'tenants/restaurant_alpha/settlementRequests/client-settlement-01'), {
+      id: 'client-settlement-01', tenantId: 'restaurant_alpha', orderId: 'order-alpha',
+      idempotencyKey: 'client-settlement-01', addedMinor: 10000, nextStatus: 'OPEN',
+      nextPaymentStatus: 'PARTIALLY_PAID', createdAt: serverTimestamp(),
+    }));
+
     const ownerDb = signedIn('owner-alpha', 'owner@alpha.example');
     await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/orders/order-paid'), {
       payments: [],
