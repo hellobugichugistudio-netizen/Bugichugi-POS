@@ -337,6 +337,22 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     assert.equal(final.nextChangeMinor, 6000);
     assert.equal(final.shouldAwardLoyalty, true);
     assert.equal(final.loyaltyPointsToAward, 4);
+
+    const fullyFundedHeldOrder = computeSettlementTransition({
+      orderTotalMinor: 44000,
+      existingPaidMinor: 0,
+      currentOrderStatus: 'OPEN',
+      holdOpen: true,
+      customerId: null,
+      loyaltyAwarded: false,
+      payments: [{ method: 'CASH', amountMinor: 44000, reference: '' }],
+      recordedByUid: 'uid_cashier_settle',
+      recordedByName: 'Cashier',
+      idempotencyKey: 'stl_held_fully_paid',
+      recordedAtIso: '2026-12-11T10:10:00.000Z',
+    });
+    assert.equal(fullyFundedHeldOrder.nextOrderStatus, 'PAID');
+    assert.equal(fullyFundedHeldOrder.nextPaymentStatus, 'PAID');
   });
 
   it('rejects non-cash overpayment beyond remaining due and rejects settling VOIDED/PAID orders', () => {
