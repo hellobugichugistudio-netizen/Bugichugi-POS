@@ -480,6 +480,9 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     assert.match(fnSource, /decoded\.email_verified !== true/);
     assert.match(fnSource, /settlementRequests/);
     assert.match(fnSource, /paymentLedger/);
+    assert.match(fnSource, /assertOrderPricingMatchesCatalog/);
+    assert.match(fnSource, /requestFingerprint/);
+    assert.match(fnSource, /FIRESTORE_DATABASE_ID/);
     assert.match(fnSource, /status\(501\)/);
     assert.match(fnSource, /Live bKash\/Nagad merchant gateway credentials and HMAC webhook secrets are not yet provisioned/);
   });
