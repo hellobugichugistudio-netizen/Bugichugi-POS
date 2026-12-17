@@ -429,6 +429,14 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       paymentStatus: 'PARTIALLY_PAID',
       updatedAt: serverTimestamp(),
     }));
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      totalMinor: 1,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      status: 'PAID',
+      updatedAt: serverTimestamp(),
+    }));
     await assertFails(setDoc(doc(db, 'tenants/restaurant_alpha/paymentLedger/ledger-manual-client'), {
       id: 'ledger-manual-client', tenantId: 'restaurant_alpha', ownerUid: 'owner-alpha',
       memberUids: ['owner-alpha', 'cashier-alpha'], orderId: 'order-alpha', orderNumber: 'ORD-ORDER-ALPHA',
