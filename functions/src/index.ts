@@ -151,6 +151,7 @@ async function assertOrderPricingMatchesCatalog(
       expectedAddonTotal += addonPrice;
     }
 
+    if (!Number.isSafeInteger(expectedAddonTotal)) throw new HttpError(409, 'Current add-on total exceeds safe integer limits.');
     const lineGross = (expectedUnitPrice + expectedAddonTotal) * quantity;
     const itemDiscount = Number(item.itemDiscountMinor || 0);
     if (!Number.isSafeInteger(lineGross) || !Number.isSafeInteger(itemDiscount) || itemDiscount < 0 || itemDiscount > lineGross) {
@@ -181,6 +182,9 @@ async function assertOrderPricingMatchesCatalog(
   const expectedTaxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
   const expectedServiceChargeMinor = Math.round((taxableAmount * serviceChargeBps) / 10000);
   const expectedTotalMinor = taxableAmount + expectedTaxMinor + expectedServiceChargeMinor;
+  if (!Number.isSafeInteger(expectedTaxMinor) || !Number.isSafeInteger(expectedServiceChargeMinor) || !Number.isSafeInteger(expectedTotalMinor)) {
+    throw new HttpError(409, 'Recalculated order total exceeds safe integer limits.');
+  }
   if (Number(order.subtotalMinor) !== grossSubtotalMinor ||
       Number(order.itemDiscountsMinor) !== itemDiscountsMinor ||
       Number(order.taxMinor) !== expectedTaxMinor ||
