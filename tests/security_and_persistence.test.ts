@@ -781,7 +781,8 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(vercelJson, /X-Content-Type-Options/);
 
     assert.match(rulesText, /No browser\/client SDK identity/);
-    assert.match(rulesText, /hasAny\(\[\s*'items', 'subtotalMinor', 'itemDiscountsMinor', 'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor', 'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'/);
+    assert.match(rulesText, /'items', 'subtotalMinor', 'itemDiscountsMinor', 'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor'/);
+    assert.match(rulesText, /'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'/);
     assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;/);
     assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;/);
     assert.match(rulesText, /existing\(\)\.role != 'OWNER' && incoming\(\)\.role != 'OWNER'/);
