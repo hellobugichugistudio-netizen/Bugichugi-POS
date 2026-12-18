@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
-import { useAuth } from '../../context/AuthContext';
 
 export type LegalMode = 'privacy' | 'terms' | 'data-protection';
 
@@ -88,7 +87,6 @@ const LEGAL_COPY: Record<
 };
 
 export function LegalPage({ mode }: LegalPageProps) {
-  const { platformSettings } = useAuth();
   const doc = LEGAL_COPY[mode];
 
   return (
@@ -118,8 +116,8 @@ export function LegalPage({ mode }: LegalPageProps) {
           <div className="pt-6 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-4 text-xs text-neutral-600 dark:text-neutral-400">
             <span>
               Questions? Contact{' '}
-              <a href={`mailto:${platformSettings.supportEmail}`} className="font-semibold underline text-neutral-950 dark:text-white">
-                {platformSettings.supportEmail}
+              <a href={"mailto:hello.bugichugistudio@gmail.com"} className="font-semibold underline text-neutral-950 dark:text-white">
+                hello.bugichugistudio@gmail.com
               </a>
             </span>
             <Link to="/support" className="font-semibold text-[#6D28D9] dark:text-[#A78BFA] hover:underline">
