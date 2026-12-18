@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -13,7 +13,18 @@ import {
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
-import { HeroProductPreview, ProductShowcase } from '../../components/public/ProductShowcase';
+// Keep interactive showcase code out of the initial landing-page entry chunk.
+// The hero fallback reserves the visual area while the showcase chunk loads.
+const HeroProductPreview = lazy(() =>
+  import('../../components/public/ProductShowcase').then((module) => ({
+    default: module.HeroProductPreview,
+  })),
+);
+const ProductShowcase = lazy(() =>
+  import('../../components/public/ProductShowcase').then((module) => ({
+    default: module.ProductShowcase,
+  })),
+);
 import {
   AI_CAPABILITY_MODULES,
   BUSINESS_CHALLENGES,
@@ -106,7 +117,16 @@ export function LandingPage() {
             </div>
 
             <div className="lg:col-span-6 min-w-0">
-              <HeroProductPreview />
+              <Suspense
+                fallback={
+                  <div
+                    aria-hidden="true"
+                    className="min-h-[360px] rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-[#111113]"
+                  />
+                }
+              >
+                <HeroProductPreview />
+              </Suspense>
             </div>
           </div>
         </section>
@@ -374,7 +394,16 @@ export function LandingPage() {
               </Link>
             </div>
 
-            <ProductShowcase />
+            <Suspense
+              fallback={
+                <div
+                  aria-hidden="true"
+                  className="min-h-[420px] rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-[#111113]"
+                />
+              }
+            >
+              <ProductShowcase />
+            </Suspense>
           </div>
         </section>
 
