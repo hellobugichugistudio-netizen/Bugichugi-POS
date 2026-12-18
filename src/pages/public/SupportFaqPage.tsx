@@ -6,7 +6,6 @@ import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
 import { BookDemoContactForm } from '../../components/public/BookDemoContactForm';
 import { FAQ_ITEMS } from '../../data/publicSiteData';
-import { useAuth } from '../../context/AuthContext';
 
 const HELP_TOPICS = [
   {
@@ -32,7 +31,6 @@ const HELP_TOPICS = [
 ];
 
 export function SupportFaqPage() {
-  const { platformSettings } = useAuth();
   const [query, setQuery] = useState('');
   const [openIdx, setOpenIdx] = useState<number | null>(0);
 
@@ -181,11 +179,11 @@ export function SupportFaqPage() {
                 Need help configuring your workspace, verifying staff roles, or planning a multi-branch launch? Reach BUGICHUGI DIGITAL directly.
               </p>
               <a
-                href={`mailto:${platformSettings.supportEmail}`}
+                href={"mailto:hello.bugichugistudio@gmail.com"}
                 className="inline-flex items-center gap-2 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA]"
               >
                 <Mail className="w-4 h-4" />
-                {platformSettings.supportEmail}
+                hello.bugichugistudio@gmail.com
               </a>
               <div className="pt-2">
                 <Link to="/pricing" className="text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white underline">

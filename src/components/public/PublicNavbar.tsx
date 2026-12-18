@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { BrandLogo } from '../BrandLogo';
-import { useAuth } from '../../context/AuthContext';
 
 const PRIMARY_NAV_LINKS = [
   { label: 'Features', to: '/features' },
@@ -15,25 +14,11 @@ const PRIMARY_NAV_LINKS = [
 export function PublicNavbar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { firebaseUser, user, workspaces, isSuperAdmin } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const isSignedIn = Boolean(firebaseUser);
 
   const handleOpenWorkspace = () => {
     setMobileMenuOpen(false);
-    if (isSignedIn) {
-      if (user?.role === 'SUPER_ADMIN' && !user.tenantId) {
-        navigate('/admin');
-      } else if (workspaces.length > 1 || (isSuperAdmin && workspaces.length > 0)) {
-        navigate('/workspaces');
-      } else if (user?.tenantId) {
-        navigate('/pos');
-      } else {
-        navigate('/workspaces');
-      }
-      return;
-    }
     navigate('/auth/register');
   };
 
@@ -68,10 +53,10 @@ export function PublicNavbar() {
         {/* Zone 3: Account action + single prominent CTA */}
         <div className="flex items-center gap-3 shrink-0">
           <Link
-            to={isSignedIn ? '/workspaces' : '/auth/login'}
+            to="/auth/login"
             className="hidden sm:inline-block text-sm font-medium text-neutral-700 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-white whitespace-nowrap shrink-0 px-2.5 py-2"
           >
-            {isSignedIn ? 'Workspaces' : 'Login'}
+            Login
           </Link>
 
           <button
@@ -79,7 +64,7 @@ export function PublicNavbar() {
             onClick={handleOpenWorkspace}
             className="px-4 py-2 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap shrink-0"
           >
-            {isSignedIn ? 'Open Workspace' : 'Start Free'}
+            Start Free
           </button>
 
           <button
@@ -124,18 +109,18 @@ export function PublicNavbar() {
           </div>
           <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-neutral-200 dark:border-neutral-800">
             <Link
-              to={isSignedIn ? '/workspaces' : '/auth/login'}
+              to="/auth/login"
               onClick={() => setMobileMenuOpen(false)}
               className="text-center px-3 py-3 rounded-md border border-neutral-300 dark:border-neutral-700 text-sm font-medium min-h-[44px]"
             >
-              {isSignedIn ? 'Workspaces' : 'Login'}
+              Login
             </Link>
             <button
               type="button"
               onClick={handleOpenWorkspace}
               className="text-center px-3 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold min-h-[44px]"
             >
-              {isSignedIn ? 'Open Workspace' : 'Start Free'}
+              Start Free
             </button>
           </div>
         </div>

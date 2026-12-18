@@ -1,11 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, Sun, Moon } from 'lucide-react';
 import { BrandLogo } from '../BrandLogo';
-import { useAuth } from '../../context/AuthContext';
 
 export function PublicFooter() {
-  const { platformSettings, theme, toggleTheme } = useAuth();
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  const toggleTheme = () => {
+    setTheme((current) => {
+      const next = current === 'light' ? 'dark' : 'light';
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      return next;
+    });
+  };
 
   return (
     <footer className="border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#09090B]">
@@ -22,11 +28,11 @@ export function PublicFooter() {
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <a
-                href={`mailto:${platformSettings.supportEmail}`}
+                href={"mailto:hello.bugichugistudio@gmail.com"}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:text-[#6D28D9] dark:hover:text-[#A78BFA] transition-colors"
               >
                 <Mail className="w-3.5 h-3.5" />
-                {platformSettings.supportEmail}
+                hello.bugichugistudio@gmail.com
               </a>
               <button
                 type="button"

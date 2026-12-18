@@ -14,12 +14,14 @@ import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage
 import { FeaturesPage } from '../src/pages/public/FeaturesPage';
 import { ProductDemoPage } from '../src/pages/public/ProductDemoPage';
 import { LegalPage } from '../src/pages/public/LegalPage';
+import App from '../src/App';
 import { LoginPage } from '../src/pages/auth/AuthPages';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
 
 const mockApiRequest = vi.fn();
 
 vi.mock('../src/context/AuthContext', () => ({
+  AuthProvider: ({ children }: { children: React.ReactNode }) => children,
   useAuth: () => ({
     user: null,
     firebaseUser: null,
@@ -45,9 +47,23 @@ vi.mock('../src/services/api', () => ({
   apiRequest: (...args: unknown[]) => mockApiRequest(...args),
 }));
 
+vi.mock('../src/context/PosContext', () => ({
+  PosProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 describe('Public BUGICHUGI POS Website', () => {
   beforeEach(() => {
     mockApiRequest.mockReset();
+  });
+
+  it('keeps the lazy authenticated route table at the router root so registration resolves correctly', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    window.history.pushState({}, '', '/auth/register');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: /Register Your Business/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Sign in to Bugichugi POS/i })).not.toBeInTheDocument();
   });
 
   afterEach(() => {
