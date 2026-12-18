@@ -29,6 +29,7 @@ const FinanceReportsPage = lazy(() => import('./pages/pos/FinanceReportsPage').t
 const OfflineSyncPage = lazy(() => import('./pages/pos/OfflineSyncPage').then((m) => ({ default: m.OfflineSyncPage })));
 const PaymentSettingsPage = lazy(() => import('./pages/pos/PaymentSettingsPage').then((m) => ({ default: m.PaymentSettingsPage })));
 const SuperAdminWorkspace = lazy(() => import('./pages/admin/SuperAdminWorkspace').then((m) => ({ default: m.SuperAdminWorkspace })));
+const NotFoundPage = lazy(() => import('./pages/public/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 function AuthRouteFallback() {
   return <div className="min-h-screen flex items-center justify-center text-xs text-neutral-500">Loading secure workspace…</div>;
@@ -61,7 +62,7 @@ export default function AuthenticatedRoutes() {
             <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
           </Route>
           <Route path="/admin/*" element={<RequireSuperAdmin><SuperAdminWorkspace /></RequireSuperAdmin>} />
-          <Route path="*" element={<LoginPage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </AuthProvider>
