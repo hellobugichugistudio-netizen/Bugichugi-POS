@@ -56,11 +56,9 @@ export default function App() {
             <Route path="/terms" element={<LegalPage mode="terms" />} />
             <Route path="/data-protection" element={<LegalPage mode="data-protection" />} />
             <Route path="/walkthrough" element={<GuidedWalkthroughPage />} />
-            <Route path="/auth/*" element={<AuthenticatedRoutes />} />
-            <Route path="/workspaces" element={<AuthenticatedRoutes />} />
-            <Route path="/pos/*" element={<AuthenticatedRoutes />} />
-            <Route path="/admin/*" element={<AuthenticatedRoutes />} />
-            <Route path="*" element={<NotFoundPage />} />
+            {/* Keep the authenticated route table at the router root so its absolute paths
+                (including /auth/register and nested /pos routes) resolve correctly. */}
+            <Route path="*" element={<AuthenticatedRoutes />} />
           </Routes>
         </Suspense>
       </BrowserRouter>
