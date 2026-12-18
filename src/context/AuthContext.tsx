@@ -14,17 +14,16 @@ import type {
   PlatformSettings,
   TenantBusiness,
 } from '../types/domain';
-import { ApiError, registerApiTransport, setActiveSessionUser, setAuthToken } from '../services/api';
+import { ApiError, setActiveSessionUser, setAuthToken } from '../services/api';
+import '../services/firestoreApiTransport';
 import { auth, googleProvider, BOOTSTRAP_OWNER_EMAIL, ensureAuthPersistence } from '../services/firebase';
 import {
   checkFirestoreHealth,
   claimProductionSuperAdmin,
   fetchPublicCatalogFromFirestore,
-  handleFirestoreRequest,
   isStrictBootstrappedOwnerEmail,
   registerBusinessInFirestore,
   resolveAuthenticatedSession,
-  submitContactInquiryToFirestore,
   type AuthorizedWorkspace,
 } from '../services/firestoreData';
 
@@ -111,33 +110,6 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   maintenanceMode: false,
   supportEmail: 'hello.bugichugistudio@gmail.com',
 };
-
-// Register Cloud Firestore transport once on module load
-registerApiTransport(async <T,>(path: string, options: RequestInit, sessionUser: UserAccount | null): Promise<T> => {
-  const method = (options.method || 'GET').toUpperCase();
-  if (path === '/health' && method === 'GET') {
-    return (await checkFirestoreHealth()) as T;
-  }
-  if (path === '/public/catalog' && method === 'GET') {
-    return (await fetchPublicCatalogFromFirestore()) as T;
-  }
-  if (path === '/public/contact' && method === 'POST') {
-    const body = options.body ? (JSON.parse(String(options.body)) as Record<string, string>) : {};
-    return (await submitContactInquiryToFirestore({
-      name: body.name || '',
-      email: body.email || '',
-      phone: body.phone,
-      company: body.company,
-      topic: body.topic,
-      message: body.message || '',
-    })) as T;
-  }
-
-  if (!sessionUser) {
-    throw new ApiError('Authentication required.', 401);
-  }
-  return handleFirestoreRequest<T>(path, options, sessionUser);
-});
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
