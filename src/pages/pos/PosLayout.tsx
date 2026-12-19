@@ -22,6 +22,7 @@ import {
   Shield,
   UserCircle,
   Settings2,
+  BriefcaseBusiness,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import { SubscriptionRenewalModal } from '../../components/ui/SubscriptionRenewalModal';
@@ -41,6 +42,7 @@ const NAV_ITEMS: Array<{
   { to: '/pos/tables', label: 'Tables & Floor', icon: Grid2x2, roles: ['OWNER', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
   { to: '/pos/kitchen', label: 'Kitchen Display', icon: ChefHat, roles: ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
   { to: '/pos/menu', label: 'Menu Manager', icon: Utensils, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/business', label: 'Business Setup & Catalog', icon: BriefcaseBusiness, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
   { to: '/pos/inventory', label: 'Inventory & Recipes', icon: Boxes, roles: ['OWNER', 'MANAGER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
   { to: '/pos/suppliers', label: 'Suppliers & POs', icon: Truck, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
   { to: '/pos/customers', label: 'Customer CRM', icon: Users, roles: ['OWNER', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
