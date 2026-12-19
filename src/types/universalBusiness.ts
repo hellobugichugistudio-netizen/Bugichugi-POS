@@ -165,7 +165,7 @@ export function adaptLegacyRestaurantProduct(product: LegacyRestaurantProduct, o
 export function getCurrencyFractionDigits(currency: string): number {
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Enter a three-letter ISO 4217 currency code.');
   try {
-    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
     throw new Error('This browser does not support the selected currency code.');
   }
