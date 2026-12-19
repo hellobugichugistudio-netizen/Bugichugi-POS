@@ -9,6 +9,8 @@ import {
   saveBusinessProfile,
   saveUniversalCatalogCategory,
   saveUniversalCatalogItem,
+  listCustomFieldDefinitions,
+  saveCustomFieldDefinition,
 } from '../../services/universalBusiness';
 import { formatMinorCurrency, getCurrencyFractionDigits, toMinorCurrencyUnits } from '../../types/universalBusiness';
 import type {
@@ -16,6 +18,8 @@ import type {
   BusinessProfile,
   UniversalCatalogCategory,
   UniversalCatalogItem,
+  CustomFieldDefinition,
+  CustomFieldType,
 } from '../../types/universalBusiness';
 
 type Panel = 'business' | 'catalog';
@@ -36,6 +40,11 @@ export function UniversalBusinessPage() {
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [categories, setCategories] = useState<UniversalCatalogCategory[]>([]);
   const [items, setItems] = useState<UniversalCatalogItem[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
+  const [customFieldLabel, setCustomFieldLabel] = useState('');
+  const [customFieldType, setCustomFieldType] = useState<CustomFieldType>('TEXT');
+  const [customFieldOptions, setCustomFieldOptions] = useState('');
+  const [customAttributes, setCustomAttributes] = useState<Record<string, string | number | boolean | null>>({});
   const [businessName, setBusinessName] = useState(tenant?.name || '');
   const [businessCategory, setBusinessCategory] = useState('');
   const [businessModel, setBusinessModel] = useState<BusinessModel>('HYBRID');
@@ -58,10 +67,11 @@ export function UniversalBusinessPage() {
     setLoading(true);
     setError('');
     try {
-      const [savedProfile, savedCategories, savedItems] = await Promise.all([
+      const [savedProfile, savedCategories, savedItems, savedCustomFields] = await Promise.all([
         getBusinessProfile(user.tenantId),
         listUniversalCatalogCategories(user.tenantId),
         listUniversalCatalogItems(user.tenantId),
+        listCustomFieldDefinitions(user.tenantId, 'CATALOG_ITEM'),
       ]);
       setProfile(savedProfile);
       if (savedProfile) {
@@ -75,6 +85,7 @@ export function UniversalBusinessPage() {
       }
       setCategories(savedCategories);
       setItems(savedItems);
+      setCustomFields(savedCustomFields);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load business data.');
     } finally {
@@ -115,38 +126,74 @@ export function UniversalBusinessPage() {
     } finally { setSaving(false); }
   }
 
+  async function handleAddCustomField(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user?.tenantId || !user.id || !profile) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      const options = customFieldType === 'SELECT' ? customFieldOptions.split(',').map((option) => option.trim()).filter(Boolean) : [];
+      if (customFieldType === 'SELECT' && (options.length === 0 || options.length > 30)) throw new Error('Add between 1 and 30 comma-separated options.');
+      const field: CustomFieldDefinition = {
+        id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: profile.ownerUid,
+        memberUids: profile.memberUids, entity: 'CATALOG_ITEM', label: customFieldLabel.trim(),
+        fieldType: customFieldType, required: false, options, isActive: true,
+      };
+      await saveCustomFieldDefinition(field);
+      setCustomFields((current) => [...current, field]);
+      setCustomFieldLabel(''); setCustomFieldOptions('');
+      setNotice('Custom field added to your catalog form.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Custom field could not be saved.');
+    } finally { setSaving(false); }
+  }
+
   async function handleAddItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user?.tenantId || !user.id) return;
     setSaving(true); setError(''); setNotice('');
     try {
+      if (!profile) throw new Error('Save your business setup before adding catalog items.');
+      if ((profile.businessModel === 'PRODUCT' && itemKind !== 'PRODUCT') || (profile.businessModel === 'SERVICE' && itemKind !== 'SERVICE')) throw new Error('This item type does not match your saved business model.');
+      const attributes: Record<string, string | number | boolean | null> = {};
+      for (const field of customFields) {
+        const raw = customAttributes[field.id];
+        if (field.required && (raw === undefined || raw === null || raw === '')) throw new Error(`${field.label} is required.`);
+        if (raw === undefined || raw === null || raw === '') { attributes[field.id] = null; continue; }
+        if (field.fieldType === 'NUMBER') {
+          const numeric = Number(raw);
+          if (!Number.isFinite(numeric)) throw new Error(`${field.label} must be a valid number.`);
+          attributes[field.id] = numeric;
+        } else if (field.fieldType === 'BOOLEAN') {
+          attributes[field.id] = raw === true || raw === 'true';
+        } else {
+          attributes[field.id] = String(raw);
+        }
+      }
       let categoryId = itemCategory || null;
       if (newCategory.trim()) {
         const category: UniversalCatalogCategory = {
-          id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: user.id, memberUids: [user.id],
+          id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: profile.ownerUid, memberUids: profile.memberUids,
           name: newCategory.trim(), description: '', sortOrder: categories.length, isActive: true,
         };
         await saveUniversalCatalogCategory(category);
         categoryId = category.id;
       }
-      if (!profile) throw new Error('Save your business setup before adding catalog items.');
-      if ((profile.businessModel === 'PRODUCT' && itemKind !== 'PRODUCT') || (profile.businessModel === 'SERVICE' && itemKind !== 'SERVICE')) throw new Error('This item type does not match your saved business model.');
       const price = toMinorCurrencyUnits(Number(itemPrice), currency);
       const cost = itemCost.trim() ? toMinorCurrencyUnits(Number(itemCost), currency) : null;
       const item: UniversalCatalogItem = {
-        id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: user.id, memberUids: [user.id],
+        id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: profile.ownerUid, memberUids: profile.memberUids,
         kind: itemKind, categoryId, name: itemName.trim(), description: itemDescription.trim(), sku: '',
         unit: itemUnit.trim() || 'piece', sellingPriceMinor: price, costPriceMinor: cost,
         trackStock: itemKind === 'PRODUCT' && trackStock,
         currentStock: itemKind === 'PRODUCT' && trackStock ? Number(stock) : null,
-        customAttributes: {}, isActive: true,
+        customAttributes: attributes, isActive: true,
       };
       await saveUniversalCatalogItem(item);
       setItems((current) => [item, ...current]);
       if (newCategory.trim() && categoryId) {
         setCategories((current) => [...current, { id: categoryId!, tenantId: user.tenantId!, ownerUid: user.id, memberUids: [user.id], name: newCategory.trim(), description: '', sortOrder: current.length, isActive: true }]);
       }
-      setItemName(''); setItemDescription(''); setItemPrice(''); setItemCost(''); setNewCategory(''); setStock('0');
+      setItemName(''); setItemDescription(''); setItemPrice(''); setItemCost(''); setNewCategory(''); setStock('0'); setCustomAttributes({});
       setNotice(itemKind === 'PRODUCT' ? 'Product added to your catalog.' : 'Service added to your catalog.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Catalog item could not be saved.');
@@ -205,6 +252,7 @@ export function UniversalBusinessPage() {
             <Field label="Category (optional)"><select className={inputClass} value={itemCategory} onChange={(e) => setItemCategory(e.target.value)}><option value="">No category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
             <Field label="Or create a new category"><input className={inputClass} value={newCategory} onChange={(e) => setNewCategory(e.target.value)} maxLength={100} placeholder="New category name" /></Field>
             <div className="grid grid-cols-2 gap-3"><Field label={`Selling price (${currency})`}><input className={inputClass} type="number" required min="0" step={1 / (10 ** currencyDigits)} value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /></Field><Field label={`Cost price (${currency})`}><input className={inputClass} type="number" min="0" step={1 / (10 ** currencyDigits)} value={itemCost} onChange={(e) => setItemCost(e.target.value)} /></Field></div>
+            {customFields.length > 0 && <div className="space-y-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800"><div><h3 className="text-xs font-bold">Custom details</h3><p className="mt-1 text-[10px] text-neutral-500">Optional fields defined for this business.</p></div>{customFields.map((field) => <Field key={field.id} label={field.label}>{field.fieldType === 'SELECT' ? <select className={inputClass} value={String(customAttributes[field.id] ?? '')} onChange={(e) => setCustomAttributes((current) => ({ ...current, [field.id]: e.target.value }))}><option value="">Choose…</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.fieldType === 'BOOLEAN' ? <select className={inputClass} value={customAttributes[field.id] === true ? 'true' : customAttributes[field.id] === false ? 'false' : ''} onChange={(e) => setCustomAttributes((current) => ({ ...current, [field.id]: e.target.value }))}><option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option></select> : <input className={inputClass} type={field.fieldType === 'NUMBER' ? 'number' : field.fieldType === 'DATE' ? 'date' : 'text'} value={String(customAttributes[field.id] ?? '')} onChange={(e) => setCustomAttributes((current) => ({ ...current, [field.id]: e.target.value }))} />}</Field>)}</div>}
             <div className="grid grid-cols-2 gap-3"><Field label="Unit"><input className={inputClass} value={itemUnit} onChange={(e) => setItemUnit(e.target.value)} placeholder="piece, hour, visit…" /></Field>{itemKind === 'PRODUCT' && <Field label="Track stock"><select className={inputClass} value={trackStock ? 'yes' : 'no'} onChange={(e) => setTrackStock(e.target.value === 'yes')}><option value="no">No stock tracking</option><option value="yes">Track stock</option></select></Field>}</div>
             {itemKind === 'PRODUCT' && trackStock && <Field label="Opening stock"><input className={inputClass} type="number" min="0" step="0.001" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
             <button type="submit" disabled={saving || !itemName.trim() || itemPrice === ''} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><CirclePlus className="h-4 w-4" />{saving ? 'Saving…' : 'Add to catalog'}</button>
@@ -213,6 +261,16 @@ export function UniversalBusinessPage() {
             <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Your catalog</h2><p className="mt-1 text-xs text-neutral-500">{activeItems.length} active items</p></div><span className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">{currency}</span></div>
             {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{formatMinorCurrency(item.sellingPriceMinor, currency, undefined)}</div></div>)}</div>}
             <div className="mt-5 rounded-xl bg-violet-50 p-3 text-xs leading-5 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200">Catalog items are saved in the universal tenant-scoped collection. They are not yet connected to the existing restaurant POS counter or invoice flow.</div>
+            <div className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+              <div className="mb-3"><h3 className="text-sm font-bold">Custom item fields</h3><p className="mt-1 text-xs text-neutral-500">Add business-specific details such as colour, duration, size or warranty.</p></div>
+              <form onSubmit={(event) => void handleAddCustomField(event)} className="space-y-3 rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800/60">
+                <Field label="Field name"><input className={inputClass} required maxLength={80} value={customFieldLabel} onChange={(e) => setCustomFieldLabel(e.target.value)} placeholder="e.g. Warranty period" /></Field>
+                <Field label="Field type"><select className={inputClass} value={customFieldType} onChange={(e) => setCustomFieldType(e.target.value as CustomFieldType)}><option value="TEXT">Text</option><option value="NUMBER">Number</option><option value="BOOLEAN">Yes / No</option><option value="DATE">Date</option><option value="SELECT">Dropdown</option></select></Field>
+                {customFieldType === 'SELECT' && <Field label="Dropdown options (comma-separated)"><input className={inputClass} required value={customFieldOptions} onChange={(e) => setCustomFieldOptions(e.target.value)} placeholder="Small, Medium, Large" /></Field>}
+                <button type="submit" disabled={saving || !customFieldLabel.trim()} className="inline-flex items-center gap-2 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900"><CirclePlus className="h-3.5 w-3.5" />{saving ? 'Saving…' : 'Add custom field'}</button>
+              </form>
+              {customFields.length > 0 && <div className="mt-3 space-y-2">{customFields.map((field) => <div key={field.id} className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-neutral-800"><span className="text-xs font-medium">{field.label}</span><span className="text-[10px] uppercase text-neutral-500">{field.fieldType}</span></div>)}</div>}
+            </div>
           </section>
         </div>
       )}
