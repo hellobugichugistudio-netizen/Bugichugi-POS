@@ -11,7 +11,7 @@ export interface BusinessProfile {
   categoryId: string | null;
   customCategoryName: string;
   businessModel: BusinessModel;
-  currency: 'BDT' | 'USD';
+  currency: string;
   timezone: string;
   vatRateBps: number;
   serviceChargeBps: number;
@@ -109,7 +109,7 @@ export function validateBusinessProfile(value: BusinessProfile): DomainValidatio
   if (value.id !== 'primary' || !value.tenantId || !value.ownerUid) errors.push('Business profile identity must use the primary document and include tenant and owner IDs.');
   if (!value.name?.trim() || value.name.trim().length > MAX_NAME) errors.push('Business name must be between 1 and 140 characters.');
   if (!['PRODUCT', 'SERVICE', 'HYBRID'].includes(value.businessModel)) errors.push('Choose a valid business model.');
-  if (!['BDT', 'USD'].includes(value.currency)) errors.push('Currency must be BDT or USD.');
+  if (!/^[A-Z]{3}$/.test(value.currency) || !isSupportedCurrency(value.currency)) errors.push('Currency must be a supported three-letter ISO 4217 code.');
   if (!value.timezone?.trim() || value.timezone.length > 80) errors.push('A valid timezone is required.');
   if (!Number.isInteger(value.vatRateBps) || value.vatRateBps < 0 || value.vatRateBps > 30000) errors.push('VAT must be between 0 and 30000 basis points.');
   if (!Number.isInteger(value.serviceChargeBps) || value.serviceChargeBps < 0 || value.serviceChargeBps > 30000) errors.push('Service charge must be between 0 and 30000 basis points.');
@@ -158,4 +158,32 @@ export function adaptLegacyRestaurantProduct(product: LegacyRestaurantProduct, o
     },
     isActive: product.isAvailable && !product.isArchived,
   };
+}
+
+
+/** Returns the ISO currency's minor-unit precision (for example JPY=0, BDT=2, BHD=3). */
+export function getCurrencyFractionDigits(currency: string): number {
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Enter a three-letter ISO 4217 currency code.');
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+  } catch {
+    throw new Error('This browser does not support the selected currency code.');
+  }
+}
+
+export function isSupportedCurrency(currency: string): boolean {
+  try { getCurrencyFractionDigits(currency); return true; } catch { return false; }
+}
+
+export function toMinorCurrencyUnits(amount: number, currency: string): number {
+  if (!Number.isFinite(amount) || amount < 0) throw new Error('Amount must be a non-negative number.');
+  const minor = Math.round(amount * (10 ** getCurrencyFractionDigits(currency)));
+  if (!Number.isSafeInteger(minor)) throw new Error('Amount is too large to store safely.');
+  return minor;
+}
+
+export function formatMinorCurrency(amountMinor: number, currency: string, locale?: string): string {
+  if (!Number.isSafeInteger(amountMinor)) throw new Error('Minor-unit amount must be a safe integer.');
+  const amount = amountMinor / (10 ** getCurrencyFractionDigits(currency));
+  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount);
 }
