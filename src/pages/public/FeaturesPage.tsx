@@ -65,6 +65,7 @@ export function FeaturesPage() {
                     <h2 className="font-display text-xl font-bold text-neutral-950 dark:text-white">
                       {category.title}
                     </h2>
+                    <p className="text-[11px] font-semibold text-[#6D28D9] dark:text-[#A78BFA]">{category.availability}</p>
                     <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400">{category.subtitle}</p>
                   </div>
                 </div>
