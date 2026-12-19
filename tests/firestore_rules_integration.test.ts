@@ -421,8 +421,20 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       paymentStatus: 'PAID',
       updatedAt: serverTimestamp(),
     }));
+    await assertFails(updateDoc(doc(db, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      payments: [{ id: 'p-full', method: 'CASH', amountMinor: 50000 }],
+      paidMinor: 50000,
+      changeMinor: 0,
+      status: 'PAID',
+      paymentStatus: 'PAID',
+      updatedAt: serverTimestamp(),
+    }));
 
     const ownerDb = signedIn('owner-alpha', 'owner@alpha.example');
+    await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      status: 'PAID',
+      updatedAt: serverTimestamp(),
+    }));
     await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/orders/order-paid'), {
       payments: [],
       paidMinor: 0,
@@ -430,6 +442,16 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       status: 'OPEN',
       paymentStatus: 'UNPAID',
       updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('allows only the trusted server to create payment ledger and settlement request records', async () => {
+    const ownerDb = signedIn('owner-alpha', 'owner@alpha.example');
+    await assertFails(setDoc(doc(ownerDb, 'tenants/restaurant_alpha/paymentLedger/ledger-client-create'), {
+      id: 'ledger-client-create',
+    }));
+    await assertFails(setDoc(doc(ownerDb, 'tenants/restaurant_alpha/settlementRequests/settle-client-create'), {
+      id: 'settle-client-create',
     }));
   });
 
@@ -768,6 +790,14 @@ describe('Firestore Security Rules — real emulator authorization', () => {
     }));
     await assertSucceeds(getDoc(doc(superAdminDb, 'tenants/restaurant_alpha')));
     await assertSucceeds(getDoc(doc(superAdminDb, 'tenants/restaurant_beta')));
+    await assertFails(updateDoc(doc(superAdminDb, 'tenants/restaurant_alpha/orders/order-alpha'), {
+      payments: [{ id: 'admin-spoof', method: 'CASH', amountMinor: 50000 }],
+      paidMinor: 50000,
+      changeMinor: 0,
+      status: 'PAID',
+      paymentStatus: 'PAID',
+      updatedAt: serverTimestamp(),
+    }));
 
     await assertFails(setDoc(doc(kitchenDb, 'tenants/restaurant_alpha/orders/order-kitchen-spoof'), {
       ...buildOrderFixture('order-kitchen-spoof', 'restaurant_alpha', 'owner-alpha', ['owner-alpha', 'cashier-alpha', 'kitchen-alpha']),

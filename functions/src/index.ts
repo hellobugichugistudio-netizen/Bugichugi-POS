@@ -1,6 +1,6 @@
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, type Transaction, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import * as crypto from 'node:crypto';
 
@@ -8,11 +8,13 @@ if (getApps().length === 0) {
   initializeApp();
 }
 
-const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || 'ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd';
+const DATABASE_ID = (process.env.FIRESTORE_DATABASE_ID || '').trim();
 const SUPER_ADMIN_EMAIL = 'hello.bugichugistudio@gmail.com';
 const ALLOWED_METHODS = new Set(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER']);
 
-const db = getFirestore(DATABASE_ID);
+// Never silently target the default or production database when an environment ID is missing.
+// HTTP handlers below return 503 until the deployment supplies its explicit database ID.
+const db = DATABASE_ID ? getFirestore(DATABASE_ID) : getFirestore();
 
 const DEFAULT_DEV_ORIGINS = [
   'http://localhost:3000',
@@ -86,12 +88,123 @@ class HttpError extends Error {
 }
 
 /**
+ * Rebuild the order's payable total from the current tenant catalog before accepting money.
+ * The browser may create an unpaid order, but it cannot choose its own item prices or totals.
+ * If catalog pricing changed after the order was opened, require the operator to refresh/recreate it.
+ */
+async function assertOrderPricingMatchesCatalog(
+  tx: Transaction,
+  tenantId: string,
+  tenant: Record<string, unknown>,
+  order: Record<string, unknown>
+): Promise<void> {
+  const items = Array.isArray(order.items) ? order.items as Array<Record<string, unknown>> : [];
+  if (items.length < 1 || items.length > 100) throw new HttpError(409, 'Order item snapshot is invalid. Reopen the order before payment.');
+
+  const productIds = Array.from(new Set(items.map((item) => String(item.productId || '')).filter(Boolean)));
+  if (productIds.length !== items.length && items.some((item) => !String(item.productId || ''))) {
+    throw new HttpError(409, 'Order contains an invalid product reference.');
+  }
+  const productSnaps = await Promise.all(productIds.map((id) => tx.get(db.doc(`tenants/${tenantId}/products/${id}`))));
+  const products = new Map<string, Record<string, unknown>>();
+  productSnaps.forEach((snap, index) => {
+    if (!snap.exists) throw new HttpError(409, 'A menu item in this order no longer exists. Reopen the order before payment.');
+    const product = snap.data() as Record<string, unknown>;
+    if (product.tenantId && String(product.tenantId) !== tenantId) {
+      throw new HttpError(403, 'An order item does not belong to this tenant workspace.');
+    }
+    products.set(productIds[index], product);
+  });
+
+  let grossSubtotalMinor = 0;
+  let itemDiscountsMinor = 0;
+  for (const item of items) {
+    const productId = String(item.productId || '');
+    const product = products.get(productId);
+    if (!product) throw new HttpError(409, 'Order product snapshot could not be verified.');
+    const quantity = Number(item.quantity);
+    if (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 10000) {
+      throw new HttpError(409, 'Order quantity is invalid. Reopen the order before payment.');
+    }
+
+    const variations = Array.isArray(product.variations) ? product.variations as Array<Record<string, unknown>> : [];
+    const variationName = String(item.variationName || 'Standard');
+    const matchedVariation = variations.find((variation) => String(variation.name || '') === variationName);
+    if (variationName !== 'Standard' && !matchedVariation) {
+      throw new HttpError(409, 'A selected menu variation has changed. Reopen the order before payment.');
+    }
+    const basePrice = Number(product.sellingPriceMinor);
+    const variationDelta = matchedVariation ? Number(matchedVariation.priceDeltaMinor || 0) : 0;
+    const expectedUnitPrice = basePrice + variationDelta;
+    if (!Number.isSafeInteger(basePrice) || !Number.isSafeInteger(variationDelta) || !Number.isSafeInteger(expectedUnitPrice) || expectedUnitPrice < 0) {
+      throw new HttpError(409, 'Current menu pricing is invalid.');
+    }
+
+    const addons = Array.isArray(product.addons) ? product.addons as Array<Record<string, unknown>> : [];
+    const addonNames = Array.isArray(item.addonNames) ? item.addonNames.map(String) : [];
+    let expectedAddonTotal = 0;
+    for (const addonName of addonNames) {
+      const addon = addons.find((candidate) => String(candidate.name || '') === addonName);
+      if (!addon) throw new HttpError(409, 'A selected add-on has changed. Reopen the order before payment.');
+      const addonPrice = Number(addon.priceMinor);
+      if (!Number.isSafeInteger(addonPrice) || addonPrice < 0) throw new HttpError(409, 'Current add-on pricing is invalid.');
+      expectedAddonTotal += addonPrice;
+    }
+
+    if (!Number.isSafeInteger(expectedAddonTotal)) throw new HttpError(409, 'Current add-on total exceeds safe integer limits.');
+    const lineGross = (expectedUnitPrice + expectedAddonTotal) * quantity;
+    const itemDiscount = Number(item.itemDiscountMinor || 0);
+    if (!Number.isSafeInteger(lineGross) || !Number.isSafeInteger(itemDiscount) || itemDiscount < 0 || itemDiscount > lineGross) {
+      throw new HttpError(409, 'Order item discount or line amount is invalid.');
+    }
+    const lineTotal = lineGross - itemDiscount;
+    if (Number(item.unitPriceMinor) !== expectedUnitPrice ||
+        Number(item.addonTotalMinor || 0) !== expectedAddonTotal ||
+        Number(item.lineTotalMinor) !== lineTotal) {
+      throw new HttpError(409, 'Order item prices no longer match the tenant menu. Refresh or recreate the order before payment.');
+    }
+    grossSubtotalMinor += lineGross;
+    itemDiscountsMinor += itemDiscount;
+  }
+
+  const billDiscountMinor = Number(order.billDiscountMinor || 0);
+  const netAfterItemDiscounts = grossSubtotalMinor - itemDiscountsMinor;
+  if (!Number.isSafeInteger(grossSubtotalMinor) || !Number.isSafeInteger(itemDiscountsMinor) ||
+      !Number.isSafeInteger(billDiscountMinor) || billDiscountMinor < 0 || billDiscountMinor > netAfterItemDiscounts) {
+    throw new HttpError(409, 'Order discount totals are invalid.');
+  }
+  const taxableAmount = netAfterItemDiscounts - billDiscountMinor;
+  const vatRateBps = Number(tenant.vatRateBps ?? 500);
+  const serviceChargeBps = String(order.orderType || '') === 'DINE_IN' ? Number(tenant.serviceChargeBps ?? 500) : 0;
+  if (!Number.isSafeInteger(vatRateBps) || vatRateBps < 0 || !Number.isSafeInteger(serviceChargeBps) || serviceChargeBps < 0) {
+    throw new HttpError(409, 'Tenant tax configuration is invalid.');
+  }
+  const expectedTaxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
+  const expectedServiceChargeMinor = Math.round((taxableAmount * serviceChargeBps) / 10000);
+  const expectedTotalMinor = taxableAmount + expectedTaxMinor + expectedServiceChargeMinor;
+  if (!Number.isSafeInteger(expectedTaxMinor) || !Number.isSafeInteger(expectedServiceChargeMinor) || !Number.isSafeInteger(expectedTotalMinor)) {
+    throw new HttpError(409, 'Recalculated order total exceeds safe integer limits.');
+  }
+  if (Number(order.subtotalMinor) !== grossSubtotalMinor ||
+      Number(order.itemDiscountsMinor) !== itemDiscountsMinor ||
+      Number(order.taxMinor) !== expectedTaxMinor ||
+      Number(order.serviceChargeMinor) !== expectedServiceChargeMinor ||
+      Number(order.totalMinor) !== expectedTotalMinor) {
+    throw new HttpError(409, 'Order totals do not match the tenant menu and tax configuration. Refresh or recreate the order before payment.');
+  }
+}
+
+/**
  * Authoritative health endpoint confirming runtime status without leaking secrets.
  */
 export const health = onRequest({ cors: false }, (req, res) => {
   setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
     res.status(204).send('');
+    return;
+  }
+  if (!DATABASE_ID) {
+    res.status(503).json({ ok: false, error: 'FIRESTORE_DATABASE_ID is not configured for this environment.' });
     return;
   }
   res.status(200).json({
@@ -124,6 +237,10 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     res.status(405).json({ error: 'Method not allowed. Use POST.' });
     return;
   }
+  if (!DATABASE_ID) {
+    res.status(503).json({ error: 'FIRESTORE_DATABASE_ID is not configured for this environment.' });
+    return;
+  }
 
   try {
     const authHeader = String(req.headers.authorization || '');
@@ -149,6 +266,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     }
 
     const payments = validatePaymentArray(body.payments);
+    const holdOpen = body.holdOpen === true;
+    const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify({ payments, holdOpen })).digest('hex');
 
     // Verify user identity & authorization strictly server-side
     const actorEmail = decoded.email.toLowerCase();
@@ -163,6 +282,7 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     const memberRef = db.doc(`tenants/${tenantId}/members/${decoded.uid}`);
     const orderRef = db.doc(`tenants/${tenantId}/orders/${orderId}`);
     const settlementReqRef = db.doc(`tenants/${tenantId}/settlementRequests/${idempotencyKey}`);
+    const adminRef = db.doc(`admins/${decoded.uid}`);
 
     const [tenantSnap, memberSnap] = await Promise.all([tenantRef.get(), memberRef.get()]);
     if (!tenantSnap.exists) {
@@ -171,8 +291,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
 
     const tenantData = tenantSnap.data()!;
     const trialEnd = typeof tenantData.trialEndDate === 'string' ? Date.parse(tenantData.trialEndDate) : NaN;
-    const isTrialExpired = tenantData.subscriptionStatus === 'TRIAL' && Number.isFinite(trialEnd) && trialEnd < Date.now();
-    const effectiveSubStatus = isTrialExpired ? 'EXPIRED' : String(tenantData.subscriptionStatus || 'TRIAL');
+    const trialIsInvalidOrExpired = tenantData.subscriptionStatus === 'TRIAL' && (!Number.isFinite(trialEnd) || trialEnd <= Date.now());
+    const effectiveSubStatus = trialIsInvalidOrExpired ? 'EXPIRED' : String(tenantData.subscriptionStatus || 'TRIAL');
     if (!['TRIAL', 'ACTIVE'].includes(effectiveSubStatus)) {
       throw new HttpError(403, `Workspace subscription is ${effectiveSubStatus}. Renew subscription before settling orders.`);
     }
@@ -198,17 +318,52 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
     }
 
     const txResult = await db.runTransaction(async (tx) => {
-      const existingReqSnap = await tx.get(settlementReqRef);
-      const orderSnap = await tx.get(orderRef);
-
+      const [existingReqSnap, orderSnap, txTenantSnap, txMemberSnap, txAdminSnap] = await Promise.all([
+        tx.get(settlementReqRef),
+        tx.get(orderRef),
+        tx.get(tenantRef),
+        isSuperAdmin ? Promise.resolve(null) : tx.get(memberRef),
+        isSuperAdmin ? tx.get(adminRef) : Promise.resolve(null),
+      ]);
+      if (!txTenantSnap.exists) throw new HttpError(404, 'Tenant workspace not found.');
+      const currentTenant = txTenantSnap.data()!;
+      if (isSuperAdmin && !txAdminSnap?.exists) throw new HttpError(403, 'Platform administrator authorization is no longer active.');
+      const currentSubscription = String(currentTenant.subscriptionStatus || 'TRIAL');
+      if (!['TRIAL', 'ACTIVE'].includes(currentSubscription)) {
+        throw new HttpError(403, `Workspace subscription is ${currentSubscription}. Renew subscription before settling orders.`);
+      }
+      if (currentSubscription === 'TRIAL') {
+        const currentTrialEnd = typeof currentTenant.trialEndDate === 'string' ? Date.parse(currentTenant.trialEndDate) : NaN;
+        if (!Number.isFinite(currentTrialEnd) || currentTrialEnd <= Date.now()) {
+          throw new HttpError(403, 'Workspace trial is expired or has no valid expiry date. Renew subscription before settling orders.');
+        }
+      }
+      if (!isSuperAdmin) {
+        if (!txMemberSnap?.exists) throw new HttpError(403, 'User is not an authorized member of this tenant workspace.');
+        const currentMember = txMemberSnap.data()!;
+        if (currentMember.isActive !== true || !['OWNER', 'MANAGER', 'CASHIER'].includes(String(currentMember.role || ''))) {
+          throw new HttpError(403, 'Active Owner, Manager, or Cashier membership is required for payment settlement.');
+        }
+        actorRole = String(currentMember.role);
+        actorName = String(currentMember.name || actorName);
+      }
       if (!orderSnap.exists) {
         throw new HttpError(404, 'Order not found.');
       }
       const order = orderSnap.data()!;
+      if (String(order.tenantId || '') !== tenantId || String(order.ownerUid || '') !== String(currentTenant.ownerUid || '')) {
+        throw new HttpError(403, 'Order does not belong to the selected tenant workspace.');
+      }
 
-      // Replay protection: return previously recorded outcome without double-charging
+      // Replay protection: an idempotency key is bound to its original normalized payment payload.
       if (existingReqSnap.exists) {
         const prev = existingReqSnap.data()!;
+        if (String(prev.orderId || '') !== orderId) {
+          throw new HttpError(409, 'This idempotency key is already associated with a different order.');
+        }
+        if (String(prev.requestFingerprint || '') !== requestFingerprint) {
+          throw new HttpError(409, 'This idempotency key was already used with a different payment request.');
+        }
         return {
           ok: true,
           deduplicated: true,
@@ -223,6 +378,8 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         };
       }
 
+      await assertOrderPricingMatchesCatalog(tx, tenantId, currentTenant as Record<string, unknown>, order as Record<string, unknown>);
+
       const currentStatus = String(order.status || 'OPEN');
       if (currentStatus === 'VOIDED' || currentStatus === 'REFUNDED') {
         throw new HttpError(409, `Cannot settle payments on a ${currentStatus} order.`);
@@ -231,9 +388,12 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         throw new HttpError(409, 'Order is already fully PAID.');
       }
 
-      const totalMinor = Math.round(Number(order.totalMinor || 0));
-      const existingPaidMinor = Math.round(Number(order.paidMinor || 0));
-      const remainingDueMinor = Math.max(0, totalMinor - existingPaidMinor);
+      const totalMinor = Number(order.totalMinor);
+      const existingPaidMinor = Number(order.paidMinor || 0);
+      if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0 || !Number.isSafeInteger(existingPaidMinor) || existingPaidMinor < 0 || existingPaidMinor >= totalMinor) {
+        throw new HttpError(409, 'Order balance is invalid or already settled. Refresh the order before retrying.');
+      }
+      const remainingDueMinor = totalMinor - existingPaidMinor;
 
       const nonCashTotal = payments.filter((p) => p.method !== 'CASH').reduce((s, p) => s + p.amountMinor, 0);
       const cashTotal = payments.filter((p) => p.method === 'CASH').reduce((s, p) => s + p.amountMinor, 0);
@@ -246,14 +406,19 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
 
       const addedMinor = nonCashTotal + cashTotal;
       const nextPaidMinor = existingPaidMinor + addedMinor;
+      if (!Number.isSafeInteger(addedMinor) || !Number.isSafeInteger(nextPaidMinor)) {
+        throw new HttpError(400, 'Payment total exceeds safe integer limits.');
+      }
       const remainingAfterNonCash = Math.max(0, remainingDueMinor - nonCashTotal);
       const nextChangeMinor = nextPaidMinor >= totalMinor ? Math.max(0, cashTotal - remainingAfterNonCash) : 0;
+      // Never leave a fully funded order OPEN: it would have no remaining balance for a later close/settlement.
       const nextStatus: 'OPEN' | 'PAID' = nextPaidMinor >= totalMinor ? 'PAID' : 'OPEN';
       const nextPaymentStatus = nextStatus === 'PAID' ? 'PAID' : nextPaidMinor > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
 
       const nowIso = new Date().toISOString();
       const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
       const ledgerEntryIds: string[] = [];
+      const ledgerWrites: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown> }> = [];
       let remainingToApply = remainingDueMinor;
 
       for (let i = 0; i < payments.length; i += 1) {
@@ -281,33 +446,53 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
           recordedAt: nowIso,
         });
 
-        tx.set(db.doc(`tenants/${tenantId}/paymentLedger/${ledgerId}`), {
-          id: ledgerId,
-          tenantId,
-          ownerUid: String(order.ownerUid || tenantData.ownerUid || ''),
-          memberUids: Array.isArray(order.memberUids) ? order.memberUids : [decoded.uid],
-          orderId,
-          orderNumber: String(order.orderNumber || ''),
-          idempotencyKey,
-          method: p.method,
-          amountMinor: p.amountMinor,
-          appliedMinor,
-          changeMinor: entryChangeMinor,
-          reference: p.reference,
-          verificationStatus,
-          recordedByUid: decoded.uid,
-          recordedByName: actorName.slice(0, 120),
-          source: 'CLOUD_FUNCTION',
-          createdAt: FieldValue.serverTimestamp(),
+        ledgerWrites.push({
+          ref: db.doc(`tenants/${tenantId}/paymentLedger/${ledgerId}`),
+          data: {
+            id: ledgerId,
+            tenantId,
+            ownerUid: String(order.ownerUid || currentTenant.ownerUid || ''),
+            memberUids: Array.isArray(order.memberUids) ? order.memberUids : [decoded.uid],
+            orderId,
+            orderNumber: String(order.orderNumber || ''),
+            idempotencyKey,
+            method: p.method,
+            amountMinor: p.amountMinor,
+            appliedMinor,
+            changeMinor: entryChangeMinor,
+            reference: p.reference,
+            verificationStatus,
+            recordedByUid: decoded.uid,
+            recordedByName: actorName.slice(0, 120),
+            source: 'CLOUD_FUNCTION',
+            createdAt: FieldValue.serverTimestamp(),
+          },
         });
       }
 
+      // Firestore transactions require every read to complete before the first write.
       const customerId = order.customerId ? String(order.customerId) : null;
       const shouldAwardLoyalty = Boolean(customerId && nextStatus === 'PAID' && order.loyaltyAwarded !== true);
-      let custSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      let custSnap: DocumentSnapshot | null = null;
       if (shouldAwardLoyalty && customerId) {
         custSnap = await tx.get(db.doc(`tenants/${tenantId}/customers/${customerId}`));
       }
+      const tableRef = nextStatus === 'PAID' && order.tableId
+        ? db.doc(`tenants/${tenantId}/tables/${String(order.tableId)}`)
+        : null;
+      const tableSnap = tableRef ? await tx.get(tableRef) : null;
+      if (tableRef && !tableSnap?.exists) {
+        throw new HttpError(409, 'The order table no longer exists. Refresh the order before settling payment.');
+      }
+      if (tableRef && tableSnap?.exists) {
+        const activeOrderId = String(tableSnap.data()?.activeOrderId || '');
+        if (activeOrderId && activeOrderId !== orderId) {
+          throw new HttpError(409, 'The table is now assigned to another order; payment settlement was stopped.');
+        }
+      }
+
+      // All transaction reads are complete. Only now begin atomic writes.
+      for (const entry of ledgerWrites) tx.set(entry.ref, entry.data);
 
       tx.update(orderRef, {
         payments: existingPayments,
@@ -324,14 +509,15 @@ export const settleOrderPayment = onRequest({ cors: false }, async (req, res) =>
         tenantId,
         orderId,
         idempotencyKey,
+        requestFingerprint,
         addedMinor,
         nextStatus,
         nextPaymentStatus,
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      if (nextStatus === 'PAID' && order.tableId) {
-        tx.update(db.doc(`tenants/${tenantId}/tables/${String(order.tableId)}`), {
+      if (tableRef) {
+        tx.update(tableRef, {
           status: 'AVAILABLE',
           guestCount: 0,
           activeOrderId: null,

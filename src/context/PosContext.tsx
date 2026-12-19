@@ -345,6 +345,20 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
             if (item.type === 'CREATE_ORDER' && res?.orderId) {
               resolvedOrderIds.set(item.clientUuid, res.orderId);
+              const queuedPayments = Array.isArray(item.payload.payments)
+                ? item.payload.payments as Array<{ method: string; amountMinor: number; reference?: string }>
+                : [];
+              if (queuedPayments.length > 0) {
+                const settlementIdempotencyKey = String(item.payload.settlementIdempotencyKey || `stl_${item.clientUuid}`);
+                await apiRequest(`/pos/orders/${res.orderId}/settle`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    idempotencyKey: settlementIdempotencyKey,
+                    payments: queuedPayments,
+                    holdOpen: Boolean(item.payload.holdOpen),
+                  }),
+                });
+              }
             }
 
             const doneItem: SyncQueueItem = {
@@ -424,23 +438,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         serviceChargeBps,
       });
 
-      const settlement = computeSettlementTransition({
-        orderTotalMinor: calc.totalMinor,
-        existingPaidMinor: 0,
-        currentOrderStatus: 'OPEN',
-        holdOpen: input.holdOpen,
-        customerId: input.customerId,
-        loyaltyAwarded: false,
-        payments: input.payments,
-        recordedByUid: user.id,
-        recordedByName: user.name,
-        idempotencyKey: clientUuid,
-        recordedAtIso: nowIso,
-      });
-
-      const paidMinor = settlement.nextPaidMinor;
-      const isPaid = settlement.nextOrderStatus === 'PAID';
-      const changeMinor = settlement.nextChangeMinor;
+      // Payment amounts are intentionally not calculated or applied on the client.
 
       const matchedTable = input.tableId ? tables.find((t) => t.id === input.tableId) : null;
       const matchedCust = input.customerId ? customers.find((c) => c.id === input.customerId) : null;
@@ -549,12 +547,13 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         taxMinor: calc.taxMinor,
         serviceChargeMinor: calc.serviceChargeMinor,
         totalMinor: calc.totalMinor,
-        paidMinor,
-        changeMinor,
-        payments: settlement.newPayments,
-        paymentStatus: settlement.nextPaymentStatus,
-        loyaltyAwarded: settlement.shouldAwardLoyalty,
-        status: settlement.nextOrderStatus,
+        // The order itself is always created unpaid; payment state is applied only after the server settles it.
+        paidMinor: 0,
+        changeMinor: 0,
+        payments: [],
+        paymentStatus: 'UNPAID',
+        loyaltyAwarded: false,
+        status: 'OPEN',
         kitchenStatus: 'PENDING',
         priority: input.priority,
         notes: input.notes,
@@ -577,6 +576,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         holdOpen: input.holdOpen,
         createdAt: nowIso,
         payments: input.payments,
+        settlementIdempotencyKey: `stl_${clientUuid}`,
       };
 
       if (isEffectivelyOnline) {
@@ -603,7 +603,55 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
           if (res.paymentStatus) constructedOrder.paymentStatus = res.paymentStatus;
-          constructedOrder.syncState = 'SYNCED';
+          let settlementPending = false;
+          if (input.payments.length > 0) {
+            try {
+              const settled = await apiRequest<{
+                status: OrderStatus;
+                paymentStatus: PaymentStatus;
+                paidMinor: number;
+                changeMinor: number;
+              }>(`/pos/orders/${res.orderId}/settle`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  idempotencyKey: `stl_${clientUuid}`,
+                  payments: input.payments,
+                  holdOpen: Boolean(input.holdOpen),
+                }),
+              });
+              constructedOrder.status = settled.status;
+              constructedOrder.paymentStatus = settled.paymentStatus;
+              constructedOrder.paidMinor = settled.paidMinor;
+              constructedOrder.changeMinor = settled.changeMinor;
+            } catch (settlementError) {
+              // The order is already persisted unpaid. Queue only its settlement; never recreate the order.
+              settlementPending = true;
+              const settlementQueueItem: SyncQueueItem = {
+                tenantId: tenant.id,
+                clientUuid: `settle_${clientUuid}`,
+                type: 'SETTLE_ORDER',
+                payload: {
+                  orderId: res.orderId,
+                  idempotencyKey: `stl_${clientUuid}`,
+                  payments: input.payments,
+                  holdOpen: Boolean(input.holdOpen),
+                },
+                status: 'PENDING',
+                retryCount: 0,
+                lastError: settlementError instanceof Error ? settlementError.message : 'Settlement pending retry',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              await enqueueSyncItem(settlementQueueItem);
+              setSyncQueue(await getSyncQueueByTenant(tenant.id));
+              recordDiagnosticsEvent('ERROR', 'SYNC', settlementQueueItem.lastError || 'Settlement pending retry', {
+                type: 'SETTLE_ORDER',
+                orderId: res.orderId,
+                idempotencyKey: `stl_${clientUuid}`,
+              });
+            }
+          }
+          constructedOrder.syncState = settlementPending ? 'PENDING' : 'SYNCED';
           await refreshData();
           return constructedOrder;
         } catch (err) {
@@ -659,7 +707,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         return nextIngs;
       });
 
-      if (input.tableId && input.orderType === 'DINE_IN' && !isPaid) {
+      if (input.tableId && input.orderType === 'DINE_IN') {
         setTables((prev) =>
           prev.map((t) =>
             t.id === input.tableId ? { ...t, status: 'OCCUPIED', guestCount: input.guestCount, activeOrderId: constructedOrder.id } : t

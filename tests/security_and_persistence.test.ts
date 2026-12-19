@@ -422,6 +422,21 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     const expectedSingleDeduct = burger.recipe[0].quantity * 2;
     const stockBefore = bootstrapBefore.ingredients.find((i) => i.id === trackedIngId)!.currentStock;
 
+    const orphanUuid = 'prod_orphan_uuid_1000';
+    mem.store.set(`tenants/tenant_dhaka_real/idempotency/${orphanUuid}`, {
+      clientUuid: orphanUuid,
+      orderId: 'missing_order_doc',
+      orderNumber: 'ORD-ORPHAN',
+    });
+    await assert.rejects(
+      () => createOrderAtomicInFirestore(cashier, 'tenant_dhaka_real', {
+        clientUuid: orphanUuid,
+        orderType: 'TAKEAWAY',
+        items: [{ productId: burger.id, quantity: 1 }],
+      }),
+      (err: unknown) => (err as { status?: number })?.status === 409
+    );
+
     const offlineUuid = 'prod_offline_uuid_1001';
     const orderPayload = {
       type: 'CREATE_ORDER',
@@ -482,23 +497,26 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     assert.equal(kdsRes.ok, true);
     assert.equal(mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`)?.kitchenStatus, 'PREPARING');
 
-    // Settle open order resolved by offline clientUuid with bKash manual record
-    const settleRes = await handleFirestoreRequest<{ ok: boolean; status: string }>(
-      `/pos/orders/${offlineUuid}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
-        }),
-      },
-      cashier
+    // Offline sync must not record payment locally when the trusted endpoint is unavailable.
+    await assert.rejects(
+      () => handleFirestoreRequest(
+        `/pos/orders/${offlineUuid}/settle`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotencyKey: 'stl_offline_no_endpoint',
+            payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
+          }),
+        },
+        cashier
+      ),
+      (err: unknown) => (err as { status?: number })?.status === 503
     );
-    assert.equal(settleRes.ok, true);
-    assert.equal(settleRes.status, 'PAID');
-    assert.equal(mem.store.get('tenants/tenant_dhaka_real/tables/tbl_t1')?.status, 'AVAILABLE');
     const savedOrder = mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`);
-    const savedPayments = (savedOrder?.payments as Array<{ isManualRecord?: boolean }>) || [];
-    assert.equal(savedPayments[0]?.isManualRecord, true);
+    assert.equal(savedOrder?.paidMinor, 0);
+    assert.deepEqual(savedOrder?.payments, []);
+    assert.equal(savedOrder?.paymentStatus, 'UNPAID');
+    assert.equal(mem.store.get('tenants/tenant_dhaka_real/tables/tbl_t1')?.status, 'OCCUPIED');
 
     // Owner voids order with stock reversal
     const voidRes = await handleFirestoreRequest<{ ok: boolean; status: string; stockReversed: boolean }>(
@@ -778,7 +796,9 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(vercelJson, /Cross-Origin-Opener-Policy/);
     assert.match(vercelJson, /X-Content-Type-Options/);
 
-    assert.match(rulesText, /incoming\(\)\.status != 'PAID' \|\| incoming\(\)\.paidMinor >= existing\(\)\.totalMinor/);
+    assert.match(rulesText, /incoming\(\)\.paidMinor == 0/);
+    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;/);
+    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;/);
     assert.match(rulesText, /existing\(\)\.role != 'OWNER' && incoming\(\)\.role != 'OWNER'/);
     assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(\['name', 'sortOrder', 'isActive', 'updatedAt'\]\)/);
     assert.match(blueprintText, /"\/tenants\/\{tenantId\}\/paymentLedger\/\{ledgerId\}"/);
