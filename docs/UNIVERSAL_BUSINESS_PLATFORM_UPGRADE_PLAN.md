@@ -164,3 +164,12 @@ Remaining release gates:
 - The universal catalog is not yet wired into the legacy POS counter/invoice flow.
 - Full offline persistence/sync integration, universal invoicing/accounting workflows, and end-to-end onboarding remain later stages.
 - No production deployment, production Firestore write, production migration, or production configuration change has been performed.
+
+
+## 13. Staging authorization gate preparation (2026-12-19)
+
+- Corrected `.github/workflows/deploy-firestore-rules-staging.yml` on the feature branch. It now accepts manual dispatch only when the selected ref is exactly `feature/universal-business-platform` and the typed confirmation is exactly `DEPLOY-STAGING`.
+- The workflow checks out that exact reviewed feature branch (not `main`), asserts `GITHUB_REF`, hard-pins `FIREBASE_PROJECT_ID=bugichugi-pos-staging`, rejects the known production project ID, runs the Firestore Rules emulator authorization suite before authentication, requires GitHub `staging` environment secrets `GCP_WIF_PROVIDER` and `GCP_STAGING_SERVICE_ACCOUNT`, then deploys only `firestore:rules` to `bugichugi-pos-staging`.
+- This removes the previous unsafe mismatch where a workflow run selected from `main` would check out and deploy `main` rules rather than the reviewed feature branch.
+- The workflow has NOT been dispatched. The connector available in this session can inspect Actions runs but cannot dispatch a workflow. User must select the feature branch in GitHub Actions and provide the explicit confirmation input.
+- No staging deployment, staging write, production deployment, merge, or production configuration change has occurred.
