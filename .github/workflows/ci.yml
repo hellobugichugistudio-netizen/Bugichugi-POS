@@ -2,7 +2,7 @@ name: Bugichugi POS CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/universal-business-platform]
   pull_request:
     branches: [main]
 
