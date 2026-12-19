@@ -12,7 +12,7 @@ const HELP_TOPICS = [
   {
     code: 'GUIDE 01',
     title: 'Creating Your Business Workspace',
-    summary: 'Sign in with Google, enter your Bangladesh business profile and VAT/service charge settings, and enter your 14-day trial workspace.',
+    summary: 'Sign in with Google, enter your Bangladesh business profile and VAT/service charge settings, and create your permanent free workspace.',
   },
   {
     code: 'GUIDE 02',
