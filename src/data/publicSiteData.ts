@@ -328,7 +328,8 @@ export const FEATURE_CATEGORIES = [
   {
     code: 'A',
     title: 'POS & Billing',
-    subtitle: 'Built for counter speed, BDT accuracy, and flexible order workflows.',
+    availability: 'Available in supported restaurant POS workflows',
+    subtitle: 'Counter billing and order workflows for supported restaurant setups.',
     items: [
       'Fast counter product grid with category filters & SKU lookup',
       'Dine-In table assignment, Takeaway, and Delivery workflows',
@@ -341,7 +342,8 @@ export const FEATURE_CATEGORIES = [
   {
     code: 'B',
     title: 'Inventory & Stock Control',
-    subtitle: 'Deterministic recipe deductions and real ingredient visibility.',
+    availability: 'Available for supported restaurant workflows',
+    subtitle: 'Recipe-linked inventory and stock visibility for supported restaurant setups.',
     items: [
       'Central ingredient catalog with unit normalization (g/kg, ml/L, pcs)',
       'Recipe BOM mapping directly inside menu items',
@@ -354,7 +356,8 @@ export const FEATURE_CATEGORIES = [
   {
     code: 'C',
     title: 'Business & Operations Management',
-    subtitle: 'Coordinate tables, kitchen prep, staff access, and daily expenses.',
+    availability: 'Availability varies by workflow',
+    subtitle: 'Coordinate supported table, kitchen, staff access and operational workflows.',
     items: [
       'Visual Table Management (Available, Occupied, Bill Pending, Reserved)',
       'Live Kitchen Display System (Pending, Preparing, Ready, Served)',
@@ -367,7 +370,8 @@ export const FEATURE_CATEGORIES = [
   {
     code: 'D',
     title: 'Customer & Payment Management',
-    subtitle: 'Honest settlement tracking tailored to local Bangladesh commerce.',
+    availability: 'Manual payment recording; gateway automation unavailable',
+    subtitle: 'Customer records and manual tender tracking for supported workflows.',
     items: [
       'Customer CRM directory with New, Regular, and VIP segments',
       'Loyalty points tracking synced on verified order settlements',
@@ -380,7 +384,8 @@ export const FEATURE_CATEGORIES = [
   {
     code: 'E',
     title: 'Offline-First Technology',
-    subtitle: 'Your Business Doesn’t Stop When the Internet Does.',
+    availability: 'Selected offline workflows only',
+    subtitle: 'Local persistence and queue support with explicit cloud-sync boundaries.',
     items: [
       'Local IndexedDB caching for menus, categories, tables, and settings',
       'Durable offline order queue surviving browser reloads and outages',
@@ -393,7 +398,8 @@ export const FEATURE_CATEGORIES = [
   {
     code: 'F',
     title: 'AI & Business Intelligence',
-    subtitle: 'Financial data foundation active today; AI assistants on our roadmap.',
+    availability: 'Coming Soon / Planned',
+    subtitle: 'AI assistants and intelligence features are not live yet.',
     items: [
       'Deterministic historical recipe cost foundation already active in POS',
       'Ask Your Business natural-language assistant (Coming Soon)',
