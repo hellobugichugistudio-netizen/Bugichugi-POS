@@ -350,7 +350,7 @@ export function LandingPage() {
                 {
                   step: '02',
                   title: 'Set Up Your Business',
-                  desc: 'Add your restaurant menu items, variations, recipes, tables, and BDT VAT settings.',
+                  desc: 'Configure your business profile, supported products or services, and the settings available in your workspace.',
                 },
                 {
                   step: '03',
