@@ -504,9 +504,8 @@ export async function registerBusinessInFirestore(
   const phone = String(payload.phone || '').trim().slice(0, 40);
   const address = String(payload.address || 'Dhaka, Bangladesh').trim().slice(0, 240);
   const currency = payload.currency === 'USD' ? 'USD' : 'BDT';
-  const planId = (['starter', 'growth', 'professional', 'enterprise'].includes(payload.planId)
-    ? payload.planId
-    : 'growth') as SubscriptionPlanId;
+  // Registration always provisions the permanent Free Plan. Paid upgrades are handled separately after workspace creation.
+  const planId: SubscriptionPlanId = 'free';
   const billingCycle = payload.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
   const industryId = String(payload.industryId || 'restaurant-pos').slice(0, 64);
   const vatRateBps =
@@ -518,17 +517,15 @@ export async function registerBusinessInFirestore(
       ? Math.max(0, Math.min(2500, Math.round(payload.serviceChargeBps)))
       : 500;
   const businessHours = String(payload.businessHours || '10:00 AM – 11:00 PM').trim().slice(0, 160);
-  const receiptFooter = String(payload.receiptFooter || 'Thank you for dining with us!').trim().slice(0, 300);
+  const receiptFooter = String(payload.receiptFooter || 'Thank you for your business!').trim().slice(0, 300);
 
   if (!businessName || !ownerName) {
     throw new ApiError('Business name and owner name are required.', 400);
   }
 
   const now = new Date();
-  const trialEnd = new Date(now.getTime() + 14 * 86400000);
   const uid = firebaseUser.uid;
   const tenantId = `tenant_${uid.slice(0, 10)}_${crypto.randomUUID().slice(0, 6)}`;
-  const invId = `inv_${crypto.randomUUID().slice(0, 10)}`;
 
   const batch = fs.writeBatch(fs.db);
 
@@ -544,10 +541,10 @@ export async function registerBusinessInFirestore(
     currency,
     planId,
     billingCycle,
-    subscriptionStatus: 'TRIAL',
-    trialStartDate: now.toISOString(),
-    trialEndDate: trialEnd.toISOString(),
-    renewalDate: trialEnd.toISOString(),
+    subscriptionStatus: 'ACTIVE',
+    trialStartDate: '',
+    trialEndDate: '',
+    renewalDate: '',
     vatRateBps,
     serviceChargeBps,
     businessHours,
@@ -594,19 +591,7 @@ export async function registerBusinessInFirestore(
     });
   }
 
-  batch.set(fs.doc(fs.db, 'billingInvoices', invId), {
-    id: invId,
-    invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
-    tenantId,
-    ownerUid: uid,
-    tenantName: businessName,
-    planId,
-    billingCycle,
-    amountMinor: 0,
-    status: 'TRIAL',
-    issuedAt: fs.serverTimestamp(),
-    dueDate: trialEnd.toISOString(),
-  });
+  // Free workspaces do not create trial or billing invoices during onboarding.
 
   // Initialize ONLY clean structural Menu Categories & empty Dining Tables
   const cleanCategories = [
@@ -676,10 +661,10 @@ export async function registerBusinessInFirestore(
       currency,
       planId,
       billingCycle,
-      subscriptionStatus: 'TRIAL',
-      trialStartDate: now.toISOString(),
-      trialEndDate: trialEnd.toISOString(),
-      renewalDate: trialEnd.toISOString(),
+      subscriptionStatus: 'ACTIVE',
+      trialStartDate: '',
+      trialEndDate: '',
+      renewalDate: '',
       vatRateBps,
       serviceChargeBps,
       businessHours,
@@ -3011,7 +2996,7 @@ export async function handleFirestoreRequest<T>(
     const meta = await getTenantMeta(tenantId);
     const tenantSnap = await fs.getDoc(fs.doc(fs.db, 'tenants', tenantId));
     const tenantData = tenantSnap.exists() ? tenantSnap.data() : {};
-    const requestedPlanId = (['starter', 'growth', 'professional', 'enterprise'].includes(String(body.planId))
+    const requestedPlanId = (['free', 'starter', 'growth', 'professional', 'enterprise'].includes(String(body.planId))
       ? String(body.planId)
       : String(tenantData.planId || 'growth')) as SubscriptionPlanId;
     const requestedCycle = (body.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY') as 'MONTHLY' | 'YEARLY';
@@ -3021,6 +3006,7 @@ export async function handleFirestoreRequest<T>(
     const cfgSnap = await fs.getDoc(fs.doc(fs.db, 'platformConfig', 'default'));
     const annualDiscountPct = cfgSnap.exists() ? Math.max(0, Math.min(50, Number(cfgSnap.data().annualDiscountPercent ?? 0))) : 0;
     const monthlyPrices: Record<SubscriptionPlanId, number> = {
+      free: 0,
       starter: 49900,
       growth: 99900,
       professional: 199900,
@@ -3593,7 +3579,7 @@ export async function handleFirestoreRequest<T>(
       const now = new Date();
       const trialEnd = new Date(now.getTime() + 14 * 86400000);
       const id = `tenant_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
-      const planId = (['starter', 'growth', 'professional', 'enterprise'].includes(String(body.planId)) ? String(body.planId) : 'starter') as SubscriptionPlanId;
+      const planId = (['free', 'starter', 'growth', 'professional', 'enterprise'].includes(String(body.planId)) ? String(body.planId) : 'starter') as SubscriptionPlanId;
       const status = (['TRIAL', 'ACTIVE', 'SUSPENDED', 'EXPIRED'].includes(String(body.subscriptionStatus)) ? String(body.subscriptionStatus) : 'TRIAL') as SubscriptionStatus;
       const cycle = body.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
       const batch = fs.writeBatch(fs.db);
@@ -3620,7 +3606,7 @@ export async function handleFirestoreRequest<T>(
         updatedAt: fs.serverTimestamp(),
       });
       const invId = `inv_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
-      const planPrices: Record<SubscriptionPlanId, number> = { starter: 49900, growth: 99900, professional: 199900, enterprise: 0 };
+      const planPrices: Record<SubscriptionPlanId, number> = { free: 0, starter: 49900, growth: 99900, professional: 199900, enterprise: 0 };
       batch.set(fs.doc(fs.db, 'billingInvoices', invId), {
         id: invId,
         invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,

@@ -22,7 +22,7 @@ export function SubscriptionRenewalModal({
   tenant: TenantBusiness;
   annualDiscountPercent?: number;
 }) {
-  const [planId, setPlanId] = useState<SubscriptionPlanId>(tenant.planId || 'growth');
+  const [planId, setPlanId] = useState<SubscriptionPlanId>(tenant.planId === 'free' ? 'starter' : tenant.planId || 'growth');
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(tenant.billingCycle || 'MONTHLY');
   const [paymentReference, setPaymentReference] = useState('');
   const [notes, setNotes] = useState('');
