@@ -90,7 +90,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$FIREBASE_PROJECT_ID" = "bugichugi-pos-staging"
-          bunx --yes firebase-tools@16.0.1 deploy \
+          test -n "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+          test -s "$GOOGLE_APPLICATION_CREDENTIALS"
+          grep -q '"type": "external_account"' "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx --yes firebase-tools@15.22.1 deploy \
             --only firestore:rules \
             --project bugichugi-pos-staging \
             --non-interactive
