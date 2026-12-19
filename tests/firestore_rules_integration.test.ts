@@ -482,7 +482,7 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       categoryId: null,
       customCategoryName: 'Creative Services',
       businessModel: 'SERVICE',
-      currency: 'BDT',
+      currency: 'EUR',
       timezone: 'Asia/Dhaka',
       vatRateBps: 0,
       serviceChargeBps: 0,
@@ -492,6 +492,10 @@ describe('Firestore Security Rules — real emulator authorization', () => {
     }));
     await assertSucceeds(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/businessProfiles/primary'), {
       currency: 'EUR',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/businessProfiles/primary'), {
+      currency: 'BDT',
       updatedAt: serverTimestamp(),
     }));
     await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/businessProfiles/primary'), {
