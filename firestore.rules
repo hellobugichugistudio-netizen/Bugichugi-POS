@@ -895,6 +895,7 @@ service cloud.firestore {
           && isValidUniversalBusinessProfile(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId
           && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
+          && incoming().currency == existing().currency && incoming().businessModel == existing().businessModel
           && incoming().updatedAt == request.time;
         allow delete: if false;
       }
@@ -915,10 +916,12 @@ service cloud.firestore {
       match /catalogCategories/{categoryId} {
         allow get, list: if isValidId(tenantId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
         allow create: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
-          && isTenantManager(tenantId) && isValidUniversalCatalogCategory(incoming(), tenantId)
+          && isTenantManager(tenantId) && exists(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary)
+          && isValidUniversalCatalogCategory(incoming(), tenantId)
           && incoming().id == categoryId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
-          && isTenantManager(tenantId) && isValidUniversalCatalogCategory(incoming(), tenantId)
+          && isTenantManager(tenantId) && exists(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary)
+          && isValidUniversalCatalogCategory(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId
           && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time;
@@ -928,10 +931,14 @@ service cloud.firestore {
       match /catalogItems/{itemId} {
         allow get, list: if isValidId(tenantId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
         allow create: if isValidId(tenantId) && isValidId(itemId) && isVerifiedUser()
-          && isTenantManager(tenantId) && isValidUniversalCatalogItem(incoming(), tenantId)
+          && isTenantManager(tenantId) && exists(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary)
+          && (get(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary).data.businessModel == 'HYBRID' || get(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary).data.businessModel == incoming().kind)
+          && isValidUniversalCatalogItem(incoming(), tenantId)
           && incoming().id == itemId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidId(tenantId) && isValidId(itemId) && isVerifiedUser()
-          && isTenantManager(tenantId) && isValidUniversalCatalogItem(incoming(), tenantId)
+          && isTenantManager(tenantId) && exists(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary)
+          && (get(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary).data.businessModel == 'HYBRID' || get(/databases/$(database)/documents/tenants/$(tenantId)/businessProfiles/primary).data.businessModel == incoming().kind)
+          && isValidUniversalCatalogItem(incoming(), tenantId)
           && incoming().id == existing().id && incoming().tenantId == existing().tenantId
           && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time;
