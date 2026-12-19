@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   adaptLegacyRestaurantProduct,
+  formatMinorCurrency,
+  getCurrencyFractionDigits,
+  isSupportedCurrency,
+  toMinorCurrencyUnits,
   validateBusinessProfile,
   validateCatalogItem,
   type BusinessProfile,
@@ -47,11 +51,29 @@ test('accepts a custom service business without a predefined category', () => {
   assert.equal(validateBusinessProfile(profile).valid, true);
 });
 
-test('rejects invalid currency and missing owner membership', () => {
-  const invalid = { ...profile, currency: 'EUR', memberUids: [] } as unknown as BusinessProfile;
-  const result = validateBusinessProfile(invalid);
+test('accepts supported international ISO currencies and rejects invalid codes', () => {
+  assert.equal(validateBusinessProfile({ ...profile, currency: 'EUR' }).valid, true);
+  assert.equal(validateBusinessProfile({ ...profile, currency: 'JPY' }).valid, true);
+  assert.equal(validateBusinessProfile({ ...profile, currency: 'BHD' }).valid, true);
+  assert.equal(validateBusinessProfile({ ...profile, currency: 'EURO' }).valid, false);
+  assert.equal(isSupportedCurrency('EUR'), true);
+  assert.equal(isSupportedCurrency('bad'), false);
+});
+
+test('requires owner membership in the business profile', () => {
+  const result = validateBusinessProfile({ ...profile, memberUids: [] });
   assert.equal(result.valid, false);
-  assert.equal(result.errors.length, 2);
+  assert.equal(result.errors.length, 1);
+});
+
+test('stores and formats currency using ISO minor-unit precision', () => {
+  assert.equal(getCurrencyFractionDigits('JPY'), 0);
+  assert.equal(getCurrencyFractionDigits('BDT'), 2);
+  assert.equal(getCurrencyFractionDigits('BHD'), 3);
+  assert.equal(toMinorCurrencyUnits(125, 'JPY'), 125);
+  assert.equal(toMinorCurrencyUnits(12.34, 'BDT'), 1234);
+  assert.equal(toMinorCurrencyUnits(1.234, 'BHD'), 1234);
+  assert.match(formatMinorCurrency(1234, 'BHD', 'en'), /1[.,]234/);
 });
 
 test('accepts service catalog entries without stock', () => {
