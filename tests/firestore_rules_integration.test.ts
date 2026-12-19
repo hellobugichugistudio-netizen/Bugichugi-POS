@@ -639,7 +639,7 @@ describe('Firestore Security Rules — real emulator authorization', () => {
     await assertFails(getDocs(collection(anonymousDb, 'contactInquiries')));
   });
 
-  it('allows atomic TRIAL tenant onboarding via isOnboardingTenantOwner while enforcing post-onboarding plan and EXPIRED limits', async () => {
+  it('allows atomic permanent Free Plan onboarding and rejects paid-plan selection during registration', async () => {
     const newOwnerDb = signedIn('new-owner', 'new@bistro.example');
     const batch = writeBatch(newOwnerDb);
 
@@ -653,12 +653,12 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       industryId: 'restaurant-pos',
       address: 'Gulshan, Dhaka',
       currency: 'BDT',
-      planId: 'starter',
+      planId: 'free',
       billingCycle: 'MONTHLY',
-      subscriptionStatus: 'TRIAL',
-      trialStartDate: '2026-01-01',
-      trialEndDate: '2026-01-15',
-      renewalDate: '2026-01-15',
+      subscriptionStatus: 'ACTIVE',
+      trialStartDate: '',
+      trialEndDate: '',
+      renewalDate: '',
       vatRateBps: 500,
       serviceChargeBps: 0,
       memberUids: ['new-owner'],
@@ -704,8 +704,32 @@ describe('Firestore Security Rules — real emulator authorization', () => {
     });
 
     await assertSucceeds(batch.commit());
+    const createdTenant = await getDoc(doc(newOwnerDb, 'tenants/restaurant_gamma'));
+    assert.equal(createdTenant.data()?.planId, 'free');
+    assert.equal(createdTenant.data()?.subscriptionStatus, 'ACTIVE');
+    assert.equal(createdTenant.data()?.trialStartDate, '');
+    assert.equal(createdTenant.data()?.trialEndDate, '');
+    assert.equal(createdTenant.data()?.renewalDate, '');
 
-    // Post-onboarding on starter plan: isOnboardingTenantOwner is now false, so creating a supplier on ACTIVE starter would fail;
+    const paidAttemptDb = signedIn('paid-attempt', 'paid@bistro.example');
+    const paidAttempt = writeBatch(paidAttemptDb);
+    paidAttempt.set(doc(paidAttemptDb, 'tenants/restaurant_paid_attempt'), {
+      id: 'restaurant_paid_attempt', name: 'Paid Attempt', ownerUid: 'paid-attempt',
+      ownerName: 'Paid Owner', email: 'paid@bistro.example', phone: '+8801700000022',
+      industryId: 'restaurant-pos', address: 'Dhaka', currency: 'BDT', planId: 'starter',
+      billingCycle: 'MONTHLY', subscriptionStatus: 'ACTIVE', trialStartDate: '', trialEndDate: '', renewalDate: '',
+      vatRateBps: 500, serviceChargeBps: 0, memberUids: ['paid-attempt'],
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    paidAttempt.set(doc(paidAttemptDb, 'tenants/restaurant_paid_attempt/members/paid-attempt'), {
+      uid: 'paid-attempt', tenantId: 'restaurant_paid_attempt', ownerUid: 'paid-attempt',
+      name: 'Paid Owner', email: 'paid@bistro.example', phone: '+8801700000022', role: 'OWNER',
+      isActive: true, shift: 'Day', todayAttendance: 'PRESENT',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await assertFails(paidAttempt.commit());
+
+    // Post-onboarding: isOnboardingTenantOwner is now false, so further onboarding-only supplier writes are blocked;
     // EXPIRED tenants are likewise blocked from catalog writes and cannot re-trigger isOnboardingTenantOwner.
     const expiredDb = signedIn('owner-expired', 'expired@example.com');
     await assertSucceeds(getDoc(doc(expiredDb, 'tenants/restaurant_expired')));
