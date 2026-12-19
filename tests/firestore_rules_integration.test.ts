@@ -490,6 +490,14 @@ describe('Firestore Security Rules — real emulator authorization', () => {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }));
+    await assertSucceeds(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/businessProfiles/primary'), {
+      currency: 'EUR',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(ownerDb, 'tenants/restaurant_alpha/businessProfiles/primary'), {
+      currency: 'EURO',
+      updatedAt: serverTimestamp(),
+    }));
 
     await assertSucceeds(setDoc(doc(ownerDb, 'tenants/restaurant_alpha/businessCategories/creative-services'), {
       id: 'creative-services',
