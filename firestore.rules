@@ -239,7 +239,7 @@ service cloud.firestore {
         && (data.categoryId == null || (data.categoryId is string && data.categoryId.size() <= 128))
         && data.customCategoryName is string && data.customCategoryName.size() <= 100
         && isValidBusinessModel(data.businessModel)
-        && data.currency is string && data.currency.matches('^[A-Z]{3}
+        && data.currency is string && data.currency.size() == 3 && data.currency.matches("^[A-Z][A-Z][A-Z]")
         && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 80
         && data.vatRateBps is int && data.vatRateBps >= 0 && data.vatRateBps <= 30000
         && data.serviceChargeBps is int && data.serviceChargeBps >= 0 && data.serviceChargeBps <= 30000
