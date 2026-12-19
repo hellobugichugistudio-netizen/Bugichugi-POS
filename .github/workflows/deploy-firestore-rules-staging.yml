@@ -85,6 +85,19 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_STAGING_SERVICE_ACCOUNT }}
 
+      - name: Install gcloud and verify WIF token exchange
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: bugichugi-pos-staging
+
+      - name: Verify Google access token from WIF credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+          gcloud auth print-access-token >/dev/null
+          echo "WIF token exchange succeeded."
+
       - name: Deploy Firestore rules to staging only
         shell: bash
         run: |
@@ -99,7 +112,8 @@ jobs:
             if npx --yes firebase-tools@15.40.0 deploy \
               --only firestore:rules \
               --project bugichugi-pos-staging \
-              --non-interactive; then
+              --non-interactive \
+              --debug; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
