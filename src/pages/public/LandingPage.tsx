@@ -49,8 +49,8 @@ export function LandingPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="BUGICHUGI POS — Offline-First Business POS & Management Platform"
-        description="Business Never Stops. One Platform. Every Business. Offline-first Restaurant POS with recipe inventory and Kitchen Display workflows by BUGICHUGI DIGITAL. Additional industry modules are on the roadmap."
+        title="BUGICHUGI POS — One Platform. Smarter Business."
+        description="Manage your business smarter with BUGICHUGI POS. Start free with a flexible business POS and management workspace. AI capabilities are in development by BUGICHUGI DIGITAL."
         path="/"
         jsonLd={HOME_JSON_LD}
       />
@@ -72,14 +72,14 @@ export function LandingPage() {
               </div>
 
               <h1 className="font-display font-bold tracking-tight text-neutral-950 dark:text-white leading-[1.06] text-[clamp(2.35rem,4.5vw,3.85rem)] [text-wrap:balance]">
-                Business Never Stops.
+                One Platform.
                 <span className="block text-neutral-500 dark:text-neutral-400 font-semibold mt-1 text-[clamp(1.5rem,2.6vw,2.25rem)]">
-                  One Platform. Every Business.
+                  Smarter Business.
                 </span>
               </h1>
 
               <p className="text-base sm:text-lg text-neutral-600 dark:text-neutral-300 leading-relaxed max-w-xl">
-                An offline-first business POS and operational management platform designed to unify billing, recipe-level inventory, kitchen workflows, customer ledgers, and upcoming AI intelligence—beginning with live Restaurant POS.
+                Manage supported sales, products, services and business records in one flexible workspace—with a free-to-start approach and a clear path to smarter, AI-assisted decisions.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -99,9 +99,9 @@ export function LandingPage() {
               </div>
 
               <div className="pt-5 border-t border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-neutral-600 dark:text-neutral-400">
-                <div>Works offline via IndexedDB</div>
-                <div>Restaurant POS current focus</div>
-                <div>BDT (৳) minor-unit ledger</div>
+                <div>Selected offline-first workflows</div>
+                <div>Flexible business workspace</div>
+                <div>AI capabilities in development</div>
               </div>
             </div>
 
@@ -184,13 +184,13 @@ export function LandingPage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-12 items-start">
             <div className="lg:col-span-6 space-y-5">
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#A78BFA]">
-                Primary Operational Advantage
+                Selected Operational Advantage
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
                 Your Business Doesn&apos;t Stop When the Internet Does.
               </h2>
               <p className="text-sm sm:text-base text-neutral-300 leading-relaxed">
-                Menus, categories, tables, and tax settings stay cached inside browser IndexedDB storage. During network drops, counter staff continue taking orders and recording manual counter tenders locally—while pending sync markers keep status completely transparent.
+                Selected POS data and workflows are designed to remain usable during connectivity interruptions. Cloud-dependent actions, cross-device updates and payment verification still require a connection. Check sync status before assuming an offline action is complete across devices.
               </p>
               <div className="pt-2">
                 <Link
@@ -242,7 +242,7 @@ export function LandingPage() {
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
               <div className="max-w-2xl space-y-3">
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  AI Intelligence Roadmap · Coming Soon
+                  AI-Powered Direction · Coming Soon
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
                   Don&apos;t Just Manage Your Business. Understand It.
@@ -436,17 +436,17 @@ export function LandingPage() {
                   Transparent Pricing · Commercial Preview
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
-                  Why Pay More to Manage Your Business?
+                  Start Free. Upgrade Only When You Need More.
                 </h2>
                 <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Proposed launch tiers designed for growing businesses in Bangladesh. Self-serve online billing checkout is not yet enabled—new accounts start inside a 14-day trial workspace.
+                  Proposed launch tiers designed for growing businesses in Bangladesh. Self-serve online billing checkout is not yet enabled—new accounts start inside a free-to-start workspace.
                 </p>
               </div>
               <Link
                 to="/pricing"
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA] whitespace-nowrap"
               >
-                View All Plans &amp; Matrix
+                Explore Free-to-Start Access
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -610,7 +610,7 @@ export function LandingPage() {
               Your Business Deserves a Smarter Way to Grow.
             </h2>
             <p className="text-sm sm:text-base text-neutral-300 max-w-2xl mx-auto leading-relaxed">
-              Launch a 14-day free trial Restaurant POS workspace today or schedule a guided product walkthrough with the BUGICHUGI DIGITAL team.
+              Start with the tools available today. Upgrade only when you need more as the platform grows.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <Link
