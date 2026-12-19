@@ -10,6 +10,7 @@ import {
   saveUniversalCatalogCategory,
   saveUniversalCatalogItem,
 } from '../../services/universalBusiness';
+import { formatMinorCurrency, getCurrencyFractionDigits, toMinorCurrencyUnits } from '../../types/universalBusiness';
 import type {
   BusinessModel,
   BusinessProfile,
@@ -38,7 +39,7 @@ export function UniversalBusinessPage() {
   const [businessName, setBusinessName] = useState(tenant?.name || '');
   const [businessCategory, setBusinessCategory] = useState('');
   const [businessModel, setBusinessModel] = useState<BusinessModel>('HYBRID');
-  const [currency, setCurrency] = useState<'BDT' | 'USD'>((tenant?.currency === 'USD' ? 'USD' : 'BDT'));
+  const [currency, setCurrency] = useState<string>(/^[A-Z]{3}$/.test(tenant?.currency || '') ? tenant!.currency : 'BDT');
   const [vatPercent, setVatPercent] = useState(String((tenant?.vatRateBps || 0) / 100));
   const [servicePercent, setServicePercent] = useState(String((tenant?.serviceChargeBps || 0) / 100));
   const [itemKind, setItemKind] = useState<'PRODUCT' | 'SERVICE'>('PRODUCT');
@@ -82,7 +83,7 @@ export function UniversalBusinessPage() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const currencySymbol = currency === 'BDT' ? '৳' : '$';
+  const currencyDigits = useMemo(() => { try { return getCurrencyFractionDigits(currency); } catch { return 2; } }, [currency]);
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
 
   async function handleSaveBusiness(event: React.FormEvent<HTMLFormElement>) {
@@ -99,7 +100,7 @@ export function UniversalBusinessPage() {
         categoryId: null,
         customCategoryName: businessCategory.trim(),
         businessModel,
-        currency,
+        currency: currency.trim().toUpperCase(),
         timezone: profile?.timezone || 'Asia/Dhaka',
         vatRateBps: Math.round(Number(vatPercent || 0) * 100),
         serviceChargeBps: Math.round(Number(servicePercent || 0) * 100),
@@ -127,8 +128,8 @@ export function UniversalBusinessPage() {
         await saveUniversalCatalogCategory(category);
         categoryId = category.id;
       }
-      const price = Math.round(Number(itemPrice) * 100);
-      const cost = itemCost.trim() ? Math.round(Number(itemCost) * 100) : null;
+      const price = toMinorCurrencyUnits(Number(itemPrice), currency);
+      const cost = itemCost.trim() ? toMinorCurrencyUnits(Number(itemCost), currency) : null;
       const item: UniversalCatalogItem = {
         id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: user.id, memberUids: [user.id],
         kind: itemKind, categoryId, name: itemName.trim(), description: itemDescription.trim(), sku: '',
@@ -181,7 +182,7 @@ export function UniversalBusinessPage() {
             <Field label="Business name"><input className={inputClass} required maxLength={140} value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Your Business Name" /></Field>
             <Field label="Business category (custom)"><input className={inputClass} value={businessCategory} onChange={(e) => setBusinessCategory(e.target.value)} maxLength={100} placeholder="e.g. Retail, consultancy, salon, repair shop…" /></Field>
             <div><span className={labelClass}>What do you sell?</span><div className="grid gap-2 sm:grid-cols-3">{([{value:'PRODUCT',title:'Products',desc:'Physical or digital goods'},{value:'SERVICE',title:'Services',desc:'Work, time or expertise'},{value:'HYBRID',title:'Both',desc:'Products and services'}] as const).map((option) => <button key={option.value} type="button" onClick={() => setBusinessModel(option.value)} className={`rounded-xl border p-3 text-left transition ${businessModel === option.value ? 'border-violet-500 bg-violet-50 ring-1 ring-violet-200 dark:bg-violet-950/30 dark:ring-violet-900' : 'border-neutral-200 hover:border-neutral-300 dark:border-neutral-700'}`}><span className="block text-sm font-bold">{option.title}</span><span className="mt-1 block text-[11px] text-neutral-500">{option.desc}</span></button>)}</div></div>
-            <div className="grid gap-4 sm:grid-cols-2"><Field label="Currency"><select className={inputClass} value={currency} onChange={(e) => setCurrency(e.target.value as 'BDT' | 'USD')}><option value="BDT">BDT — Bangladeshi Taka</option><option value="USD">USD — US Dollar</option></select></Field><Field label="Timezone"><input className={inputClass} value="Asia/Dhaka" readOnly /></Field></div>
+            <div className="grid gap-4 sm:grid-cols-2"><Field label="Currency (ISO 4217)"><input className={inputClass} required minLength={3} maxLength={3} pattern="[A-Za-z]{3}" value={currency} disabled={items.length > 0} onChange={(e) => setCurrency(e.target.value.toUpperCase())} placeholder="BDT" /><span className="mt-1 block text-[10px] text-neutral-500">Use a three-letter code, e.g. BDT, USD, EUR, JPY or BHD. Currency locks after catalog items exist.</span></Field><Field label="Timezone"><input className={inputClass} value="Asia/Dhaka" readOnly /></Field></div>
           </section>
           <section className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
             <div><h2 className="font-display text-lg font-bold">Tax & charges</h2><p className="mt-1 text-xs text-neutral-500">Set percentages to apply in billing workflows.</p></div>
@@ -200,14 +201,14 @@ export function UniversalBusinessPage() {
             <Field label="Description (optional)"><textarea className={inputClass} rows={2} maxLength={600} value={itemDescription} onChange={(e) => setItemDescription(e.target.value)} placeholder="Short details…" /></Field>
             <Field label="Category (optional)"><select className={inputClass} value={itemCategory} onChange={(e) => setItemCategory(e.target.value)}><option value="">No category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
             <Field label="Or create a new category"><input className={inputClass} value={newCategory} onChange={(e) => setNewCategory(e.target.value)} maxLength={100} placeholder="New category name" /></Field>
-            <div className="grid grid-cols-2 gap-3"><Field label={`Selling price (${currencySymbol})`}><input className={inputClass} type="number" required min="0" step="0.01" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /></Field><Field label={`Cost price (${currencySymbol})`}><input className={inputClass} type="number" min="0" step="0.01" value={itemCost} onChange={(e) => setItemCost(e.target.value)} /></Field></div>
+            <div className="grid grid-cols-2 gap-3"><Field label={`Selling price (${currencySymbol})`}><input className={inputClass} type="number" required min="0" step={1 / (10 ** currencyDigits)} value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /></Field><Field label={`Cost price (${currencySymbol})`}><input className={inputClass} type="number" min="0" step={1 / (10 ** currencyDigits)} value={itemCost} onChange={(e) => setItemCost(e.target.value)} /></Field></div>
             <div className="grid grid-cols-2 gap-3"><Field label="Unit"><input className={inputClass} value={itemUnit} onChange={(e) => setItemUnit(e.target.value)} placeholder="piece, hour, visit…" /></Field>{itemKind === 'PRODUCT' && <Field label="Track stock"><select className={inputClass} value={trackStock ? 'yes' : 'no'} onChange={(e) => setTrackStock(e.target.value === 'yes')}><option value="no">No stock tracking</option><option value="yes">Track stock</option></select></Field>}</div>
             {itemKind === 'PRODUCT' && trackStock && <Field label="Opening stock"><input className={inputClass} type="number" min="0" step="0.001" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
             <button type="submit" disabled={saving || !itemName.trim() || itemPrice === ''} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><CirclePlus className="h-4 w-4" />{saving ? 'Saving…' : 'Add to catalog'}</button>
           </form>
           <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Your catalog</h2><p className="mt-1 text-xs text-neutral-500">{activeItems.length} active items</p></div><span className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">{currency}</span></div>
-            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{currencySymbol}{(item.sellingPriceMinor / 100).toFixed(2)}</div></div>)}</div>}
+            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{formatMinorCurrency(item.sellingPriceMinor, currency, undefined)}</div></div>)}</div>}
             <div className="mt-5 rounded-xl bg-violet-50 p-3 text-xs leading-5 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200">Catalog items are saved in the universal tenant-scoped collection. They are not yet connected to the existing restaurant POS counter or invoice flow.</div>
           </section>
         </div>
