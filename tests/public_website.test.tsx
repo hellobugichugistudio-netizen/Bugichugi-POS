@@ -62,7 +62,7 @@ describe('Public BUGICHUGI POS Website', () => {
     );
 
     expect(screen.getByText(/BUGICHUGI DIGITAL PRESENTS/i)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /One Platform\. Smarter Business\./i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /One Platform\.Smarter Business\./i })).toBeInTheDocument();
     expect(screen.getByText(/Start Free\. Upgrade Only When You Need More\./i)).toBeInTheDocument();
     expect(screen.getByText(/Your Business Doesn't Stop When the Internet Does\./i)).toBeInTheDocument();
     expect(screen.getByText(/Different Businesses\. One Platform in Progress\./i)).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe('Public BUGICHUGI POS Website', () => {
 
     const searchInput = screen.getByLabelText(/Search FAQ questions/i);
     fireEvent.change(searchInput, { target: { value: 'offline' } });
-    expect(screen.getByText(/Does it really work when my restaurant internet disconnects\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Does BUGICHUGI POS work without an internet connection\?/i)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Rahim Uddin' } });
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: 'rahim@example.com' } });
