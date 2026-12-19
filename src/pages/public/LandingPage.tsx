@@ -355,7 +355,7 @@ export function LandingPage() {
                 {
                   step: '03',
                   title: 'Start Selling & Growing',
-                  desc: 'Run dine-in and takeaway billing online or offline while syncing inventory and revenue cleanly.',
+                  desc: 'Start using the supported tools in your workspace and review sync status for any offline activity.',
                 },
               ].map((item) => (
                 <div key={item.step} className="p-6 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113] space-y-3">
