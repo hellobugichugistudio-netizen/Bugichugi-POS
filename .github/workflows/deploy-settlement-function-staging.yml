@@ -3,7 +3,7 @@ name: Deploy Settlement Function (Staging Only)
 on:
   push:
     branches:
-      - staging/deploy-settlement-function
+      - feature/universal-business-platform
   workflow_dispatch:
     inputs:
       confirm_staging:
@@ -23,7 +23,7 @@ jobs:
   deploy-staging-settlement:
     name: Build and deploy settlement Cloud Function to staging
     if: >-
-      github.ref == 'refs/heads/staging/deploy-settlement-function' &&
+      github.ref == 'refs/heads/feature/universal-business-platform' &&
       (github.event_name == 'push' || inputs.confirm_staging == 'DEPLOY-STAGING')
     runs-on: ubuntu-latest
     environment: staging
@@ -33,16 +33,16 @@ jobs:
       ALLOWED_ORIGINS: https://bugichugipos-kkcllkzx4-hellobugichugistudio-netizen.vercel.app,https://bugichugipos-git-integratio-f3b011-hellobugichugistudio-netizen.vercel.app
 
     steps:
-      - name: Checkout staging deployment branch
+      - name: Checkout authorized deployment ref
         uses: actions/checkout@v4
         with:
-          ref: staging/deploy-settlement-function
+          ref: feature/universal-business-platform
 
       - name: Enforce staging-only target
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/staging/deploy-settlement-function"
+          test "$GITHUB_REF" = "refs/heads/feature/universal-business-platform"
           test "$FIREBASE_PROJECT_ID" = "bugichugi-pos-staging"
           test "$FIRESTORE_DATABASE_ID" = "(default)"
           if [ "$FIREBASE_PROJECT_ID" = "gen-lang-client-0999744249" ]; then
