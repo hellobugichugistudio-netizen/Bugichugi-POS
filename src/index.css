@@ -4,8 +4,8 @@
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-sans: 'DM Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Noto Sans Bengali', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
@@ -15,6 +15,11 @@
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+  }
+
+  /* Bengali currency glyph fallback for ৳ across pricing, POS and registration UI. */
+  .currency-symbol {
+    font-family: 'Noto Sans Bengali', var(--font-sans);
   }
 
   .font-mono, .tabular-nums {
