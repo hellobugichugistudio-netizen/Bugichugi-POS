@@ -1,3 +1,4 @@
+# Staging-only deploy is intentionally scoped to the authorized feature branch.
 name: Deploy Settlement Function (Staging Only)
 
 on:
