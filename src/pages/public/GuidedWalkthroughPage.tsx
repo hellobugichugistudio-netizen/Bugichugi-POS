@@ -160,7 +160,7 @@ export function GuidedWalkthroughPage() {
               to="/auth/register"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 whitespace-nowrap"
             >
-              Start 14-Day Free Trial
+              Start Free
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
