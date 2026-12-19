@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Boxes, BriefcaseBusiness, CheckCircle2, CirclePlus, LoaderCircle, Package, RefreshCw, Save, Settings2, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
