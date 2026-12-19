@@ -83,7 +83,7 @@ export function SupportFaqPage() {
                 Frequently Asked Questions &amp; Support
               </h1>
               <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl">
-                Search clear answers on offline sync, BDT minor-unit billing, security boundaries, and upcoming expansion modules.
+                Search clear answers about current product capabilities, free-to-start access, offline sync boundaries, security and features in development.
               </p>
             </div>
 
@@ -197,7 +197,7 @@ export function SupportFaqPage() {
               <BookDemoContactForm
                 defaultTopic="Technical Support"
                 heading="Send a Support or Onboarding Message"
-                subheading="Include your workspace email or restaurant name so our team can assist accurately."
+                subheading="Include your workspace email and a short description of your business requirements so our team can assist accurately."
               />
             </div>
           </div>
