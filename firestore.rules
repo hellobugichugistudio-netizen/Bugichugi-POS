@@ -194,7 +194,7 @@ service cloud.firestore {
         && data.industryId is string && data.industryId.size() <= 64
         && data.address is string && data.address.size() <= 240
         && data.currency in ['BDT', 'USD']
-        && data.planId in ['starter', 'growth', 'professional', 'enterprise']
+        && data.planId in ['free', 'starter', 'growth', 'professional', 'enterprise']
         && data.billingCycle in ['MONTHLY', 'YEARLY']
         && data.subscriptionStatus in ['TRIAL', 'ACTIVE', 'SUSPENDED', 'EXPIRED']
         && data.trialStartDate is string && data.trialStartDate.size() <= 64
