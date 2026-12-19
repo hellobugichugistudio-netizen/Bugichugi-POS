@@ -1,0 +1,217 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Boxes, BriefcaseBusiness, CheckCircle2, CirclePlus, LoaderCircle, Package, RefreshCw, Save, Settings2, Wrench } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import {
+  listUniversalCatalogCategories,
+  listUniversalCatalogItems,
+  getBusinessProfile,
+  saveBusinessProfile,
+  saveUniversalCatalogCategory,
+  saveUniversalCatalogItem,
+} from '../../services/universalBusiness';
+import type {
+  BusinessModel,
+  BusinessProfile,
+  UniversalCatalogCategory,
+  UniversalCatalogItem,
+} from '../../types/universalBusiness';
+
+type Panel = 'business' | 'catalog';
+const inputClass = 'w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-3 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:ring-violet-950';
+const labelClass = 'mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300';
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block min-w-0"><span className={labelClass}>{label}</span>{children}</label>;
+}
+
+export function UniversalBusinessPage() {
+  const { user, tenant } = useAuth();
+  const [panel, setPanel] = useState<Panel>('business');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const [categories, setCategories] = useState<UniversalCatalogCategory[]>([]);
+  const [items, setItems] = useState<UniversalCatalogItem[]>([]);
+  const [businessName, setBusinessName] = useState(tenant?.name || '');
+  const [businessCategory, setBusinessCategory] = useState('');
+  const [businessModel, setBusinessModel] = useState<BusinessModel>('HYBRID');
+  const [currency, setCurrency] = useState<'BDT' | 'USD'>((tenant?.currency === 'USD' ? 'USD' : 'BDT'));
+  const [vatPercent, setVatPercent] = useState(String((tenant?.vatRateBps || 0) / 100));
+  const [servicePercent, setServicePercent] = useState(String((tenant?.serviceChargeBps || 0) / 100));
+  const [itemKind, setItemKind] = useState<'PRODUCT' | 'SERVICE'>('PRODUCT');
+  const [itemName, setItemName] = useState('');
+  const [itemDescription, setItemDescription] = useState('');
+  const [itemCategory, setItemCategory] = useState('');
+  const [newCategory, setNewCategory] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemCost, setItemCost] = useState('');
+  const [itemUnit, setItemUnit] = useState('piece');
+  const [trackStock, setTrackStock] = useState(false);
+  const [stock, setStock] = useState('0');
+
+  const refresh = useCallback(async () => {
+    if (!user?.tenantId) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [savedProfile, savedCategories, savedItems] = await Promise.all([
+        getBusinessProfile(user.tenantId),
+        listUniversalCatalogCategories(user.tenantId),
+        listUniversalCatalogItems(user.tenantId),
+      ]);
+      setProfile(savedProfile);
+      if (savedProfile) {
+        setBusinessName(savedProfile.name);
+        setBusinessCategory(savedProfile.customCategoryName || '');
+        setBusinessModel(savedProfile.businessModel);
+        setCurrency(savedProfile.currency);
+        setVatPercent(String(savedProfile.vatRateBps / 100));
+        setServicePercent(String(savedProfile.serviceChargeBps / 100));
+      }
+      setCategories(savedCategories);
+      setItems(savedItems);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load business data.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.tenantId]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const currencySymbol = currency === 'BDT' ? '৳' : '$';
+  const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
+
+  async function handleSaveBusiness(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user?.tenantId || !user.id) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      const next: BusinessProfile = {
+        id: 'primary',
+        tenantId: user.tenantId,
+        ownerUid: profile?.ownerUid || user.id,
+        memberUids: profile?.memberUids?.length ? profile.memberUids : [user.id],
+        name: businessName.trim(),
+        categoryId: null,
+        customCategoryName: businessCategory.trim(),
+        businessModel,
+        currency,
+        timezone: profile?.timezone || 'Asia/Dhaka',
+        vatRateBps: Math.round(Number(vatPercent || 0) * 100),
+        serviceChargeBps: Math.round(Number(servicePercent || 0) * 100),
+        enabledModules: profile?.enabledModules || ['BILLING', 'CUSTOMERS', 'EXPENSES', 'REPORTS', 'CATALOG'],
+      };
+      await saveBusinessProfile(next);
+      setProfile(next);
+      setNotice('Business profile saved securely to this workspace.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Business profile could not be saved.');
+    } finally { setSaving(false); }
+  }
+
+  async function handleAddItem(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user?.tenantId || !user.id) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      let categoryId = itemCategory || null;
+      if (newCategory.trim()) {
+        const category: UniversalCatalogCategory = {
+          id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: user.id, memberUids: [user.id],
+          name: newCategory.trim(), description: '', sortOrder: categories.length, isActive: true,
+        };
+        await saveUniversalCatalogCategory(category);
+        categoryId = category.id;
+      }
+      const price = Math.round(Number(itemPrice) * 100);
+      const cost = itemCost.trim() ? Math.round(Number(itemCost) * 100) : null;
+      const item: UniversalCatalogItem = {
+        id: crypto.randomUUID(), tenantId: user.tenantId, ownerUid: user.id, memberUids: [user.id],
+        kind: itemKind, categoryId, name: itemName.trim(), description: itemDescription.trim(), sku: '',
+        unit: itemUnit.trim() || 'piece', sellingPriceMinor: price, costPriceMinor: cost,
+        trackStock: itemKind === 'PRODUCT' && trackStock,
+        currentStock: itemKind === 'PRODUCT' && trackStock ? Number(stock) : null,
+        customAttributes: {}, isActive: true,
+      };
+      await saveUniversalCatalogItem(item);
+      setItems((current) => [item, ...current]);
+      if (newCategory.trim() && categoryId) {
+        setCategories((current) => [...current, { id: categoryId!, tenantId: user.tenantId!, ownerUid: user.id, memberUids: [user.id], name: newCategory.trim(), description: '', sortOrder: current.length, isActive: true }]);
+      }
+      setItemName(''); setItemDescription(''); setItemPrice(''); setItemCost(''); setNewCategory(''); setStock('0');
+      setNotice(itemKind === 'PRODUCT' ? 'Product added to your catalog.' : 'Service added to your catalog.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Catalog item could not be saved.');
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300"><Settings2 className="h-3.5 w-3.5" /> Universal workspace</div>
+          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Business setup & catalog</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-500">Configure your business your way. Manage products, services, or both from one flexible workspace.</p>
+        </div>
+        <button type="button" onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs font-semibold hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><BriefcaseBusiness className="h-4 w-4" /> Business profile</div><div className="mt-2 text-lg font-bold">{profile ? 'Configured' : 'Not configured'}</div><div className="mt-1 text-[11px] text-neutral-500">Custom category · currency · tax</div></div>
+        <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><Boxes className="h-4 w-4" /> Catalog items</div><div className="mt-2 text-lg font-bold tabular-nums">{activeItems.length}</div><div className="mt-1 text-[11px] text-neutral-500">Products and services</div></div>
+        <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><Wrench className="h-4 w-4" /> Business model</div><div className="mt-2 text-lg font-bold">{profile?.businessModel || businessModel}</div><div className="mt-1 text-[11px] text-neutral-500">Change this any time</div></div>
+      </div>
+
+      <div className="flex gap-2 border-b border-neutral-200 dark:border-neutral-800">
+        <button type="button" onClick={() => { setPanel('business'); setError(''); setNotice(''); }} className={`border-b-2 px-3 py-3 text-sm font-semibold ${panel === 'business' ? 'border-violet-600 text-violet-700 dark:text-violet-300' : 'border-transparent text-neutral-500'}`}>Business setup</button>
+        <button type="button" onClick={() => { setPanel('catalog'); setError(''); setNotice(''); }} className={`border-b-2 px-3 py-3 text-sm font-semibold ${panel === 'catalog' ? 'border-violet-600 text-violet-700 dark:text-violet-300' : 'border-transparent text-neutral-500'}`}>Universal catalog</button>
+      </div>
+
+      {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">{error}</div>}
+      {notice && <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</div>}
+
+      {loading ? <div className="flex items-center gap-2 py-16 text-sm text-neutral-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading workspace data…</div> : panel === 'business' ? (
+        <form onSubmit={(event) => void handleSaveBusiness(event)} className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+          <section className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
+            <div><h2 className="font-display text-lg font-bold">Your business identity</h2><p className="mt-1 text-xs text-neutral-500">No industry template is required. Enter the category that describes your business.</p></div>
+            <Field label="Business name"><input className={inputClass} required maxLength={140} value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Your Business Name" /></Field>
+            <Field label="Business category (custom)"><input className={inputClass} value={businessCategory} onChange={(e) => setBusinessCategory(e.target.value)} maxLength={100} placeholder="e.g. Retail, consultancy, salon, repair shop…" /></Field>
+            <div><span className={labelClass}>What do you sell?</span><div className="grid gap-2 sm:grid-cols-3">{([{value:'PRODUCT',title:'Products',desc:'Physical or digital goods'},{value:'SERVICE',title:'Services',desc:'Work, time or expertise'},{value:'HYBRID',title:'Both',desc:'Products and services'}] as const).map((option) => <button key={option.value} type="button" onClick={() => setBusinessModel(option.value)} className={`rounded-xl border p-3 text-left transition ${businessModel === option.value ? 'border-violet-500 bg-violet-50 ring-1 ring-violet-200 dark:bg-violet-950/30 dark:ring-violet-900' : 'border-neutral-200 hover:border-neutral-300 dark:border-neutral-700'}`}><span className="block text-sm font-bold">{option.title}</span><span className="mt-1 block text-[11px] text-neutral-500">{option.desc}</span></button>)}</div></div>
+            <div className="grid gap-4 sm:grid-cols-2"><Field label="Currency"><select className={inputClass} value={currency} onChange={(e) => setCurrency(e.target.value as 'BDT' | 'USD')}><option value="BDT">BDT — Bangladeshi Taka</option><option value="USD">USD — US Dollar</option></select></Field><Field label="Timezone"><input className={inputClass} value="Asia/Dhaka" readOnly /></Field></div>
+          </section>
+          <section className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
+            <div><h2 className="font-display text-lg font-bold">Tax & charges</h2><p className="mt-1 text-xs text-neutral-500">Set percentages to apply in billing workflows.</p></div>
+            <Field label="VAT / tax rate (%)"><input className={inputClass} type="number" min="0" max="300" step="0.01" value={vatPercent} onChange={(e) => setVatPercent(e.target.value)} /></Field>
+            <Field label="Service charge (%)"><input className={inputClass} type="number" min="0" max="300" step="0.01" value={servicePercent} onChange={(e) => setServicePercent(e.target.value)} /></Field>
+            <div className="rounded-xl bg-neutral-50 p-4 text-xs leading-5 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300">Your core workspace is free. This setup currently saves the business profile and tax defaults; it does not yet change the legacy restaurant billing calculations.</div>
+            <button type="submit" disabled={saving || !businessName.trim()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><Save className="h-4 w-4" />{saving ? 'Saving…' : 'Save business setup'}</button>
+          </section>
+        </form>
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+          <form onSubmit={(event) => void handleAddItem(event)} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
+            <div><h2 className="font-display text-lg font-bold">Add catalog item</h2><p className="mt-1 text-xs text-neutral-500">Create a product or service with a price and optional cost.</p></div>
+            <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => { setItemKind('PRODUCT'); setTrackStock(false); }} className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${itemKind === 'PRODUCT' ? 'border-violet-500 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-neutral-200 dark:border-neutral-700'}`}><Package className="mr-2 inline h-4 w-4" />Product</button><button type="button" onClick={() => { setItemKind('SERVICE'); setTrackStock(false); }} className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${itemKind === 'SERVICE' ? 'border-violet-500 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-neutral-200 dark:border-neutral-700'}`}><Wrench className="mr-2 inline h-4 w-4" />Service</button></div>
+            <Field label="Name"><input className={inputClass} required maxLength={140} value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder={itemKind === 'PRODUCT' ? 'e.g. Wireless keyboard' : 'e.g. Consultation'} /></Field>
+            <Field label="Description (optional)"><textarea className={inputClass} rows={2} maxLength={600} value={itemDescription} onChange={(e) => setItemDescription(e.target.value)} placeholder="Short details…" /></Field>
+            <Field label="Category (optional)"><select className={inputClass} value={itemCategory} onChange={(e) => setItemCategory(e.target.value)}><option value="">No category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
+            <Field label="Or create a new category"><input className={inputClass} value={newCategory} onChange={(e) => setNewCategory(e.target.value)} maxLength={100} placeholder="New category name" /></Field>
+            <div className="grid grid-cols-2 gap-3"><Field label={`Selling price (${currencySymbol})`}><input className={inputClass} type="number" required min="0" step="0.01" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /></Field><Field label={`Cost price (${currencySymbol})`}><input className={inputClass} type="number" min="0" step="0.01" value={itemCost} onChange={(e) => setItemCost(e.target.value)} /></Field></div>
+            <div className="grid grid-cols-2 gap-3"><Field label="Unit"><input className={inputClass} value={itemUnit} onChange={(e) => setItemUnit(e.target.value)} placeholder="piece, hour, visit…" /></Field>{itemKind === 'PRODUCT' && <Field label="Track stock"><select className={inputClass} value={trackStock ? 'yes' : 'no'} onChange={(e) => setTrackStock(e.target.value === 'yes')}><option value="no">No stock tracking</option><option value="yes">Track stock</option></select></Field>}</div>
+            {itemKind === 'PRODUCT' && trackStock && <Field label="Opening stock"><input className={inputClass} type="number" min="0" step="0.001" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
+            <button type="submit" disabled={saving || !itemName.trim() || itemPrice === ''} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><CirclePlus className="h-4 w-4" />{saving ? 'Saving…' : 'Add to catalog'}</button>
+          </form>
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Your catalog</h2><p className="mt-1 text-xs text-neutral-500">{activeItems.length} active items</p></div><span className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">{currency}</span></div>
+            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{currencySymbol}{(item.sellingPriceMinor / 100).toFixed(2)}</div></div>)}</div>}
+            <div className="mt-5 rounded-xl bg-violet-50 p-3 text-xs leading-5 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200">Catalog items are saved in the universal tenant-scoped collection. They are not yet connected to the existing restaurant POS counter or invoice flow.</div>
+          </section>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 text-[11px] text-neutral-400"><span>BUGICHUGI POS · Universal Business Platform · Stage 2</span><span className="inline-flex items-center gap-1">Continue setup <ArrowRight className="h-3 w-3" /></span></div>
+    </main>
+  );
+}
