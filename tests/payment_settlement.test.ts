@@ -395,10 +395,8 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     );
   });
 
-  it('persists immutable paymentLedger, prevents duplicate settlement via idempotencyKey, releases table, and awards loyalty once', async () => {
+  it('fails closed without the settlement endpoint and never falls back to client-side payment writes', async () => {
     const cashier = makeActor('CASHIER');
-
-    // Create held Dine-In tab on tbl_1 linked to cus_1
     const created = await createOrderAtomicInFirestore(cashier, 'tenant_settle_test', {
       clientUuid: 'ord_tab_uuid_1',
       orderType: 'DINE_IN',
@@ -407,99 +405,38 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
       customerId: 'cus_1',
       holdOpen: true,
       items: [{ productId: 'prd_biryani', quantity: 1 }],
+      payments: [{ method: 'CASH', amountMinor: 44000 }],
     });
 
     assert.equal(created.status, 'OPEN');
     assert.equal(created.totalMinor, 44000);
+    const orderPath = `tenants/tenant_settle_test/orders/${created.orderId}`;
+    const orderBefore = mem.store.get(orderPath)!;
+    assert.equal(orderBefore.paidMinor, 0);
+    assert.equal(orderBefore.changeMinor, 0);
+    assert.deepEqual(orderBefore.payments, []);
+    assert.equal(orderBefore.paymentStatus, 'UNPAID');
+    assert.equal(orderBefore.loyaltyAwarded, false);
+    assert.equal(mem.store.get('tenants/tenant_settle_test/tables/tbl_1')?.status, 'OCCUPIED');
+
+    await assert.rejects(
+      () => handleFirestoreRequest(
+        `/pos/orders/${created.orderId}/settle`,
+        { method: 'POST', body: JSON.stringify({
+          idempotencyKey: 'stl_missing_endpoint',
+          payments: [{ method: 'CASH', amountMinor: 44000, reference: '' }],
+        }) },
+        cashier
+      ),
+      (err: unknown) => (err as { status?: number })?.status === 503
+    );
+
+    assert.deepEqual(mem.store.get(orderPath)?.payments, []);
+    assert.equal(mem.store.get(orderPath)?.paidMinor, 0);
     assert.equal(mem.store.get('tenants/tenant_settle_test/tables/tbl_1')?.status, 'OCCUPIED');
     assert.equal(mem.store.get('tenants/tenant_settle_test/customers/cus_1')?.loyaltyPoints, 10);
-
-    // Partial settlement via offline sync queue (SETTLE_ORDER)
-    const partialRes = await handleFirestoreRequest<{
-      ok: boolean;
-      status: string;
-      paymentStatus: string;
-      paidMinor: number;
-      deduplicated: boolean;
-    }>(
-      '/sync',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          type: 'SETTLE_ORDER',
-          clientUuid: 'sync_stl_part_1',
-          payload: {
-            orderId: 'ord_tab_uuid_1',
-            idempotencyKey: 'stl_part_key_1',
-            payments: [{ method: 'BKASH', amountMinor: 20000, reference: 'BK-001' }],
-          },
-        }),
-      },
-      cashier
-    );
-
-    assert.equal(partialRes.ok, true);
-    assert.equal(partialRes.status, 'OPEN');
-    assert.equal(partialRes.paymentStatus, 'PARTIALLY_PAID');
-    assert.equal(partialRes.paidMinor, 20000);
-    assert.equal(mem.store.get('tenants/tenant_settle_test/customers/cus_1')?.loyaltyPoints, 10);
-
-    // Replaying exact same idempotencyKey MUST deduplicate without double-adding paidMinor or ledger
-    const replayRes = await handleFirestoreRequest<{
-      ok: boolean;
-      deduplicated: boolean;
-      paidMinor: number;
-    }>(
-      `/pos/orders/${created.orderId}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotencyKey: 'stl_part_key_1',
-          payments: [{ method: 'BKASH', amountMinor: 20000, reference: 'BK-001' }],
-        }),
-      },
-      cashier
-    );
-    assert.equal(replayRes.deduplicated, true);
-    assert.equal(replayRes.paidMinor, 20000);
-
-    // Finalize remaining 24000 minor with CASH (30000 tendered -> 6000 change)
-    const finalRes = await handleFirestoreRequest<{
-      ok: boolean;
-      status: string;
-      paymentStatus: string;
-      paidMinor: number;
-      changeMinor: number;
-    }>(
-      `/pos/orders/${created.orderId}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotencyKey: 'stl_final_key_2',
-          payments: [{ method: 'CASH', amountMinor: 30000, reference: '' }],
-        }),
-      },
-      cashier
-    );
-
-    assert.equal(finalRes.status, 'PAID');
-    assert.equal(finalRes.paymentStatus, 'PAID');
-    assert.equal(finalRes.paidMinor, 50000);
-    assert.equal(finalRes.changeMinor, 6000);
-
-    // Table must now be released and loyalty points awarded ONCE (+4 => 14)
-    assert.equal(mem.store.get('tenants/tenant_settle_test/tables/tbl_1')?.status, 'AVAILABLE');
-    assert.equal(mem.store.get('tenants/tenant_settle_test/customers/cus_1')?.loyaltyPoints, 14);
-
-    // Payment ledger must have exactly 2 entries, both marked MANUAL_RECORDED (never VERIFIED)
-    const ledgerDocs = Array.from(mem.store.entries())
-      .filter(([k]) => k.startsWith('tenants/tenant_settle_test/paymentLedger/'))
-      .map(([, v]) => v);
-    assert.equal(ledgerDocs.length, 2);
-    for (const entry of ledgerDocs) {
-      assert.equal(entry.verificationStatus, 'MANUAL_RECORDED');
-      assert.notEqual(entry.verificationStatus, 'VERIFIED');
-    }
+    assert.equal(Array.from(mem.store.keys()).filter((key) => key.startsWith('tenants/tenant_settle_test/paymentLedger/')).length, 0);
+    assert.equal(Array.from(mem.store.keys()).filter((key) => key.startsWith('tenants/tenant_settle_test/settlementRequests/')).length, 0);
   });
 
   it('denies KITCHEN_STAFF from settling payments', async () => {
@@ -530,15 +467,26 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     );
   });
 
-  it('enforces auth verification, tenant checks, and fail-closed webhook guard in functions/src/index.ts', () => {
+  it('enforces auth verification, transaction read-before-write ordering, tenant checks, and fail-closed configuration', () => {
     const fnPath = path.resolve(process.cwd(), 'functions/src/index.ts');
     const fnSource = fs.readFileSync(fnPath, 'utf8');
     assert.match(fnSource, /verifyIdToken\(token,\s*true\)/);
     assert.match(fnSource, /decoded\.email_verified !== true/);
     assert.match(fnSource, /settlementRequests/);
     assert.match(fnSource, /paymentLedger/);
+    assert.match(fnSource, /if \(!DATABASE_ID\)/);
     assert.match(fnSource, /status\(501\)/);
     assert.match(fnSource, /Live bKash\/Nagad merchant gateway credentials and HMAC webhook secrets are not yet provisioned/);
+    const readsComplete = fnSource.indexOf('// All transaction reads are complete.');
+    const firstWrite = fnSource.indexOf('for (const entry of ledgerWrites) tx.set');
+    const customerRead = fnSource.indexOf('custSnap = await tx.get');
+    const tableRead = fnSource.indexOf('const tableSnap = tableRef ? await tx.get(tableRef) : null;');
+    assert.ok(customerRead > 0 && customerRead < readsComplete && readsComplete < firstWrite);
+    assert.ok(tableRead > 0 && tableRead < readsComplete && readsComplete < firstWrite);
+
+    const firestoreData = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreData.ts'), 'utf8');
+    assert.match(firestoreData, /holdOpen: payload\.holdOpen === true/);
+    assert.match(firestoreData, /Order idempotency record points to a missing order/);
   });
 
   it('creates PENDING renewal invoice + ticket for owner and activates tenant only when verified Super Admin marks PAID', async () => {

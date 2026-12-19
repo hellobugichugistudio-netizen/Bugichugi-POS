@@ -168,7 +168,8 @@ export function computeSettlementTransition(input: SettlementTransitionInput): S
   const cashChangeMinor = Math.max(0, cashTotalMinor - remainingAfterNonCash);
 
   const isFullyCovered = nextPaidMinor >= orderTotalMinor;
-  const nextOrderStatus: 'OPEN' | 'PAID' = !input.holdOpen && isFullyCovered ? 'PAID' : 'OPEN';
+  // A fully funded order must close even if the caller requested hold-open; otherwise its zero balance can never be settled again.
+  const nextOrderStatus: 'OPEN' | 'PAID' = isFullyCovered ? 'PAID' : 'OPEN';
   const nextChangeMinor = nextOrderStatus === 'PAID' ? cashChangeMinor : 0;
   const nextPaymentStatus: PaymentStatus =
     nextOrderStatus === 'PAID'

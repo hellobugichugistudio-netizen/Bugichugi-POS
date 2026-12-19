@@ -45,6 +45,7 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "@testing-library/dom": "^10.4.2"
+    "@testing-library/dom": "^10.4.2",
+    "@firebase/rules-unit-testing": "^6.0.0"
   }
 }
