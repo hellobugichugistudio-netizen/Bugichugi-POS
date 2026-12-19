@@ -538,6 +538,26 @@ describe('Firestore Security Rules — real emulator authorization', () => {
     }));
 
     await assertSucceeds(getDoc(doc(cashierDb, 'tenants/restaurant_alpha/catalogItems/service-website')));
+    await assertFails(setDoc(doc(ownerDb, 'tenants/restaurant_alpha/catalogItems/product-in-service-business'), {
+      id: 'product-in-service-business',
+      tenantId: 'restaurant_alpha',
+      ownerUid: 'owner-alpha',
+      memberUids: ['owner-alpha'],
+      kind: 'PRODUCT',
+      categoryId: null,
+      name: 'Not allowed product',
+      description: '',
+      sku: '',
+      unit: 'piece',
+      sellingPriceMinor: 100,
+      costPriceMinor: null,
+      trackStock: false,
+      currentStock: null,
+      customAttributes: {},
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
     await assertFails(setDoc(doc(cashierDb, 'tenants/restaurant_alpha/catalogItems/cashier-spoof'), {
       id: 'cashier-spoof',
       tenantId: 'restaurant_alpha',
