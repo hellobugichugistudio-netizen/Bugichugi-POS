@@ -118,3 +118,21 @@ Stage 6 — Staging pilot/release gate: preview only after confirming it uses bu
 - Confirm staging Firebase Auth provider, authorized preview hostname, default Firestore database, and restrictive rules.
 - Confirm GitHub staging Environment WIF provider and service-account secrets before any staging rules deployment.
 - No production deploy, production Firestore writes, live payment gateway changes, or production data migration in this phase.
+
+## 11. Stage 1 implementation update (2026-12-19)
+
+Implemented on `feature/universal-business-platform` and opened as draft PR #26:
+- Added `src/types/universalBusiness.ts` with BusinessProfile, BusinessCategory, UniversalCatalogCategory, UniversalCatalogItem, CustomFieldDefinition, business model/item types, runtime validators, and a legacy restaurant product adapter.
+- Added `src/services/universalBusiness.ts` with tenant-scoped Firestore read/write functions for profiles, business categories, catalog categories/items, and custom field definitions. Client-side tenant ID mismatch is rejected before writes.
+- Extended `firestore.rules` with strict shape/type validation and tenant-member read / manager-only create-update permissions for the new collections. Hard deletes are denied. Cross-tenant and invalid service-stock writes are covered by emulator tests.
+- Added `tests/universal_business_domain.test.ts` and included it in the standard Node test command.
+- Added universal collection authorization scenarios to `tests/firestore_rules_integration.test.ts`.
+
+Validation observed:
+- TypeScript typecheck and Cloud Functions typecheck completed successfully in the PR CI.
+- POS Quality Checks workflow completed successfully, including its Firestore emulator security/persistence test job.
+- Vercel Preview for the branch built successfully and returned HTTP 200.
+- Full Bugichugi POS CI run #76 was still in progress at the time of this update; do not treat it as fully signed off until all jobs complete.
+- No staging Firestore rules deployment, staging data migration, production deployment, or production data writes have been performed.
+
+Important scope note: this is the domain/repository/security foundation, not yet the user-facing onboarding/catalog UI. Stage 2 will build those screens on top of this foundation. Do not merge PR #26 until the full CI run is green and the rules diff has been reviewed.
