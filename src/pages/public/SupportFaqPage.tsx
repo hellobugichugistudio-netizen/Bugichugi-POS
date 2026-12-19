@@ -64,7 +64,7 @@ export function SupportFaqPage() {
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
         title="FAQ & Support — BUGICHUGI POS | Help Center & Contact"
-        description="Answers to common questions about BUGICHUGI POS offline resilience, Restaurant POS live capabilities, AI roadmap status, and BDT pricing previews."
+        description="Answers about BUGICHUGI POS current capabilities, free-to-start pricing direction, offline boundaries, AI development status and support."
         path="/faq"
         jsonLd={faqJsonLd}
       />
