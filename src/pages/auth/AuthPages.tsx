@@ -162,7 +162,7 @@ export function LoginPage() {
                     to="/auth/register"
                     className="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold hover:bg-violet-700"
                   >
-                    Create 14-Day Free Trial Workspace
+                    Create Free Workspace
                   </Link>
                   {!hasClaimedAdmin && normalizeEmailLower(firebaseUser?.email) === BOOTSTRAP_OWNER_EMAIL && (
                     <Link
@@ -195,7 +195,7 @@ export function LoginPage() {
                 to="/auth/register"
                 className="px-3 py-2.5 rounded-lg bg-violet-600 text-white text-xs font-semibold text-center hover:bg-violet-700 transition-colors"
               >
-                Start 14-Day Free Trial
+                Start Free
               </Link>
               <Link
                 to="/demo#book-demo"
@@ -404,7 +404,7 @@ export function WorkspaceSelectPage() {
               </div>
               <h1 className="font-display text-2xl font-bold tracking-tight mt-1">Select Cloud Workspace</h1>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Choose a verified restaurant workspace or provision a new 14-day free trial outlet.
+                Choose a verified business workspace or create a permanent free workspace.
               </p>
             </div>
             <Link
@@ -412,7 +412,7 @@ export function WorkspaceSelectPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 whitespace-nowrap self-start"
             >
               <Plus className="w-3.5 h-3.5" />
-              New Restaurant Workspace
+              New Business Workspace
             </Link>
           </div>
 
@@ -484,14 +484,14 @@ export function WorkspaceSelectPage() {
                 <Building2 className="w-7 h-7 text-neutral-400 mx-auto" />
                 <div className="text-sm font-semibold">No Restaurant Workspace Linked Yet</div>
                 <p className="text-xs text-neutral-500 max-w-md mx-auto">
-                  Start your 14-day free trial to create a dedicated Cloud Firestore restaurant workspace with menu, tables, recipes, and offline POS.
+                  Create a dedicated business workspace and start using the available POS features for free.
                 </p>
                 <Link
                   to="/auth/register"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Create 14-Day Free Trial Workspace
+                  Create Free Workspace
                 </Link>
               </div>
             ) : (
@@ -543,14 +543,14 @@ export function RegisterBusinessPage() {
     phone: '+880 ',
     industryId: 'restaurant-pos',
     address: '',
-    // Keep the existing backend trial entitlement unchanged; public registration does not select a paid plan.
-    planId: 'growth',
+    // Permanent free workspace; paid plan selection is not part of public registration.
+    planId: 'free',
     currency: 'BDT',
     billingCycle: 'MONTHLY' as 'MONTHLY' | 'YEARLY',
     vatPercent: '5',
     serviceChargePercent: '5',
     businessHours: '10:00 AM – 11:00 PM',
-    receiptFooter: 'Thank you for dining with us!',
+    receiptFooter: 'Thank you for your business!',
   });
   const [error, setError] = useState('');
 
@@ -593,7 +593,7 @@ export function RegisterBusinessPage() {
 
         <form onSubmit={(e) => void handleSubmit(e)} className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
           <div>
-            <p className="text-xs font-medium text-violet-700 dark:text-violet-400">14-Day Free Trial Onboarding (Cloud Firestore)</p>
+            <p className="text-xs font-medium text-violet-700 dark:text-violet-400">Free Workspace Setup · Cloud Firestore</p>
             <h1 className="font-display text-2xl font-bold tracking-tight mt-1">Register Your Business</h1>
             <p className="text-xs text-neutral-500 mt-1">
               {firebaseUser
@@ -694,7 +694,7 @@ export function RegisterBusinessPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium">Dine-In Service Charge (%)</label>
+              <label className="text-xs font-medium">Default Service Charge (%)</label>
               <input
                 type="number"
                 min={0}
@@ -721,7 +721,7 @@ export function RegisterBusinessPage() {
               <input
                 type="text"
                 maxLength={300}
-                placeholder="e.g. Thank you for dining with us!"
+                placeholder="e.g. Thank you for your business!"
                 value={form.receiptFooter}
                 onChange={(e) => setForm((f) => ({ ...f, receiptFooter: e.target.value }))}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
@@ -730,14 +730,14 @@ export function RegisterBusinessPage() {
           </div>
 
           <div className="p-4 rounded-lg border border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/20 space-y-1.5">
-            <div className="text-xs font-semibold text-neutral-900 dark:text-white">14-Day Trial Workspace</div>
+            <div className="text-xs font-semibold text-neutral-900 dark:text-white">Permanent Free Workspace</div>
             <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
-              Your business starts with a standard 14-day trial workspace. No paid subscription tier or price is selected or charged during registration. Commercial plan and billing terms will be agreed separately before any paid activation.
+              Your business gets a permanent free workspace with no trial countdown, expiry date, or payment required to register. Optional paid upgrades may be introduced separately; no paid plan is selected or charged during registration.
             </p>
           </div>
 
           <div className="p-3 rounded-lg bg-neutral-100 dark:bg-neutral-800/70 text-[11px] text-neutral-600 dark:text-neutral-300">
-            Note: Automated live bKash/Nagad/Card payment processing is disabled during the 14-day trial. Payments recorded at the POS counter serve as manual/reconciliation records.
+            Note: Automated live bKash/Nagad/Card payment processing is not available. Payments recorded at the POS counter serve as manual/reconciliation records.
           </div>
 
           {error && <div className="text-xs text-red-600 bg-red-50 dark:bg-red-950/40 p-3 rounded-lg">{error}</div>}
@@ -750,8 +750,8 @@ export function RegisterBusinessPage() {
             {isAuthLoading
               ? 'Provisioning Cloud Workspace...'
               : firebaseUser
-                ? 'Create Business & Start 14-Day Free Trial'
-                : 'Continue with Google & Start 14-Day Free Trial'}
+                ? 'Create Business & Start Free'
+                : 'Continue with Google & Start Free'}
           </button>
         </form>
       </div>
@@ -1099,7 +1099,7 @@ export function AccountProfilePage() {
             <input
               type="text"
               maxLength={300}
-              placeholder="Thank you for dining with us!"
+              placeholder="Thank you for your business!"
               value={storeForm.receiptFooter}
               onChange={(e) => setStoreForm((s) => ({ ...s, receiptFooter: e.target.value }))}
               className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
