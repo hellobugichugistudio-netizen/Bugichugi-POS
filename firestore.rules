@@ -223,6 +223,97 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBusinessModel(value) {
+      return value in ['PRODUCT', 'SERVICE', 'HYBRID'];
+    }
+
+    function isValidUniversalBusinessProfile(data, tenantId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'memberUids', 'name', 'categoryId', 'customCategoryName', 'businessModel', 'currency', 'timezone', 'vatRateBps', 'serviceChargeBps', 'enabledModules', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'memberUids', 'name', 'categoryId', 'customCategoryName', 'businessModel', 'currency', 'timezone', 'vatRateBps', 'serviceChargeBps', 'enabledModules', 'createdAt', 'updatedAt'])
+        && data.id == 'primary'
+        && data.tenantId == tenantId
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidUidArray(data.memberUids, 50)
+        && data.ownerUid in data.memberUids
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && (data.categoryId == null || (data.categoryId is string && data.categoryId.size() <= 128))
+        && data.customCategoryName is string && data.customCategoryName.size() <= 100
+        && isValidBusinessModel(data.businessModel)
+        && data.currency in ['BDT', 'USD']
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 80
+        && data.vatRateBps is int && data.vatRateBps >= 0 && data.vatRateBps <= 30000
+        && data.serviceChargeBps is int && data.serviceChargeBps >= 0 && data.serviceChargeBps <= 30000
+        && data.enabledModules is list && data.enabledModules.size() <= 40
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversalCategory(data, tenantId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'memberUids', 'name', 'description', 'isCustom', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'memberUids', 'name', 'description', 'isCustom', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.tenantId == tenantId
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidUidArray(data.memberUids, 50) && data.ownerUid in data.memberUids
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.isCustom is bool && data.isActive is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversalCatalogCategory(data, tenantId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'memberUids', 'name', 'description', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'memberUids', 'name', 'description', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.tenantId == tenantId
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidUidArray(data.memberUids, 50) && data.ownerUid in data.memberUids
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.sortOrder is int && data.sortOrder >= 0
+        && data.isActive is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversalCatalogItem(data, tenantId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'memberUids', 'kind', 'categoryId', 'name', 'description', 'sku', 'unit', 'sellingPriceMinor', 'costPriceMinor', 'trackStock', 'currentStock', 'customAttributes', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'memberUids', 'kind', 'categoryId', 'name', 'description', 'sku', 'unit', 'sellingPriceMinor', 'costPriceMinor', 'trackStock', 'currentStock', 'customAttributes', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.tenantId == tenantId
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidUidArray(data.memberUids, 50) && data.ownerUid in data.memberUids
+        && data.kind in ['PRODUCT', 'SERVICE']
+        && (data.categoryId == null || (data.categoryId is string && data.categoryId.size() <= 128))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.description is string && data.description.size() <= 600
+        && data.sku is string && data.sku.size() <= 64
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.sellingPriceMinor is int && data.sellingPriceMinor >= 0
+        && (data.costPriceMinor == null || (data.costPriceMinor is int && data.costPriceMinor >= 0))
+        && data.trackStock is bool
+        && (data.currentStock == null || (data.currentStock is number && data.currentStock >= 0))
+        && data.customAttributes is map
+        && data.isActive is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp
+        && (data.kind == 'PRODUCT' || (!data.trackStock && data.currentStock == null));
+    }
+
+    function isValidCustomFieldDefinition(data, tenantId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'memberUids', 'entity', 'label', 'fieldType', 'required', 'options', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'memberUids', 'entity', 'label', 'fieldType', 'required', 'options', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.tenantId == tenantId
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && isValidUidArray(data.memberUids, 50) && data.ownerUid in data.memberUids
+        && data.entity in ['BUSINESS', 'CATALOG_ITEM', 'CUSTOMER', 'SUPPLIER']
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && data.fieldType in ['TEXT', 'NUMBER', 'BOOLEAN', 'DATE', 'SELECT']
+        && data.required is bool
+        && data.options is list && data.options.size() <= 30
+        && data.isActive is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp
+        && (data.fieldType == 'SELECT' ? data.options.size() >= 1 : data.options.size() == 0);
+    }
+
     function isValidStaffInvite(data) {
       return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'tenantName', 'emailLower', 'name', 'phone', 'role', 'shift', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'tenantName', 'emailLower', 'name', 'phone', 'role', 'shift', 'status', 'invitedByUid', 'claimedUid', 'createdAt', 'updatedAt'])
@@ -791,6 +882,74 @@ service cloud.firestore {
           )
         );
       allow delete: if false;
+
+      // Universal business foundation: tenant-scoped, manager-writable collections.
+      match /businessProfiles/{profileId} {
+        allow get, list: if isValidId(tenantId) && profileId == 'primary' && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(tenantId) && profileId == 'primary' && isVerifiedUser()
+          && isTenantManager(tenantId)
+          && isValidUniversalBusinessProfile(incoming(), tenantId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && profileId == 'primary' && isVerifiedUser()
+          && isTenantManager(tenantId)
+          && isValidUniversalBusinessProfile(incoming(), tenantId)
+          && incoming().id == existing().id && incoming().tenantId == existing().tenantId
+          && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /businessCategories/{categoryId} {
+        allow get, list: if isValidId(tenantId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidUniversalCategory(incoming(), tenantId)
+          && incoming().id == categoryId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidUniversalCategory(incoming(), tenantId)
+          && incoming().id == existing().id && incoming().tenantId == existing().tenantId
+          && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /catalogCategories/{categoryId} {
+        allow get, list: if isValidId(tenantId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidUniversalCatalogCategory(incoming(), tenantId)
+          && incoming().id == categoryId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(categoryId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidUniversalCatalogCategory(incoming(), tenantId)
+          && incoming().id == existing().id && incoming().tenantId == existing().tenantId
+          && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /catalogItems/{itemId} {
+        allow get, list: if isValidId(tenantId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(tenantId) && isValidId(itemId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidUniversalCatalogItem(incoming(), tenantId)
+          && incoming().id == itemId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(itemId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidUniversalCatalogItem(incoming(), tenantId)
+          && incoming().id == existing().id && incoming().tenantId == existing().tenantId
+          && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /customFieldDefinitions/{fieldId} {
+        allow get, list: if isValidId(tenantId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(tenantId) && isValidId(fieldId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidCustomFieldDefinition(incoming(), tenantId)
+          && incoming().id == fieldId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(fieldId) && isVerifiedUser()
+          && isTenantManager(tenantId) && isValidCustomFieldDefinition(incoming(), tenantId)
+          && incoming().id == existing().id && incoming().tenantId == existing().tenantId
+          && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
 
       match /members/{memberUid} {
         allow get: if isValidId(tenantId) && isValidId(memberUid) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId) || request.auth.uid == memberUid);
