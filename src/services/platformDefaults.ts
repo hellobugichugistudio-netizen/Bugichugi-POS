@@ -10,6 +10,14 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
 
 export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
+    id: 'free',
+    name: 'Free',
+    audience: 'For businesses getting started with BUGICHUGI POS',
+    monthlyPriceMinor: 0,
+    features: ['Core POS', 'Billing', 'Business Setup', 'Basic Sales Records'],
+    limits: { branches: '1 Branch', staff: 'Basic Team Access', menuItems: 'Core Catalog', offlineSync: 'Selected Offline Workflows' },
+  },
+  {
     id: 'starter',
     name: 'Starter',
     audience: 'For single-counter cafes & quick-service outlets',

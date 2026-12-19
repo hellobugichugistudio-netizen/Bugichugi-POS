@@ -44,6 +44,7 @@ interface AdminOverviewData {
 }
 
 const PLAN_PRICES_MINOR: Record<SubscriptionPlanId, number> = {
+  free: 0,
   starter: 49900,
   growth: 99900,
   professional: 199900,

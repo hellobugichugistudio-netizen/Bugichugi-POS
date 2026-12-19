@@ -46,7 +46,7 @@ const LEGAL_COPY: Record<
   terms: {
     title: 'Terms & Conditions',
     seoTitle: 'Terms & Conditions — BUGICHUGI POS',
-    seoDescription: 'Operational terms covering trial workspaces, proposed commercial pricing previews, manual payment logging, and roadmap disclosures for BUGICHUGI POS.',
+    seoDescription: 'Operational terms covering permanent free workspaces, proposed commercial pricing previews, manual payment logging, and roadmap disclosures for BUGICHUGI POS.',
     path: '/terms',
     updated: '2026',
     sections: [

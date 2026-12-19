@@ -154,7 +154,7 @@ export function PosLayout() {
           </div>
           {tenant && (
             <div className="text-[10px] font-mono text-violet-300 truncate capitalize">
-              {tenant.planId} ·{' '}
+              {tenant.planId === 'free' ? 'Free Plan' : tenant.planId} ·{' '}
               {tenant.subscriptionStatus === 'TRIAL'
                 ? `Trial (${Math.max(0, Math.ceil((new Date(tenant.trialEndDate).getTime() - Date.now()) / 86400000))}d left)`
                 : tenant.subscriptionStatus}

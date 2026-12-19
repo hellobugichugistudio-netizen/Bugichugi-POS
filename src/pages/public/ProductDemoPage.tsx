@@ -43,7 +43,7 @@ export function ProductDemoPage() {
                 to="/auth/register"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border border-neutral-300 dark:border-neutral-700 text-sm font-semibold hover:border-neutral-950 dark:hover:border-white transition-colors"
               >
-                Start Free Trial Workspace
+                Create Free Workspace
               </Link>
             </div>
           </div>
