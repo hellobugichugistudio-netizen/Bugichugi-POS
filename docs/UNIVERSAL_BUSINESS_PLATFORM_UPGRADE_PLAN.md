@@ -121,7 +121,7 @@ Stage 6 — Staging pilot/release gate: preview only after confirming it uses bu
 
 ## 11. Stage 1 implementation update (2026-12-19)
 
-Implemented on `feature/universal-business-platform` and opened as draft PR #26:
+Implemented on `feature/universal-business-platform` and included in draft PR #27:
 - Added `src/types/universalBusiness.ts` with BusinessProfile, BusinessCategory, UniversalCatalogCategory, UniversalCatalogItem, CustomFieldDefinition, business model/item types, runtime validators, and a legacy restaurant product adapter.
 - Added `src/services/universalBusiness.ts` with tenant-scoped Firestore read/write functions for profiles, business categories, catalog categories/items, and custom field definitions. Client-side tenant ID mismatch is rejected before writes.
 - Extended `firestore.rules` with strict shape/type validation and tenant-member read / manager-only create-update permissions for the new collections. Hard deletes are denied. Cross-tenant and invalid service-stock writes are covered by emulator tests.
@@ -141,16 +141,26 @@ Important scope note: this is the domain/repository/security foundation, not yet
 ## 12. Stage 2 UI implementation update (2026-12-19)
 
 Implemented on `feature/universal-business-platform`:
-- Added `src/pages/pos/UniversalBusinessPage.tsx` with a responsive Business Setup and Universal Catalog workspace.
-- Business Setup captures business name, a free-text custom category (no fixed industry required), PRODUCT/SERVICE/HYBRID model, BDT/USD currency, timezone display, VAT, and service-charge defaults.
-- Universal Catalog supports product/service selection, optional existing or newly created categories, description, unit, selling price, optional cost price, and optional product stock tracking. Services are always non-stock-tracked.
-- Catalog prices are converted to integer minor currency units before persistence.
-- Added authenticated POS route `/pos/business` and owner/manager navigation entry “Business Setup & Catalog”.
-- Data uses the Stage 1 tenant-scoped Firestore service and runtime validation.
+- Added responsive Business Setup and Universal Catalog screens at authenticated route `/pos/business`, with owner/manager navigation.
+- Business Setup captures business name, free-text custom category, PRODUCT/SERVICE/HYBRID model, VAT/service-charge defaults, and timezone.
+- Currency uses supported ISO 4217 codes and currency-specific minor-unit precision (e.g. JPY=0, BDT=2, BHD=3). Currency and business model become immutable after initial profile creation to protect historical balances and catalog compatibility.
+- Catalog supports product/service items, tenant-defined categories, description, unit, selling/cost prices, and optional product-only stock tracking.
+- Added a custom catalog field builder for TEXT, NUMBER, BOOLEAN, DATE, and SELECT fields; item values are stored in tenant-scoped `customAttributes`.
+- Catalog creation requires a saved business profile; product/service kind is constrained by the saved business model.
+- Firestore rules enforce profile immutability for currency/model, setup-before-catalog, business-model/catalog-kind compatibility, manager-only writes, tenant isolation, schema validation, and no hard deletes.
+- Catalog listing includes inactive records so currency locking cannot be bypassed by archiving items.
 
-Validation / boundaries:
-- Vercel project preview environment variable was checked without decrypting secrets: `VITE_FIREBASE_ENV=staging`, target Preview, branch `feature/universal-business-platform`; no production-scoped value was returned.
-- A fresh Preview deployment was started from branch `feature/universal-business-platform`, commit `81610bf86d7e6525b34f4395668e01576a164152`. Build/browser verification is pending.
-- No Firestore rules were deployed and no staging or production business records were written by this implementation step.
-- The new catalog is not yet wired into the legacy restaurant counter/invoice workflows. The UI copy explicitly discloses this.
-- Stage 2 is not signed off until build, tests, preview route smoke, authenticated CRUD QA, mobile QA, and staging authorization checks pass.
+Validation observed on latest implementation commit `2b07742c57311f03d3407055e8bc3d9e6db74d31`:
+- Bugichugi POS CI run #99: TypeScript/ESLint, Node unit + Firestore Emulator tests, real Firestore Security Rules authorization tests, Vitest, Vite production build, and Cloud Functions typecheck all passed.
+- POS Quality Checks run #87: TypeScript and Firestore emulator security/persistence tests passed.
+- Vercel Preview deployment `dpl_8TbHCcTSrUNaENaueFYi4HJJHzet` is READY for this exact commit.
+- Preview root, `/pos/business`, and the lazy-loaded UniversalBusinessPage JS chunk returned HTTP 200; compiled chunk includes business setup, custom-field builder, ISO currency handling, and setup-before-catalog guard.
+- Preview environment variable `VITE_FIREBASE_ENV=staging` is scoped only to Preview and branch `feature/universal-business-platform`; no production-scoped environment value was returned.
+- PR #27 remains open and draft; no merge has occurred.
+
+Remaining release gates:
+- Vercel Authentication Protection prevents a real signed-in browser session from being exercised in this environment. Authenticated Google sign-in, role-specific CRUD, and mobile interaction QA remain pending.
+- Firestore rules have been tested in emulators but have NOT been deployed to staging. No staging records were written.
+- The universal catalog is not yet wired into the legacy POS counter/invoice flow.
+- Full offline persistence/sync integration, universal invoicing/accounting workflows, and end-to-end onboarding remain later stages.
+- No production deployment, production Firestore write, production migration, or production configuration change has been performed.
