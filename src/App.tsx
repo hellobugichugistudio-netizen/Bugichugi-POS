@@ -40,6 +40,7 @@ const StaffManagementPage = lazy(() => import('./pages/pos/StaffManagementPage')
 const FinanceReportsPage = lazy(() => import('./pages/pos/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
 const OfflineSyncPage = lazy(() => import('./pages/pos/OfflineSyncPage').then((m) => ({ default: m.OfflineSyncPage })));
 const PaymentSettingsPage = lazy(() => import('./pages/pos/PaymentSettingsPage').then((m) => ({ default: m.PaymentSettingsPage })));
+const UniversalBusinessPage = lazy(() => import('./pages/pos/UniversalBusinessPage').then((m) => ({ default: m.UniversalBusinessPage })));
 const SuperAdminWorkspace = lazy(() => import('./pages/admin/SuperAdminWorkspace').then((m) => ({ default: m.SuperAdminWorkspace })));
 
 function ScrollManager() {
@@ -115,6 +116,7 @@ export default function App() {
                 <Route path="tables" element={<TablesPage />} />
                 <Route path="kitchen" element={<KitchenDisplayPage />} />
                 <Route path="menu" element={<MenuManagementPage />} />
+                <Route path="business" element={<UniversalBusinessPage />} />
                 <Route path="inventory" element={<InventoryRecipesPage />} />
                 <Route path="suppliers" element={<SuppliersPurchasingPage />} />
                 <Route path="customers" element={<CustomersCrmPage />} />
