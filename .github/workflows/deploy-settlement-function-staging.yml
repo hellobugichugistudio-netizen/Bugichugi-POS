@@ -94,12 +94,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "Checking WIF credentials file path..."
           test -n "${GOOGLE_APPLICATION_CREDENTIALS:-}"
           test -s "$GOOGLE_APPLICATION_CREDENTIALS"
-          grep -q '"type": "external_account"' "$GOOGLE_APPLICATION_CREDENTIALS"
+          echo "Checking external_account credential type..."
+          jq -e '.type == "external_account"' "$GOOGLE_APPLICATION_CREDENTIALS" >/dev/null
+          echo "Checking Google Cloud access token (token value is never printed)..."
           gcloud auth print-access-token >/dev/null
+          echo "Checking staging project selection..."
           gcloud config set project bugichugi-pos-staging
           test "$(gcloud config get-value project 2>/dev/null)" = "bugichugi-pos-staging"
+          echo "Staging WIF credential verification passed."
 
       - name: Configure staging-only function environment
         shell: bash
