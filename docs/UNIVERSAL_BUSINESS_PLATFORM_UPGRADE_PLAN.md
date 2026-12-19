@@ -136,3 +136,21 @@ Validation observed:
 - No staging Firestore rules deployment, staging data migration, production deployment, or production data writes have been performed.
 
 Important scope note: this is the domain/repository/security foundation, not yet the user-facing onboarding/catalog UI. Stage 2 will build those screens on top of this foundation. Do not merge PR #26 until the full CI run is green and the rules diff has been reviewed.
+
+
+## 12. Stage 2 UI implementation update (2026-12-19)
+
+Implemented on `feature/universal-business-platform`:
+- Added `src/pages/pos/UniversalBusinessPage.tsx` with a responsive Business Setup and Universal Catalog workspace.
+- Business Setup captures business name, a free-text custom category (no fixed industry required), PRODUCT/SERVICE/HYBRID model, BDT/USD currency, timezone display, VAT, and service-charge defaults.
+- Universal Catalog supports product/service selection, optional existing or newly created categories, description, unit, selling price, optional cost price, and optional product stock tracking. Services are always non-stock-tracked.
+- Catalog prices are converted to integer minor currency units before persistence.
+- Added authenticated POS route `/pos/business` and owner/manager navigation entry “Business Setup & Catalog”.
+- Data uses the Stage 1 tenant-scoped Firestore service and runtime validation.
+
+Validation / boundaries:
+- Vercel project preview environment variable was checked without decrypting secrets: `VITE_FIREBASE_ENV=staging`, target Preview, branch `feature/universal-business-platform`; no production-scoped value was returned.
+- A fresh Preview deployment was started from branch `feature/universal-business-platform`, commit `81610bf86d7e6525b34f4395668e01576a164152`. Build/browser verification is pending.
+- No Firestore rules were deployed and no staging or production business records were written by this implementation step.
+- The new catalog is not yet wired into the legacy restaurant counter/invoice workflows. The UI copy explicitly discloses this.
+- Stage 2 is not signed off until build, tests, preview route smoke, authenticated CRUD QA, mobile QA, and staging authorization checks pass.
