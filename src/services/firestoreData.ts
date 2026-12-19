@@ -504,9 +504,8 @@ export async function registerBusinessInFirestore(
   const phone = String(payload.phone || '').trim().slice(0, 40);
   const address = String(payload.address || 'Dhaka, Bangladesh').trim().slice(0, 240);
   const currency = payload.currency === 'USD' ? 'USD' : 'BDT';
-  const planId = (['free', 'starter', 'growth', 'professional', 'enterprise'].includes(payload.planId)
-    ? payload.planId
-    : 'free') as SubscriptionPlanId;
+  // Registration always provisions the permanent Free Plan. Paid upgrades are handled separately after workspace creation.
+  const planId: SubscriptionPlanId = 'free';
   const billingCycle = payload.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
   const industryId = String(payload.industryId || 'restaurant-pos').slice(0, 64);
   const vatRateBps =
