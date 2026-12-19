@@ -174,7 +174,7 @@ describe('Public BUGICHUGI POS Website', () => {
         <FeaturesPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: /Organized Systems for Fast Counters and Clean Books\./i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Business Tools Designed to Work Better Together\./i })).toBeInTheDocument();
     expect(screen.getAllByText(/^Category [A-F]$/)).toHaveLength(6);
 
     const menuToggle = screen.getByRole('button', { name: /Open navigation menu/i });
