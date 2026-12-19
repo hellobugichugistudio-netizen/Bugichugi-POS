@@ -106,7 +106,7 @@ const MAX_DESCRIPTION = 600;
 
 export function validateBusinessProfile(value: BusinessProfile): DomainValidationResult {
   const errors: string[] = [];
-  if (!value.id || !value.tenantId || !value.ownerUid) errors.push('Business identity is required.');
+  if (value.id !== 'primary' || !value.tenantId || !value.ownerUid) errors.push('Business profile identity must use the primary document and include tenant and owner IDs.');
   if (!value.name?.trim() || value.name.trim().length > MAX_NAME) errors.push('Business name must be between 1 and 140 characters.');
   if (!['PRODUCT', 'SERVICE', 'HYBRID'].includes(value.businessModel)) errors.push('Choose a valid business model.');
   if (!['BDT', 'USD'].includes(value.currency)) errors.push('Currency must be BDT or USD.');
