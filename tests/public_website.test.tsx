@@ -87,7 +87,7 @@ describe('Public BUGICHUGI POS Website', () => {
     expect(screen.getByText(/not every industry workflow is fully integrated or available today/i)).toBeInTheDocument();
   });
 
-  it('renders registration as a 14-day trial without exposing conflicting paid plan prices', () => {
+  it('renders registration as a permanent free workspace without exposing conflicting paid plan prices', () => {
     render(
       <MemoryRouter initialEntries={['/auth/register']}>
         <RegisterBusinessPage />
@@ -95,12 +95,13 @@ describe('Public BUGICHUGI POS Website', () => {
     );
 
     expect(screen.getByRole('heading', { name: /Register Your Business/i })).toBeInTheDocument();
-    expect(screen.getByText('14-Day Trial Workspace')).toBeInTheDocument();
-    expect(screen.getByText(/No paid subscription tier or price is selected or charged during registration/i)).toBeInTheDocument();
+    expect(screen.getByText('Permanent Free Workspace')).toBeInTheDocument();
+    expect(screen.getByText(/permanent free workspace with no trial countdown, expiry date, or payment required/i)).toBeInTheDocument();
+    expect(screen.queryByText(/14-Day Free Trial/i)).not.toBeInTheDocument();
     expect(screen.queryByText('৳499/mo')).not.toBeInTheDocument();
     expect(screen.queryByText('৳999/mo')).not.toBeInTheDocument();
     expect(screen.queryByText('৳1,999/mo')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Continue with Google & Start 14-Day Free Trial/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue with Google & Start Free/i })).toBeInTheDocument();
   });
 
   it('renders AiIntelligencePage with three roadmap layers and honest release notice', () => {
