@@ -19,7 +19,7 @@ concurrency:
 jobs:
   deploy-staging-rules:
     name: Test and deploy staging Firestore rules
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_staging == 'DEPLOY-STAGING' }}
+    if: ${{ github.ref == 'refs/heads/feature/universal-business-platform' && inputs.confirm_staging == 'DEPLOY-STAGING' }}
     runs-on: ubuntu-latest
     environment: staging
 
@@ -27,15 +27,16 @@ jobs:
       FIREBASE_PROJECT_ID: bugichugi-pos-staging
 
     steps:
-      - name: Checkout main
+      - name: Checkout the reviewed staging branch
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: feature/universal-business-platform
 
       - name: Enforce staging-only target
         shell: bash
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/feature/universal-business-platform"
           test "$FIREBASE_PROJECT_ID" = "bugichugi-pos-staging"
           if [ "$FIREBASE_PROJECT_ID" = "gen-lang-client-0999744249" ]; then
             echo "Production Firebase project is forbidden in this workflow."
