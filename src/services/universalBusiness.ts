@@ -95,7 +95,8 @@ export async function saveUniversalCatalogItem(item: UniversalCatalogItem): Prom
 }
 
 export async function listUniversalCatalogItems(tenantId: string): Promise<UniversalCatalogItem[]> {
-  const snapshot = await getDocs(query(tenantCollection(tenantId, 'catalogItems'), where('isActive', '==', true)));
+  // Return inactive records too so currency cannot be changed after historical catalog entries exist.
+  const snapshot = await getDocs(tenantCollection(tenantId, 'catalogItems'));
   return snapshot.docs.map((item) => asRecord<UniversalCatalogItem>(item));
 }
 
