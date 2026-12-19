@@ -50,6 +50,13 @@ gcloud firestore backups schedules create \
 
 ## 3. Controlled Production Deployment Sequence
 
+### Mandatory Payment Environment Isolation
+- `functions/src/index.ts` now refuses payment settlement unless `FIRESTORE_DATABASE_ID` is explicitly configured. It never silently falls back to the default or production database.
+- Staging must use its own database ID (currently `(default)` for `bugichugi-pos-staging`) and a staging-only Cloud Function URL.
+- Production must use `FIRESTORE_DATABASE_ID=ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd` and its production Cloud Function URL.
+- Set `ALLOWED_ORIGINS` to the exact frontend origins for each environment. Do not share staging and production settlement URLs or database IDs.
+- `VITE_SETTLEMENT_API_URL` is mandatory for payment actions. If missing, settlement fails closed; there is no client-side Firestore fallback.
+
 ### Step A: Deploy Firestore Rules (`gen-lang-client-0999744249` Named Database)
 > **Important Named-Database Note:** Production uses the named Firestore database `ai-studio-bugichugipos-6b357534-8802-4133-8384-6ccfd193f8fd`, whereas `firebase.json` currently sets `"firestore": { "rules": "firestore.rules" }` without `"database"` (used by `(default)` on `bugichugi-pos-staging`). Either deploy production rules through the AI Studio Firebase integration (`DeployRules`) or add a named-database target in `firebase.json` / multi-db config before running `firebase deploy --only firestore:rules`.
 
@@ -98,5 +105,5 @@ firebase deploy --only firestore:rules --project gen-lang-client-0999744249 --no
 | :--- | :--- | :--- |
 | **1. Vercel Frontend Regression** | In Vercel Dashboard -> **Deployments**, click **Instant Rollback** on the last known good deployment (or `vercel rollback`). | Load `https://bugichugi-pos.vercel.app` in incognito and check `Last-Modified` / smoke route behavior. |
 | **2. Firestore Security Rules Regression** | Check out previous verified commit's `firestore.rules` and run:<br>`firebase deploy --only firestore:rules --project gen-lang-client-0999744249 --non-interactive` | Confirm tenant reads/writes succeed for active staff and cross-tenant writes still fail. |
-| **3. Cloud Functions (`settleOrderPayment`) Regression** | Unset `VITE_SETTLEMENT_API_URL` in Vercel (reverts clients cleanly to Firestore transaction settlement `MANUAL_RECORDED`), OR redeploy previous tag from `functions/`. | Run order settlement on counter and verify `paymentLedger` + order `PAID` state succeed cleanly. |
+| **3. Cloud Functions (`settleOrderPayment`) Regression** | Roll back the frontend and Cloud Functions together to the last known-good server-settlement release. **Never unset `VITE_SETTLEMENT_API_URL` as a fallback**; missing configuration intentionally blocks payment settlement. | Verify the health endpoint reports the correct environment/database and run a controlled staging payment test; confirm `paymentLedger` + order state are written only by Admin SDK. |
 | **4. Accidental Data Corruption** | Restore into a **new staging/recovery database** first (never overwrite blindly without inspecting diff):<br>`gcloud firestore import gs://bugichugi-pos-prod-firestore-backups/<SNAPSHOT> --database=<RECOVERY_DB>` | Compare affected collections (`tenants`, `orders`, `paymentLedger`) before targeted reconciliation. |

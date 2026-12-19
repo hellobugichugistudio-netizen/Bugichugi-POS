@@ -337,6 +337,22 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     assert.equal(final.nextChangeMinor, 6000);
     assert.equal(final.shouldAwardLoyalty, true);
     assert.equal(final.loyaltyPointsToAward, 4);
+
+    const fullyFundedHeldOrder = computeSettlementTransition({
+      orderTotalMinor: 44000,
+      existingPaidMinor: 0,
+      currentOrderStatus: 'OPEN',
+      holdOpen: true,
+      customerId: null,
+      loyaltyAwarded: false,
+      payments: [{ method: 'CASH', amountMinor: 44000, reference: '' }],
+      recordedByUid: 'uid_cashier_settle',
+      recordedByName: 'Cashier',
+      idempotencyKey: 'stl_held_fully_paid',
+      recordedAtIso: '2026-12-11T10:10:00.000Z',
+    });
+    assert.equal(fullyFundedHeldOrder.nextOrderStatus, 'PAID');
+    assert.equal(fullyFundedHeldOrder.nextPaymentStatus, 'PAID');
   });
 
   it('rejects non-cash overpayment beyond remaining due and rejects settling VOIDED/PAID orders', () => {
@@ -395,111 +411,54 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     );
   });
 
-  it('persists immutable paymentLedger, prevents duplicate settlement via idempotencyKey, releases table, and awards loyalty once', async () => {
+  it('creates orders unpaid and fails closed when the server settlement endpoint is unavailable', async () => {
     const cashier = makeActor('CASHIER');
-
-    // Create held Dine-In tab on tbl_1 linked to cus_1
     const created = await createOrderAtomicInFirestore(cashier, 'tenant_settle_test', {
       clientUuid: 'ord_tab_uuid_1',
       orderType: 'DINE_IN',
       tableId: 'tbl_1',
       guestCount: 2,
       customerId: 'cus_1',
-      holdOpen: true,
+      holdOpen: false,
       items: [{ productId: 'prd_biryani', quantity: 1 }],
+      // Untrusted checkout payload must never settle an order inside client Firestore creation.
+      payments: [{ method: 'BKASH', amountMinor: 44000, reference: 'CLIENT-SUPPLIED' }],
     });
 
     assert.equal(created.status, 'OPEN');
     assert.equal(created.totalMinor, 44000);
+    const orderPath = `tenants/tenant_settle_test/orders/${created.orderId}`;
+    const storedOrder = mem.store.get(orderPath);
+    assert.ok(storedOrder);
+    assert.equal(storedOrder.paidMinor, 0);
+    assert.equal(storedOrder.changeMinor, 0);
+    assert.deepEqual(storedOrder.payments, []);
+    assert.equal(storedOrder.paymentStatus, 'UNPAID');
+    assert.equal(storedOrder.loyaltyAwarded, false);
     assert.equal(mem.store.get('tenants/tenant_settle_test/tables/tbl_1')?.status, 'OCCUPIED');
     assert.equal(mem.store.get('tenants/tenant_settle_test/customers/cus_1')?.loyaltyPoints, 10);
 
-    // Partial settlement via offline sync queue (SETTLE_ORDER)
-    const partialRes = await handleFirestoreRequest<{
-      ok: boolean;
-      status: string;
-      paymentStatus: string;
-      paidMinor: number;
-      deduplicated: boolean;
-    }>(
-      '/sync',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          type: 'SETTLE_ORDER',
-          clientUuid: 'sync_stl_part_1',
-          payload: {
-            orderId: 'ord_tab_uuid_1',
-            idempotencyKey: 'stl_part_key_1',
-            payments: [{ method: 'BKASH', amountMinor: 20000, reference: 'BK-001' }],
-          },
-        }),
-      },
-      cashier
+    await assert.rejects(
+      () => handleFirestoreRequest(
+        `/pos/orders/${created.orderId}/settle`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotencyKey: 'stl_fail_closed_01',
+            payments: [{ method: 'CASH', amountMinor: 44000, reference: '' }],
+          }),
+        },
+        cashier
+      ),
+      (err: unknown) => err instanceof Error && /VITE_SETTLEMENT_API_URL is not configured/.test(err.message)
     );
 
-    assert.equal(partialRes.ok, true);
-    assert.equal(partialRes.status, 'OPEN');
-    assert.equal(partialRes.paymentStatus, 'PARTIALLY_PAID');
-    assert.equal(partialRes.paidMinor, 20000);
-    assert.equal(mem.store.get('tenants/tenant_settle_test/customers/cus_1')?.loyaltyPoints, 10);
-
-    // Replaying exact same idempotencyKey MUST deduplicate without double-adding paidMinor or ledger
-    const replayRes = await handleFirestoreRequest<{
-      ok: boolean;
-      deduplicated: boolean;
-      paidMinor: number;
-    }>(
-      `/pos/orders/${created.orderId}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotencyKey: 'stl_part_key_1',
-          payments: [{ method: 'BKASH', amountMinor: 20000, reference: 'BK-001' }],
-        }),
-      },
-      cashier
+    assert.equal(mem.store.get(orderPath)?.paidMinor, 0);
+    assert.deepEqual(mem.store.get(orderPath)?.payments, []);
+    const ledgerDocs = Array.from(mem.store.keys()).filter((key) =>
+      key.startsWith('tenants/tenant_settle_test/paymentLedger/')
     );
-    assert.equal(replayRes.deduplicated, true);
-    assert.equal(replayRes.paidMinor, 20000);
-
-    // Finalize remaining 24000 minor with CASH (30000 tendered -> 6000 change)
-    const finalRes = await handleFirestoreRequest<{
-      ok: boolean;
-      status: string;
-      paymentStatus: string;
-      paidMinor: number;
-      changeMinor: number;
-    }>(
-      `/pos/orders/${created.orderId}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotencyKey: 'stl_final_key_2',
-          payments: [{ method: 'CASH', amountMinor: 30000, reference: '' }],
-        }),
-      },
-      cashier
-    );
-
-    assert.equal(finalRes.status, 'PAID');
-    assert.equal(finalRes.paymentStatus, 'PAID');
-    assert.equal(finalRes.paidMinor, 50000);
-    assert.equal(finalRes.changeMinor, 6000);
-
-    // Table must now be released and loyalty points awarded ONCE (+4 => 14)
-    assert.equal(mem.store.get('tenants/tenant_settle_test/tables/tbl_1')?.status, 'AVAILABLE');
-    assert.equal(mem.store.get('tenants/tenant_settle_test/customers/cus_1')?.loyaltyPoints, 14);
-
-    // Payment ledger must have exactly 2 entries, both marked MANUAL_RECORDED (never VERIFIED)
-    const ledgerDocs = Array.from(mem.store.entries())
-      .filter(([k]) => k.startsWith('tenants/tenant_settle_test/paymentLedger/'))
-      .map(([, v]) => v);
-    assert.equal(ledgerDocs.length, 2);
-    for (const entry of ledgerDocs) {
-      assert.equal(entry.verificationStatus, 'MANUAL_RECORDED');
-      assert.notEqual(entry.verificationStatus, 'VERIFIED');
-    }
+    assert.equal(ledgerDocs.length, 0);
   });
 
   it('denies KITCHEN_STAFF from settling payments', async () => {
@@ -537,6 +496,9 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     assert.match(fnSource, /decoded\.email_verified !== true/);
     assert.match(fnSource, /settlementRequests/);
     assert.match(fnSource, /paymentLedger/);
+    assert.match(fnSource, /assertOrderPricingMatchesCatalog/);
+    assert.match(fnSource, /requestFingerprint/);
+    assert.match(fnSource, /FIRESTORE_DATABASE_ID/);
     assert.match(fnSource, /status\(501\)/);
     assert.match(fnSource, /Live bKash\/Nagad merchant gateway credentials and HMAC webhook secrets are not yet provisioned/);
   });

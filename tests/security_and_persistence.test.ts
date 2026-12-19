@@ -482,23 +482,25 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     assert.equal(kdsRes.ok, true);
     assert.equal(mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`)?.kitchenStatus, 'PREPARING');
 
-    // Settle open order resolved by offline clientUuid with bKash manual record
-    const settleRes = await handleFirestoreRequest<{ ok: boolean; status: string }>(
-      `/pos/orders/${offlineUuid}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
-        }),
-      },
-      cashier
+    // Client-side settlement must fail closed without the authoritative Functions endpoint.
+    await assert.rejects(
+      () => handleFirestoreRequest(
+        `/pos/orders/${offlineUuid}/settle`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotencyKey: 'stl_offline_fail_closed',
+            payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
+          }),
+        },
+        cashier
+      ),
+      (err: unknown) => err instanceof Error && /VITE_SETTLEMENT_API_URL is not configured/.test(err.message)
     );
-    assert.equal(settleRes.ok, true);
-    assert.equal(settleRes.status, 'PAID');
-    assert.equal(mem.store.get('tenants/tenant_dhaka_real/tables/tbl_t1')?.status, 'AVAILABLE');
-    const savedOrder = mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`);
-    const savedPayments = (savedOrder?.payments as Array<{ isManualRecord?: boolean }>) || [];
-    assert.equal(savedPayments[0]?.isManualRecord, true);
+    const stillUnpaid = mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`);
+    assert.equal(stillUnpaid?.status, 'OPEN');
+    assert.equal(stillUnpaid?.paidMinor, 0);
+    assert.deepEqual(stillUnpaid?.payments, []);
 
     // Owner voids order with stock reversal
     const voidRes = await handleFirestoreRequest<{ ok: boolean; status: string; stockReversed: boolean }>(
@@ -778,7 +780,11 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(vercelJson, /Cross-Origin-Opener-Policy/);
     assert.match(vercelJson, /X-Content-Type-Options/);
 
-    assert.match(rulesText, /incoming\(\)\.status != 'PAID' \|\| incoming\(\)\.paidMinor >= existing\(\)\.totalMinor/);
+    assert.match(rulesText, /No browser\/client SDK identity/);
+    assert.match(rulesText, /'items', 'subtotalMinor', 'itemDiscountsMinor', 'billDiscountMinor', 'taxMinor', 'serviceChargeMinor', 'totalMinor'/);
+    assert.match(rulesText, /'payments', 'paidMinor', 'changeMinor', 'paymentStatus', 'loyaltyAwarded', 'settlementRequestIds'/);
+    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;/);
+    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;/);
     assert.match(rulesText, /existing\(\)\.role != 'OWNER' && incoming\(\)\.role != 'OWNER'/);
     assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(\['name', 'sortOrder', 'isActive', 'updatedAt'\]\)/);
     assert.match(blueprintText, /"\/tenants\/\{tenantId\}\/paymentLedger\/\{ledgerId\}"/);
