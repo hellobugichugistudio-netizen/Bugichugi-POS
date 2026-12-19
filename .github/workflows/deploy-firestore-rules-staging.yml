@@ -48,7 +48,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24.12.0"
+          node-version: "24.22.0"
 
       - name: Setup Java for Firestore Emulator
         uses: actions/setup-java@v4
@@ -85,13 +85,92 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_STAGING_SERVICE_ACCOUNT }}
 
+      - name: Install gcloud and verify WIF token exchange
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: bugichugi-pos-staging
+
+      - name: Verify Google access token from WIF credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+          gcloud auth print-access-token >/dev/null
+          echo "WIF token exchange succeeded."
+
       - name: Deploy Firestore rules to staging only
         shell: bash
         run: |
           set -euo pipefail
           test "$FIREBASE_PROJECT_ID" = "bugichugi-pos-staging"
-          bunx --yes firebase-tools@14.22.0 deploy \
-            --only firestore:rules \
-            --project bugichugi-pos-staging \
-            --non-interactive
+          test -n "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+          test -s "$GOOGLE_APPLICATION_CREDENTIALS"
+          grep -q '"type": "external_account"' "$GOOGLE_APPLICATION_CREDENTIALS"
+
+          project="bugichugi-pos-staging"
+          api="https://firebaserules.googleapis.com/v1"
+          token="$(gcloud auth print-access-token)"
+
+          python3 - <<'PY' > /tmp/firestore-ruleset.json
+          import json
+
+          with open("firestore.rules", "r", encoding="utf-8") as rules:
+              content = rules.read()
+
+          print(json.dumps({"source": {"files": [{"name": "firestore.rules", "content": content}]}}))
+          PY
+
+          ruleset_response="$(
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              --header "Authorization: Bearer ${token}" \
+              --header "Content-Type: application/json" \
+              --data-binary @/tmp/firestore-ruleset.json \
+              "${api}/projects/${project}/rulesets"
+          )"
+
+          ruleset_name="$(
+            python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])' \
+              <<<"${ruleset_response}"
+          )"
+
+          python3 - "${project}" "${ruleset_name}" > /tmp/firestore-release.json <<'PY'
+          import json
+          import sys
+
+          project, ruleset_name = sys.argv[1:3]
+          print(json.dumps({
+              "release": {
+                  "name": f"projects/{project}/releases/cloud.firestore",
+                  "rulesetName": ruleset_name,
+              }
+          }))
+          PY
+
+          if ! curl --fail-with-body --silent --show-error \
+            --request PATCH \
+            --header "Authorization: Bearer ${token}" \
+            --header "Content-Type: application/json" \
+            --data-binary @/tmp/firestore-release.json \
+            "${api}/projects/${project}/releases/cloud.firestore" >/dev/null; then
+            python3 - "${project}" "${ruleset_name}" > /tmp/firestore-release-create.json <<'PY'
+          import json
+          import sys
+
+          project, ruleset_name = sys.argv[1:3]
+          print(json.dumps({
+              "name": f"projects/{project}/releases/cloud.firestore",
+              "rulesetName": ruleset_name,
+          }))
+          PY
+
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              --header "Authorization: Bearer ${token}" \
+              --header "Content-Type: application/json" \
+              --data-binary @/tmp/firestore-release-create.json \
+              "${api}/projects/${project}/releases" >/dev/null
+          fi
+
+          echo "Firestore rules deployed to ${project}."
 
