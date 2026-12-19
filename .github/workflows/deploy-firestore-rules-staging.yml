@@ -93,8 +93,20 @@ jobs:
           test -n "${GOOGLE_APPLICATION_CREDENTIALS:-}"
           test -s "$GOOGLE_APPLICATION_CREDENTIALS"
           grep -q '"type": "external_account"' "$GOOGLE_APPLICATION_CREDENTIALS"
-          npx --yes firebase-tools@15.22.1 deploy \
-            --only firestore:rules \
-            --project bugichugi-pos-staging \
-            --non-interactive
+          # Use the current maintained v15 CLI rather than the old 15.22.x workaround.
+          # Retry transient WIF/STS token-exchange failures without changing the target.
+          for attempt in 1 2 3; do
+            if npx --yes firebase-tools@15.40.0 deploy \
+              --only firestore:rules \
+              --project bugichugi-pos-staging \
+              --non-interactive; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Firebase CLI deploy attempt $attempt failed; retrying in 10 seconds."
+              sleep 10
+            fi
+          done
+          echo "::error::Firestore rules deployment failed after 3 attempts."
+          exit 1
 
