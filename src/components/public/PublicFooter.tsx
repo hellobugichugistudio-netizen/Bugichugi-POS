@@ -15,10 +15,10 @@ export function PublicFooter() {
           <div className="md:col-span-5 space-y-4">
             <BrandLogo showSubtext compact />
             <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-              Business Never Stops. One Platform. Every Business.
+              One Platform. Smarter Business.
             </p>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-sm">
-              Offline-first all-in-one POS and business management platform developed under BUGICHUGI DIGITAL. Engineered in Bangladesh for operational continuity even when connectivity fails.
+              A flexible business POS and management platform developed by BUGICHUGI DIGITAL. Start free, explore supported workflows and grow as more capabilities become available.
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <a
