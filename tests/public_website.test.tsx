@@ -54,7 +54,7 @@ describe('Public BUGICHUGI POS Website', () => {
     cleanup();
   });
 
-  it('renders LandingPage with BUGICHUGI DIGITAL branding, honest offline boundaries, and AI Coming Soon disclosure', () => {
+  it('renders LandingPage with updated business positioning, honest offline boundaries, and AI Coming Soon disclosure', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <LandingPage />
@@ -62,49 +62,29 @@ describe('Public BUGICHUGI POS Website', () => {
     );
 
     expect(screen.getByText(/BUGICHUGI DIGITAL PRESENTS/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Business Never Stops\./i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/One Platform\. Every Business\./i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: /One Platform\.Smarter Business\./i })).toBeInTheDocument();
+    expect(screen.getByText(/Start Free\. Upgrade Only When You Need More\./i)).toBeInTheDocument();
     expect(screen.getByText(/Your Business Doesn't Stop When the Internet Does\./i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Current Focus/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Different Businesses\. One Platform in Progress\./i)).toBeInTheDocument();
     expect(screen.getAllByText(/Coming Soon/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/© 2026 BUGICHUGI POS\. All Rights Reserved\./i)).toBeInTheDocument();
   });
 
-  it('renders PricingPage as Commercial Preview with monthly and proposed annual toggle', () => {
-    render(
-      <MemoryRouter initialEntries={['/pricing']}>
-        <PricingPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByText(/Commercial Preview \(Pending Billing Activation\)/i)).toBeInTheDocument();
-    expect(screen.getByText('Free (৳0)')).toBeInTheDocument();
-    expect(screen.getByText('৳499')).toBeInTheDocument();
-    expect(screen.getByText('৳999')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: /Discuss .* Plan/i })).toHaveLength(4);
-    expect(screen.getAllByRole('link', { name: /Discuss .* Plan/i }).every((link) => link.getAttribute('href') === '/demo#book-demo')).toBe(true);
-    expect(screen.getByText(/do not change your workspace plan or activate a charge/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Proposed Annual/i }));
-
-    expect(screen.getByText('৳3,990')).toBeInTheDocument();
-    expect(screen.getByText('৳7,990')).toBeInTheDocument();
+  it('renders PricingPage with free-to-start messaging and no unapproved public prices', () => {
+    render(<MemoryRouter initialEntries={['/pricing']}><PricingPage /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: /Why Pay More to Manage Your Business/i })).toBeInTheDocument();
+    expect(screen.getByText(/Start Free\. Upgrade Only When You Need More\./i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Get Started Free/i })).toHaveAttribute('href', '/auth/register');
+    expect(screen.queryByText('৳499')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳999')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳3,990')).not.toBeInTheDocument();
   });
 
-  it('renders SolutionsPage distinguishing the current Restaurant product focus from Expansion Roadmap modules', () => {
-    render(
-      <MemoryRouter initialEntries={['/solutions']}>
-        <SolutionsPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByText(/Current Focus · Current Product Focus/i)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Restaurant POS Is Our Current Focus/i })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /Live Today for Restaurants/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Restaurant & Food Business/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/Expansion Roadmap/i).length).toBeGreaterThanOrEqual(3);
-    expect(screen.getAllByText(/Future Expansion/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/fully operational now/i)).not.toBeInTheDocument();
+  it('renders SolutionsPage with honest industry availability boundaries', () => {
+    render(<MemoryRouter initialEntries={['/solutions']}><SolutionsPage /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: /One Flexible Foundation\. Different Ways to Do Business/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Availability varies/i)).toHaveLength(4);
+    expect(screen.getByText(/not every industry workflow is fully integrated or available today/i)).toBeInTheDocument();
   });
 
   it('renders registration as a 14-day trial without exposing conflicting paid plan prices', () => {
@@ -147,7 +127,7 @@ describe('Public BUGICHUGI POS Website', () => {
 
     const searchInput = screen.getByLabelText(/Search FAQ questions/i);
     fireEvent.change(searchInput, { target: { value: 'offline' } });
-    expect(screen.getByText(/Does it really work when my restaurant internet disconnects\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Does BUGICHUGI POS work without an internet connection\?/i)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Rahim Uddin' } });
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: 'rahim@example.com' } });
@@ -194,7 +174,7 @@ describe('Public BUGICHUGI POS Website', () => {
         <FeaturesPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: /Organized Systems for Fast Counters and Clean Books\./i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Business Tools Designed to Work Better Together\./i })).toBeInTheDocument();
     expect(screen.getAllByText(/^Category [A-F]$/)).toHaveLength(6);
 
     const menuToggle = screen.getByRole('button', { name: /Open navigation menu/i });

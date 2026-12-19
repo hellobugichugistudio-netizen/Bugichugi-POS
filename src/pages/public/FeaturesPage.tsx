@@ -11,8 +11,8 @@ export function FeaturesPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="Features — BUGICHUGI POS | Billing, Inventory, Offline Sync & AI Roadmap"
-        description="Explore all six capability groups in BUGICHUGI POS: counter billing, recipe-level inventory, Kitchen Display, manual tender tracking, IndexedDB offline sync, and AI roadmap."
+        title="Features — BUGICHUGI POS | Business POS & Management"
+        description="Explore BUGICHUGI POS capabilities and check what is available now, supported for selected workflows, or still in development."
         path="/features"
       />
 
@@ -26,17 +26,17 @@ export function FeaturesPage() {
               Platform Capabilities
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight max-w-3xl [text-wrap:balance]">
-              Organized Systems for Fast Counters and Clean Books.
+              Business Tools Designed to Work Better Together.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              Every module inside BUGICHUGI POS shares one tenant-isolated Firestore data model and IndexedDB offline resilience layer. Modules marked Coming Soon are part of our active engineering roadmap and are never presented as active features.
+              Explore the capabilities represented in BUGICHUGI POS. Availability varies by workflow: some features are available now, some apply only to supported setups, and others remain in development.
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               <Link
                 to="/auth/register"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors"
               >
-                Start 14-Day Trial
+                Get Started Free
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
@@ -65,6 +65,7 @@ export function FeaturesPage() {
                     <h2 className="font-display text-xl font-bold text-neutral-950 dark:text-white">
                       {category.title}
                     </h2>
+                    <p className="text-[11px] font-semibold text-[#6D28D9] dark:text-[#A78BFA]">{category.availability}</p>
                     <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400">{category.subtitle}</p>
                   </div>
                 </div>

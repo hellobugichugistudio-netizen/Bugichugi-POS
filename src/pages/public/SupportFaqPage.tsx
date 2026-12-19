@@ -64,7 +64,7 @@ export function SupportFaqPage() {
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
         title="FAQ & Support — BUGICHUGI POS | Help Center & Contact"
-        description="Answers to common questions about BUGICHUGI POS offline resilience, Restaurant POS live capabilities, AI roadmap status, and BDT pricing previews."
+        description="Answers about BUGICHUGI POS current capabilities, free-to-start pricing direction, offline boundaries, AI development status and support."
         path="/faq"
         jsonLd={faqJsonLd}
       />
@@ -83,7 +83,7 @@ export function SupportFaqPage() {
                 Frequently Asked Questions &amp; Support
               </h1>
               <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl">
-                Search clear answers on offline sync, BDT minor-unit billing, security boundaries, and upcoming expansion modules.
+                Search clear answers about current product capabilities, free-to-start access, offline sync boundaries, security and features in development.
               </p>
             </div>
 
@@ -197,7 +197,7 @@ export function SupportFaqPage() {
               <BookDemoContactForm
                 defaultTopic="Technical Support"
                 heading="Send a Support or Onboarding Message"
-                subheading="Include your workspace email or restaurant name so our team can assist accurately."
+                subheading="Include your workspace email and a short description of your business requirements so our team can assist accurately."
               />
             </div>
           </div>
