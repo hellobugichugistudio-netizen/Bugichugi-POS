@@ -29,6 +29,45 @@ const passwordHash = async (password, salt = crypto.getRandomValues(new Uint8Arr
   return `pbkdf2$${iterations}$${bytesToBase64Url(salt)}$${bytesToBase64Url(new Uint8Array(bits))}`;
 };
 
+let googleJwksCache = { expiresAt: 0, keys: [] };
+const verifyGoogleIdToken = async (credential, clientId) => {
+  if (!clientId) return { error: "Google sign-in is not configured for this staging Worker.", status: 503 };
+  if (typeof credential !== "string" || credential.length > 12000) return { error: "Google credential is invalid.", status: 401 };
+  const parts=credential.split(".");
+  if (parts.length!==3) return { error: "Google credential is invalid.", status: 401 };
+  let header={},claims={};
+  try {
+    header=JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[0])));
+    claims=JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
+  } catch { return { error: "Google credential is invalid.", status: 401 }; }
+  if (header.alg!=="RS256" || !header.kid) return { error: "Google credential signature is invalid.", status: 401 };
+  const now=Math.floor(Date.now()/1000);
+  const audience=Array.isArray(claims.aud)?claims.aud:[claims.aud];
+  if (!["accounts.google.com","https://accounts.google.com"].includes(String(claims.iss)) ||
+      !audience.includes(clientId) || !Number.isFinite(Number(claims.exp)) || Number(claims.exp)<=now ||
+      !Number.isFinite(Number(claims.iat)) || Number(claims.iat)>now+300 || Number(claims.iat)<now-7200 ||
+      !(claims.email_verified===true || claims.email_verified==="true") ||
+      typeof claims.sub!=="string" || !claims.sub || typeof claims.email!=="string") {
+    return { error: "Google account verification failed.", status: 401 };
+  }
+  try {
+    if (googleJwksCache.expiresAt<=Date.now() || !googleJwksCache.keys.length) {
+      const response=await fetch("https://www.googleapis.com/oauth2/v3/certs",{headers:{Accept:"application/json"},cf:{cacheTtl:300,cacheEverything:true}});
+      if (!response.ok) return { error: "Google identity verification is temporarily unavailable.", status: 503 };
+      const keySet=await response.json();
+      googleJwksCache={keys:Array.isArray(keySet.keys)?keySet.keys:[],expiresAt:Date.now()+300000};
+    }
+    const jwk=googleJwksCache.keys.find(key=>key.kid===header.kid && key.kty==="RSA");
+    if (!jwk) return { error: "Google credential signing key is not recognized.", status: 401 };
+    const publicKey=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+    const valid=await crypto.subtle.verify({name:"RSASSA-PKCS1-v1_5"},publicKey,base64UrlToBytes(parts[2]),new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    if (!valid) return { error: "Google credential signature is invalid.", status: 401 };
+  } catch {
+    return { error: "Google identity verification is temporarily unavailable.", status: 503 };
+  }
+  return { claims };
+};
+
 const verifyPassword = async (password, encoded) => {
   const [scheme, iterationsText, saltText, expectedText] = String(encoded || "").split("$");
   if (scheme !== "pbkdf2" || !iterationsText || !saltText || !expectedText) return false;
@@ -276,6 +315,75 @@ const handleRequest = async (request, env) => {
       if (request.method === "GET" && path === "/health") {
         const check = await env.DB.prepare("SELECT 1 AS ok").first();
         return respond(request, env, { ok: check?.ok === 1, service: "bugichugi-pos-api", database: "d1" });
+      }
+
+      if (request.method === "POST" && path === "/api/auth/google") {
+        const body=await readJson(request);
+        const emailHint=String(body?.emailHint || "").trim().toLowerCase().slice(0,254);
+        const clientIp=request.headers.get("CF-Connecting-IP") || "unknown";
+        if (!(await recordAuthAttempt(env,`google-ip:${clientIp}`,30)) ||
+            !(await recordAuthAttempt(env,`google-email:${clientIp}:${emailHint}`,8))) {
+          return respond(request,env,{error:"Too many sign-in attempts. Try again later."},429);
+        }
+        const verified=await verifyGoogleIdToken(body?.credential,env.GOOGLE_CLIENT_ID);
+        if (verified.error) return respond(request,env,{error:verified.error},verified.status);
+        const claims=verified.claims,email=String(claims.email).trim().toLowerCase();
+        if (emailHint && emailHint!==email) return respond(request,env,{error:"Google account email does not match the selected account."},401);
+        let user=await env.DB.prepare("SELECT id,email,password_hash,display_name,status FROM users WHERE email=?").bind(email).first();
+        if (user && user.status!=="active") return respond(request,env,{error:"This account is not available."},403);
+        const invites=await env.DB.prepare("SELECT token_hash,business_id,role FROM workspace_invitations WHERE email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at ASC LIMIT 10")
+          .bind(email).all();
+        if (!user && !(invites.results || []).length && env.ALLOW_PUBLIC_REGISTRATION!=="true") {
+          return respond(request,env,{error:"No account or active workspace invitation is assigned to this verified Google account."},403);
+        }
+        const nowIso=new Date().toISOString();
+        const userId=user?.id || makeId();
+        const displayName=String(claims.name || claims.given_name || email.split("@")[0]).trim().slice(0,100);
+        const token=makeToken(),tokenHash=await sha256(token),expiresAt=new Date(Date.now()+7*86400000).toISOString();
+        const statements=[];
+        if (!user) {
+          statements.push(env.DB.prepare("INSERT INTO users (id,email,password_hash,display_name,email_verified_at) VALUES (?,?,?,?,?)")
+            .bind(userId,email,`oauth-only${makeToken()}`,displayName,nowIso));
+        } else {
+          statements.push(env.DB.prepare("UPDATE users SET email_verified_at=?,display_name=CASE WHEN display_name IS NULL OR display_name='' THEN ? ELSE display_name END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .bind(nowIso,displayName,userId));
+        }
+        if (!user && !(invites.results || []).length && env.ALLOW_PUBLIC_REGISTRATION==="true") {
+          const businessName=String(body?.businessName || "").trim();
+          if (!businessName || businessName.length>120) return respond(request,env,{error:"Business name is required to create a new workspace."},400);
+          const businessId=makeId(),trialStart=new Date(),trialEnd=new Date(trialStart.getTime()+14*86400000);
+          statements.push(env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id,owner_name,email,phone,industry_id,address,currency,plan_id,billing_cycle,subscription_status,trial_start_date,trial_end_date,renewal_date,vat_rate_bps,service_charge_bps) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(businessId,businessName,String(body.businessType || "general").slice(0,60),userId,displayName,email,String(body.phone || "").slice(0,40),String(body.industryId || body.businessType || "general").slice(0,64),String(body.address || "").slice(0,240),"BDT","starter","MONTHLY","TRIAL",trialStart.toISOString(),trialEnd.toISOString(),trialEnd.toISOString(),500,500));
+          statements.push(env.DB.prepare("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?,'owner')").bind(businessId,userId));
+        }
+        for (const invite of invites.results || []) {
+          statements.push(env.DB.prepare("UPDATE workspace_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE token_hash=? AND email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
+            .bind(invite.token_hash,email));
+          statements.push(env.DB.prepare("INSERT INTO memberships (business_id,user_id,role,is_active) SELECT ?,?,?,1 WHERE changes()=1")
+            .bind(invite.business_id,userId,invite.role));
+          statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invitation.accepted','membership',?,? WHERE changes()=1")
+            .bind(makeId(),invite.business_id,userId,userId,JSON.stringify({role:invite.role,provider:"google"})));
+        }
+        statements.push(env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)").bind(tokenHash,userId,expiresAt));
+        try { await env.DB.batch(statements); }
+        catch (error) {
+          if (String(error?.message || error).includes("UNIQUE constraint failed")) return respond(request,env,{error:"This Google account is already linked or the invitation was already used."},409);
+          throw error;
+        }
+        await clearAuthAttempts(env,`google-email:${clientIp}:${emailHint}`);
+        const memberships=await env.DB.prepare("SELECT m.business_id,m.role,b.name AS business_name,b.currency,b.timezone FROM memberships m JOIN businesses b ON b.id=m.business_id WHERE m.user_id=? AND m.is_active=1 ORDER BY m.created_at ASC")
+          .bind(userId).all();
+        if (!memberships.results?.length) {
+          await env.DB.prepare("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
+          return respond(request,env,{error:"No active workspace is assigned to this Google account."},403);
+        }
+        const selected=memberships.results[0];
+        return respond(request,env,{
+          token,expiresAt,emailVerified:true,
+          user:{id:userId,email,displayName},
+          business:{id:selected.business_id,name:selected.business_name,role:apiRole(selected.role),currency:selected.currency,timezone:selected.timezone},
+          businesses:memberships.results.map(item=>({id:item.business_id,name:item.business_name,role:apiRole(item.role)})),
+        });
       }
 
       if (request.method === "POST" && path === "/api/auth/bootstrap") {
