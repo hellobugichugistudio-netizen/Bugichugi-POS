@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { apiRequest, getActiveSessionUser } from './api';
 
 export interface ServerSettlementResponse {
   ok: boolean;
@@ -14,13 +14,8 @@ export interface ServerSettlementResponse {
 }
 
 export function getSettlementEndpointUrl(): string | null {
-  try {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-    const url = metaEnv?.VITE_SETTLEMENT_API_URL?.trim();
-    return url && /^https?:\/\//i.test(url) ? url : null;
-  } catch {
-    return null;
-  }
+  const url = import.meta.env.VITE_CLOUDFLARE_API_URL?.trim();
+  return url && /^https?:\/\//i.test(url) ? url : null;
 }
 
 export async function callAuthoritativeSettlementFunction(params: {
@@ -30,36 +25,19 @@ export async function callAuthoritativeSettlementFunction(params: {
   idempotencyKey: string;
   holdOpen?: boolean;
 }): Promise<ServerSettlementResponse> {
-  const endpointUrl = getSettlementEndpointUrl();
-  if (!endpointUrl) {
-    throw new Error('Secure payment settlement is unavailable: VITE_SETTLEMENT_API_URL is not configured. Payment was not recorded.');
+  const sessionUser = getActiveSessionUser();
+  if (!sessionUser) {
+    throw new Error('An authenticated Cloudflare session is required. Payment was not recorded.');
   }
-
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Authenticated Firebase session required for server settlement.');
+  if (sessionUser.tenantId !== params.tenantId) {
+    throw new Error('Active workspace does not match this order. Payment was not recorded.');
   }
-
-  const idToken = await currentUser.getIdToken();
-  const res = await fetch(endpointUrl, {
+  return apiRequest<ServerSettlementResponse>(`/pos/orders/${encodeURIComponent(params.orderId)}/settle`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
     body: JSON.stringify({
-      tenantId: params.tenantId,
-      orderId: params.orderId,
       payments: params.payments,
       idempotencyKey: params.idempotencyKey,
       holdOpen: params.holdOpen === true,
     }),
   });
-
-  const data = (await res.json().catch(() => ({}))) as Partial<ServerSettlementResponse> & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Server payment settlement failed (${res.status}).`);
-  }
-
-  return data as ServerSettlementResponse;
 }
