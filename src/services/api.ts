@@ -30,6 +30,11 @@ export class ApiError extends Error {
   }
 }
 
+export function isRetryableApiError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return error.isNetworkError || error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
+}
+
 export type ApiTransportDelegate = <T>(
   path: string,
   options: RequestInit,

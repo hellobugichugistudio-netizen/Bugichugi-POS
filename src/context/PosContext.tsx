@@ -22,7 +22,7 @@ import type {
   KitchenStatus,
   SyncState,
 } from '../types/domain';
-import { apiRequest, ApiError } from '../services/api';
+import { apiRequest, ApiError, isRetryableApiError } from '../services/api';
 import {
   saveCatalogSnapshot,
   getCatalogSnapshot,
@@ -646,6 +646,13 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
               constructedOrder.paidMinor = settled.paidMinor;
               constructedOrder.changeMinor = settled.changeMinor;
             } catch (settlementError) {
+              // Only transient failures are replayable. Authorization/validation failures must not loop forever.
+              if (!isRetryableApiError(settlementError)) {
+                const message = settlementError instanceof Error ? settlementError.message : 'Settlement was rejected.';
+                recordDiagnosticsEvent('ERROR', 'PAYMENT', message, { orderId: res.orderId, idempotencyKey: `stl_${clientUuid}` });
+                await refreshData();
+                throw new Error(`Order ${res.orderNumber} was saved unpaid. Payment was not recorded: ${message}`);
+              }
               // The order is already persisted unpaid. Queue only its settlement; never recreate the order.
               settlementPending = true;
               constructedOrder.pendingPayments = input.payments.map((payment, index) => ({
@@ -873,9 +880,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             syncState: 'SYNCED',
           };
         } catch (err) {
-          if (!(err instanceof ApiError) || !err.isNetworkError) {
-            throw err;
-          }
+          if (!isRetryableApiError(err)) throw err;
         }
       }
 
