@@ -391,17 +391,28 @@ export default {
           if (addons.some((item) => !item || typeof item.name !== "string" || !item.name.trim() || !Number.isSafeInteger(Number(item.priceMinor)) || Number(item.priceMinor) < 0)) {
             return respond(request, env, { error: "Each add-on needs a name and non-negative integer priceMinor." }, 400);
           }
-          if (recipe.some((item) => !item || typeof item.ingredientId !== "string" || !item.ingredientId.trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || typeof item.unit !== "string" || !item.unit.trim())) {
-            return respond(request, env, { error: "Each recipe row needs an ingredient, positive quantity and unit." }, 400);
+          if (recipe.some((item) => !item || typeof item.ingredientId !== "string" || !item.ingredientId.trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || (item.unit !== undefined && typeof item.unit !== "string"))) {
+            return respond(request, env, { error: "Each recipe row needs an ingredient and positive quantity." }, 400);
           }
           if (recipe.length) {
             const ingredientIds = Array.from(new Set(recipe.map((item) => item.ingredientId.trim())));
             const placeholders = ingredientIds.map(() => "?").join(",");
             const found = await env.DB.prepare(
-              `SELECT id FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id IN (${placeholders})`
+              `SELECT id,data_json FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id IN (${placeholders})`
             ).bind(actor.business_id, ...ingredientIds).all();
             if ((found.results || []).length !== ingredientIds.length) {
               return respond(request, env, { error: "A recipe ingredient does not exist in this workspace." }, 400);
+            }
+            const ingredientMap = new Map((found.results || []).map((row) => {
+              let item = {};
+              try { item = JSON.parse(row.data_json); } catch { item = {}; }
+              return [row.id, item];
+            }));
+            for (const item of recipe) {
+              if (!String(item.unit || ingredientMap.get(item.ingredientId.trim())?.unit || "").trim()) {
+                return respond(request, env, { error: "Recipe ingredient stock unit is missing." }, 400);
+              }
+              item.unit = String(item.unit || ingredientMap.get(item.ingredientId.trim()).unit).trim();
             }
           }
           const data = {
