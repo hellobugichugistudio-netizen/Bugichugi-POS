@@ -8,6 +8,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0001_init.sql', import.meta.url),
   new URL('../workers/api/migrations/0002_auth_workspace_security.sql', import.meta.url),
   new URL('../workers/api/migrations/0003_business_bootstrap_fields.sql', import.meta.url),
+  new URL('../workers/api/migrations/0004_business_record_indexes.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -286,11 +287,20 @@ test('domain CRUD aliases preserve role gates and tenant ownership', async () =>
       method: 'POST', token: owner.token, businessId: owner.business.id, body: { name: 'Hot Drinks', sortOrder: 1 },
     });
     assert.equal(category.status, 201);
+    const duplicateCategory = await call(env, '/api/pos/categories', {
+      method: 'POST', token: owner.token, businessId: owner.business.id, body: { name: 'hot drinks' },
+    });
+    assert.equal(duplicateCategory.status, 409);
     const product = await call(env, '/api/pos/menu', {
       method: 'POST', token: owner.token, businessId: owner.business.id,
-      body: { name: 'Milk Tea', categoryId: (await category.json()).id, sellingPriceMinor: 1800, recipe: [] },
+      body: { name: 'Milk Tea', categoryId: (await category.json()).id, sellingPriceMinor: 1800, sku: 'MT001', recipe: [] },
     });
     assert.equal(product.status, 200);
+    const duplicateSku = await call(env, '/api/pos/menu', {
+      method: 'POST', token: owner.token, businessId: owner.business.id,
+      body: { name: 'Milk Tea Copy', categoryId: (await category.json()).id, sellingPriceMinor: 1800, sku: 'mt001' },
+    });
+    assert.equal(duplicateSku.status, 409);
     const productId = (await product.json()).id;
     const toggle = await call(env, `/api/pos/menu/${productId}/toggle`, {
       method: 'PATCH', token: owner.token, businessId: owner.business.id, body: { isAvailable: false },

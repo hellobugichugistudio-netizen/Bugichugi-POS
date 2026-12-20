@@ -134,21 +134,26 @@ const writeBusinessRecord = async (env, actor, type, id, incoming, mode = "merge
   if (dataJson.length > 65536) return { error: "too_large" };
   const auditId = makeId();
   let results;
-  if (shouldInsert) {
-    results = await env.DB.batch([
-      env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
-        .bind(id, actor.business_id, type, dataJson),
-      env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE changes() > 0")
-        .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
-    ]);
-  } else {
-    results = await env.DB.batch([
-      env.DB.prepare("UPDATE business_records SET data_json = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
-        .bind(dataJson, actor.business_id, type, id, Number(existing.version)),
-      env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.updated',?,?,? WHERE changes() > 0")
-        .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
-    ]);
-    if (Number(results[0]?.meta?.changes || 0) !== 1) return { error: "conflict" };
+  try {
+    if (shouldInsert) {
+      results = await env.DB.batch([
+        env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
+          .bind(id, actor.business_id, type, dataJson),
+        env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE changes() > 0")
+          .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
+      ]);
+    } else {
+      results = await env.DB.batch([
+        env.DB.prepare("UPDATE business_records SET data_json = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
+          .bind(dataJson, actor.business_id, type, id, Number(existing.version)),
+        env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.updated',?,?,? WHERE changes() > 0")
+          .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
+      ]);
+      if (Number(results[0]?.meta?.changes || 0) !== 1) return { error: "conflict" };
+    }
+  } catch (error) {
+    if (String(error?.message || error).includes("UNIQUE constraint failed")) return { error: "conflict" };
+    throw error;
   }
   return { record: data, version: existing ? Number(existing.version) + 1 : 1 };
 };
