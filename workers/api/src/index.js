@@ -1224,6 +1224,60 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{ok:true,businessId:invite.business_id,role:invite.role.toUpperCase()});
         }
 
+        if (request.method === "GET" && path === "/api/pos/backup-catalog") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only owners, admins or managers may export catalog backups."},403);
+          const recordTypes=["categories","ingredients","products","tables"];
+          const entries=await Promise.all(recordTypes.map(type=>env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type=? ORDER BY id ASC")
+            .bind(actor.business_id,type).all()));
+          const data={};
+          for (let index=0;index<recordTypes.length;index+=1) {
+            data[recordTypes[index]]= (entries[index].results || []).map(row=>{try{return JSON.parse(row.data_json);}catch{return null;}}).filter(Boolean);
+          }
+          return respond(request,env,{ok:true,tenantId:actor.business_id,version:1,createdAt:new Date().toISOString(),data});
+        }
+
+        if (request.method === "POST" && path === "/api/pos/restore-catalog") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only owners, admins or managers may restore catalog backups."},403);
+          const body=await readJson(request),data=body?.data;
+          if (!data || typeof data!=="object" || Array.isArray(data)) return respond(request,env,{error:"A valid catalog backup payload is required."},400);
+          if (body.tenantId && String(body.tenantId)!==actor.business_id) return respond(request,env,{error:"Backup belongs to a different workspace."},403);
+          const specs=[
+            {key:"categories",type:"categories",max:100,upsert:true},
+            {key:"ingredients",type:"ingredients",max:200,upsert:true},
+            {key:"products",type:"products",max:200,upsert:true},
+            {key:"tables",type:"tables",max:100,upsert:false},
+          ];
+          const records=[];
+          for (const spec of specs) {
+            const values=data[spec.key]===undefined?[]:data[spec.key];
+            if (!Array.isArray(values) || values.length>spec.max) return respond(request,env,{error:`Backup ${spec.key} must be an array of at most ${spec.max} records.`},400);
+            for (const value of values) {
+              if (!value || typeof value!=="object" || Array.isArray(value)) return respond(request,env,{error:`Backup contains an invalid ${spec.key} record.`},400);
+              const id=String(value.id || "").trim();
+              if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || (value.tenantId && String(value.tenantId)!==actor.business_id)) return respond(request,env,{error:`Backup contains an invalid or cross-workspace ${spec.key} record.`},400);
+              const record={...value,id,tenantId:actor.business_id};
+              const json=JSON.stringify(record);
+              if (json.length>100000) return respond(request,env,{error:`A ${spec.key} record exceeds the backup size limit.`},413);
+              records.push({type:spec.type,id,json,upsert:spec.upsert});
+            }
+          }
+          if (records.length>400) return respond(request,env,{error:"Catalog backup exceeds the 400-record restore limit."},413);
+          const statements=[];
+          for (const record of records) {
+            if (record.upsert) {
+              statements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?) ON CONFLICT(business_id,record_type,id) DO UPDATE SET data_json=excluded.data_json,version=business_records.version+1,updated_at=CURRENT_TIMESTAMP")
+                .bind(record.id,actor.business_id,record.type,record.json));
+            } else {
+              statements.push(env.DB.prepare("INSERT OR IGNORE INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
+                .bind(record.id,actor.business_id,record.type,record.json));
+            }
+          }
+          statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,'catalog.backup.restored','catalog',?,?)")
+            .bind(makeId(),actor.business_id,actor.user_id,actor.business_id,JSON.stringify({restoredCount:records.length,types:specs.map(spec=>({type:spec.type,count:records.filter(record=>record.type===spec.type).length}))})));
+          await env.DB.batch(statements);
+          return respond(request,env,{ok:true,restoredCount:records.length,ordersAndPaymentsUntouched:true});
+        }
+
         if (request.method === "POST" && path === "/api/pos/customers") {
           if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request), name = String(body?.name || "").trim();
