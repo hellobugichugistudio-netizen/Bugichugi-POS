@@ -17,7 +17,9 @@ describe('Cloudflare transport preview URL resolution', () => {
 
     await expect(cloudflareHealth()).resolves.toEqual({ ok: true, service: 'bugichugi-pos-api' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/health');
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'include', cache: 'no-store' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/health', expect.objectContaining({
+      credentials: 'include',
+      cache: 'no-store',
+    }));
   });
 });
