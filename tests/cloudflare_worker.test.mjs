@@ -860,11 +860,11 @@ test('staff invitations are tenant-scoped, email-bound and require verified iden
     const adminMe = await call(env, '/api/auth/me', { token: adminUser.token, businessId: owner.business.id });
     assert.equal((await adminMe.json()).business.role, 'ADMIN');
 
-    const adminCannotInviteManager = await call(env, '/api/pos/staff', {
+    const adminCanInviteManager = await call(env, '/api/pos/staff', {
       method: 'POST', token: adminUser.token, businessId: owner.business.id,
       body: { name: 'Another Manager', email: 'another-manager@example.com', role: 'MANAGER' },
     });
-    assert.equal(adminCannotInviteManager.status, 403);
+    assert.equal(adminCanInviteManager.status, 201, await adminCanInviteManager.clone().text());
   } finally { env.DB.close(); }
 });
 

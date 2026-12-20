@@ -1154,7 +1154,8 @@ const handleRequest = async (request, env) => {
             return respond(request,env,{error:"A valid staff name, email and supported role are required."},400);
           }
           if (requestedRole==="OWNER" && String(actor.role).toLowerCase()!=="owner") return respond(request,env,{error:"Only the primary workspace owner may invite another owner."},403);
-          if ((requestedRole==="MANAGER" || requestedRole==="ADMIN") && String(actor.role).toLowerCase()!=="owner") return respond(request,env,{error:"Only the primary owner may invite admins or managers."},403);
+          if (requestedRole==="ADMIN" && String(actor.role).toLowerCase()!=="owner") return respond(request,env,{error:"Only the primary owner may invite admins."},403);
+          if (requestedRole==="MANAGER" && !["owner","admin"].includes(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only an owner or admin may invite managers."},403);
           const duplicate=await env.DB.prepare("SELECT token_hash FROM workspace_invitations WHERE business_id=? AND email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1")
             .bind(actor.business_id,email).first();
           if (duplicate) return respond(request,env,{error:"A pending invitation already exists for this email."},409);
@@ -1192,7 +1193,7 @@ const handleRequest = async (request, env) => {
           if (targetId===member.owner_user_id) return respond(request,env,{error:"The primary workspace owner cannot be modified here."},400);
           const roleMap={OWNER:"owner",ADMIN:"admin",MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
           const requestedRole=body?.role===undefined?String(member.role):roleMap[String(body.role).toUpperCase()];
-          if (!requestedRole || ((requestedRole==="admin" || requestedRole==="owner") && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
+          if (!requestedRole || (requestedRole==="owner" && String(actor.role).toLowerCase()!=="owner") || (requestedRole==="admin" && String(actor.role).toLowerCase()!=="owner") || (requestedRole==="manager" && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
           const isActive=typeof body?.isActive==="boolean"?body.isActive:Boolean(member.is_active);
           const result=await env.DB.prepare("UPDATE memberships SET role=?,is_active=? WHERE business_id=? AND user_id=? AND user_id<>?")
             .bind(requestedRole,isActive?1:0,actor.business_id,targetId,member.owner_user_id).run();
