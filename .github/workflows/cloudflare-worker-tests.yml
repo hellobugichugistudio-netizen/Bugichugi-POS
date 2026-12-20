@@ -71,6 +71,13 @@ jobs:
             test "$status" = "401"
             echo "$endpoint unauthenticated: HTTP $status"
           done
+      - name: Verify payment settlement requires authentication
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error -o /tmp/payment.json -w "%{http_code}" \
+            -H "Content-Type: application/json" -X POST "$API_URL/api/payments/settle" --data '{}')"
+          test "$status" = "401"
+          echo "Payment settlement unauthenticated: HTTP $status"
       - name: Verify public registration remains disabled
         run: |
           set -euo pipefail
