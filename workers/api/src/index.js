@@ -1617,7 +1617,7 @@ const handleRequest = async (request, env) => {
           const cursor=url.searchParams.get("cursor");
           if (cursor) {
             const split=cursor.lastIndexOf("|"),createdAt=cursor.slice(0,split),id=cursor.slice(split+1);
-            if (split<0 || !/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(createdAt) || !/^[A-Za-z0-9_-]{3,128}$/.test(id)) {
+            if (split<0 || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(createdAt) || !/^[A-Za-z0-9_-]{3,128}$/.test(id)) {
               return respond(request,env,{error:"Order history cursor is invalid."},400);
             }
             clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
