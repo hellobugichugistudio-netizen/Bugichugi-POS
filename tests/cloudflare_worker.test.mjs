@@ -1014,3 +1014,64 @@ test('browser sessions use HttpOnly same-origin cookies and reject cross-origin 
     assert.equal(afterLogout.status, 401);
   } finally { env.DB.close(); }
 });
+
+
+test('catalog backup and restore remain tenant-scoped and never modify orders or payments', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'backup-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const category = await (await call(env, '/api/pos/categories', {
+      method: 'POST', ...auth, body: { name: 'Original Category' },
+    })).json();
+    const ingredient = await (await call(env, '/api/pos/inventory/ingredients', {
+      method: 'POST', ...auth, body: { name: 'Flour', unit: 'kg', currentStock: 4, minStockLevel: 1, costPerUnitMinor: 2000 },
+    })).json();
+    const product = await (await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth, body: { name: 'Bread', categoryId: category.id, sellingPriceMinor: 500, recipe: [{ ingredientId: ingredient.id, quantity: 0.1, unit: 'kg' }] },
+    })).json();
+    const table = await (await call(env, '/api/pos/tables', {
+      method: 'POST', ...auth, body: { tableNumber: 'B-01' },
+    })).json();
+
+    const backupResponse = await call(env, '/api/pos/backup-catalog', auth);
+    assert.equal(backupResponse.status, 200);
+    const backup = await backupResponse.json();
+    assert.equal(backup.data.categories.length, 1);
+    assert.equal(backup.data.ingredients.length, 1);
+    assert.equal(backup.data.products.length, 1);
+    assert.equal(backup.data.tables.length, 1);
+
+    const altered = {
+      ...backup,
+      data: {
+        ...backup.data,
+        categories: [{ ...backup.data.categories[0], name: 'Restored Category' }],
+        tables: [...backup.data.tables, { id: 'restore_table_001', tableNumber: 'B-02', status: 'AVAILABLE', guestCount: 0 }],
+      },
+    };
+    const restored = await call(env, '/api/pos/restore-catalog', { method: 'POST', ...auth, body: altered });
+    assert.equal(restored.status, 200, await restored.clone().text());
+    assert.equal((await restored.json()).ordersAndPaymentsUntouched, true);
+
+    const after = await (await call(env, '/api/pos/backup-catalog', auth)).json();
+    assert.equal(after.data.categories.find(item => item.id === category.id).name, 'Restored Category');
+    assert.equal(after.data.products.some(item => item.id === product.id), true);
+    assert.equal(after.data.ingredients.some(item => item.id === ingredient.id), true);
+    assert.equal(after.data.tables.length, 2);
+
+    const repeated = await call(env, '/api/pos/restore-catalog', { method: 'POST', ...auth, body: altered });
+    assert.equal(repeated.status, 200);
+    const afterRepeated = await (await call(env, '/api/pos/backup-catalog', auth)).json();
+    assert.equal(afterRepeated.data.tables.length, 2);
+
+    const crossTenant = await call(env, '/api/pos/restore-catalog', {
+      method: 'POST', ...auth, body: { ...altered, tenantId: 'another-workspace' },
+    });
+    assert.equal(crossTenant.status, 403);
+    const orderCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM orders WHERE business_id=?").bind(owner.business.id).first();
+    const paymentCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM payment_ledger WHERE business_id=?").bind(owner.business.id).first();
+    assert.equal(Number(orderCount.count), 0);
+    assert.equal(Number(paymentCount.count), 0);
+  } finally { env.DB.close(); }
+});
