@@ -16,7 +16,7 @@ No IndexedDB stores were deleted or renamed. The existing UI still uses the lega
 - `UPDATE_KITCHEN_STATUS` — forwards to the tenant-scoped kitchen state machine and records a `sync_operations` idempotency result.
 - `SETTLE_ORDER` — forwards to `/api/payments/settle`; requires verified identity and a server-side settlement result.
 
-Replay is in-process within the Worker; it does not call the public Worker URL recursively. Product/ingredient/table versions are checked in the order transaction. Kitchen transitions reject invalid or stale changes. Settlement uses its own fingerprinted idempotency table.
+Replay is in-process within the Worker; it does not call the public Worker URL recursively. Product/ingredient/table versions are checked in the order transaction. Kitchen transitions reject invalid or stale changes. Settlement uses its own fingerprinted idempotency table. The frontend queue now stores `nextRetryAt` and uses exponential retry delays starting at 1 second, doubling to a 5-minute cap; manual retry by item ID bypasses the delay.
 
 ## Offline payment safety
 
@@ -24,7 +24,7 @@ Offline tender is now stored in the local order as `pendingPayments` with `verif
 
 ## Remaining Phase 6 work
 
-- Add exponential retry backoff and `nextRetryAt` scheduling to the IndexedDB queue.
+- Verify exponential retry backoff and persisted `nextRetryAt` scheduling in browser E2E tests.
 - Surface failed-operation recovery and conflict resolution in the UI.
 - Verify local queue persistence/replay in browser E2E tests.
 - Switch the frontend API transport to Cloudflare only after Phase 7 integration.
