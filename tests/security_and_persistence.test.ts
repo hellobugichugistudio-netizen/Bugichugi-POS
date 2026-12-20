@@ -749,7 +749,9 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
 
     assert.equal(isFirestoreTransientNetworkError({ code: 'unavailable', message: 'Service unavailable' }), true);
     assert.equal(isFirestoreTransientNetworkError({ code: 'permission-denied', message: 'Denied' }), false);
-    assert.match(posContextTsx, /item\.status === 'PENDING' \|\| \(item\.status === 'FAILED' && \(!item\.nextRetryAt \|\| Date\.parse\(item\.nextRetryAt\) <= Date\.now\(\)\)\)/);
+    assert.match(posContextTsx, /const hasDueItems = syncQueue\.some\(\(item\) =>/);
+    assert.match(posContextTsx, /const retryDelayMs = Math\.min\(5 \* 60 \* 1000, 1000 \* \(2 \*\* Math\.min\(retryCount - 1, 8\)\)\)/);
+    assert.match(posContextTsx, /nextRetryAt/);
     assert.match(posContextTsx, /const resolvedOrderIds = new Map<string, string>\(\)/);
     assert.match(firestoreDataTs, /const resolveOrderDocRef = async/);
   });
