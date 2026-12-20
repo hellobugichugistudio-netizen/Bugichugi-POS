@@ -24,7 +24,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const token = getAuthToken();
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
   const activeUser = getActiveSessionUser();
   let storedWorkspaceId: string | null = null;
   try { if (typeof window !== 'undefined') storedWorkspaceId = window.localStorage.getItem('bugichugi_active_workspace'); } catch { storedWorkspaceId = null; }
@@ -79,6 +79,26 @@ export async function cloudflareRegister(input: {
 
 export async function cloudflareMe<T>(): Promise<T> {
   return request<T>('/api/auth/me');
+}
+
+export async function cloudflareBootstrap(input: {
+  bootstrapToken: string;
+  email: string;
+  password: string;
+  displayName: string;
+  businessName: string;
+  businessType?: string;
+  phone?: string;
+  address?: string;
+}): Promise<CloudflareAuthResponse> {
+  const { bootstrapToken, ...body } = input;
+  const result = await request<CloudflareAuthResponse>('/api/auth/bootstrap', {
+    method: 'POST',
+    headers: { Authorization: `Bootstrap ${bootstrapToken}` },
+    body: JSON.stringify(body),
+  });
+  if (result.token) setAuthToken(result.token);
+  return result;
 }
 
 export async function cloudflareGoogleNonce(): Promise<{ nonce: string; expiresAt: string }> {
