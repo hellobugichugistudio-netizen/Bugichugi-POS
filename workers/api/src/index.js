@@ -122,6 +122,7 @@ const writeBusinessRecord = async (env, actor, type, id, incoming, mode = "merge
   const existing = await readBusinessRecord(env, actor.business_id, type, id);
   if (mode === "create" && existing) return { error: "conflict" };
   if (mode === "update" && !existing) return { error: "not_found" };
+  const shouldInsert = mode === "create" || (mode === "upsert" && !existing);
   let previous = {};
   if (existing) {
     try { previous = JSON.parse(existing.data_json); } catch { return { error: "corrupt" }; }
@@ -133,7 +134,7 @@ const writeBusinessRecord = async (env, actor, type, id, incoming, mode = "merge
   if (dataJson.length > 65536) return { error: "too_large" };
   const auditId = makeId();
   let results;
-  if (mode === "create") {
+  if (shouldInsert) {
     results = await env.DB.batch([
       env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
         .bind(id, actor.business_id, type, dataJson),
