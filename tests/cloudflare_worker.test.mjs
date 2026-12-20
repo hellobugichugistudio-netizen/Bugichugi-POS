@@ -571,3 +571,60 @@ test('offline sync replay idempotently creates orders and advances kitchen statu
     assert.equal((await repeatedKitchen.json()).deduplicated, true);
   } finally { env.DB.close(); }
 });
+
+
+test('inventory adjustments and table transfers are tenant-scoped, audited and atomic', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'inventory-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const ingredientResponse = await call(env, '/api/pos/inventory/ingredients', {
+      method: 'POST', ...auth,
+      body: { name: 'Flour', unit: 'kg', currentStock: 10, minStockLevel: 2, costPerUnitMinor: 12000 },
+    });
+    assert.equal(ingredientResponse.status, 201);
+    const ingredient = await ingredientResponse.json();
+
+    const adjusted = await call(env, '/api/pos/inventory/adjust', {
+      method: 'POST', ...auth,
+      body: { ingredientId: ingredient.id, type: 'STOCK_OUT', quantity: 1.25, reason: 'Kitchen prep' },
+    });
+    assert.equal(adjusted.status, 200, await adjusted.clone().text());
+    assert.equal((await adjusted.json()).currentStock, 8.75);
+    const stock = await env.DB.prepare("SELECT data_json,version FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id,ingredient.id).first();
+    assert.equal(JSON.parse(stock.data_json).currentStock, 8.75);
+    assert.equal(Number(stock.version), 2);
+    const movement = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='movements'")
+      .bind(owner.business.id).first();
+    assert.equal(JSON.parse(movement.data_json).quantityDelta, -1.25);
+
+    const source = await (await call(env, '/api/pos/tables', {
+      method: 'POST', ...auth, body: { tableNumber: 'A-01' },
+    })).json();
+    const target = await (await call(env, '/api/pos/tables', {
+      method: 'POST', ...auth, body: { tableNumber: 'A-02' },
+    })).json();
+    const occupy = await call(env, `/api/pos/tables/${source.id}`, {
+      method: 'PATCH', ...auth, body: { status: 'OCCUPIED', guestCount: 3, activeOrderId: 'order-transfer-1' },
+    });
+    assert.equal(occupy.status, 200);
+    const transfer = await call(env, '/api/pos/tables/transfer', {
+      method: 'POST', ...auth, body: { fromTableId: source.id, toTableId: target.id },
+    });
+    assert.equal(transfer.status, 200, await transfer.clone().text());
+    const rows = await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='tables' AND id IN (?,?)")
+      .bind(owner.business.id,source.id,target.id).all();
+    const tableMap = new Map(rows.results.map(row => [row.id,JSON.parse(row.data_json)]));
+    assert.equal(tableMap.get(source.id).status, 'AVAILABLE');
+    assert.equal(tableMap.get(source.id).activeOrderId, null);
+    assert.equal(tableMap.get(target.id).status, 'OCCUPIED');
+    assert.equal(tableMap.get(target.id).guestCount, 3);
+    assert.equal(tableMap.get(target.id).activeOrderId, 'order-transfer-1');
+
+    const unavailable = await call(env, '/api/pos/tables/transfer', {
+      method: 'POST', ...auth, body: { fromTableId: target.id, toTableId: source.id },
+    });
+    assert.equal(unavailable.status, 409);
+  } finally { env.DB.close(); }
+});
