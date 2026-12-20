@@ -18,6 +18,13 @@ The initial schema keeps common tenant records in `business_records` to avoid cr
 
 Financial amounts are stored as integer minor units (poisha for BDT). Client-supplied payment status must never be treated as verified.
 
+## Frontend transport groundwork
+- Added `src/services/cloudflareTransport.ts` with isolated login/register/me/logout helpers and an `apiRequest` transport adapter. It is deliberately not registered in `AuthContext` yet because the existing login, onboarding, workspace and admin flows still depend on Firebase and the Worker does not implement their complete contracts.
+
+## Local Worker tests
+- Added `tests/cloudflare_worker.test.mjs` for health, disabled registration, unknown routes and CORS behavior.
+- Added `npm run test:worker` and a GitHub Actions workflow. The workflow has not yet reported a run; do not treat the tests as passed until CI executes successfully.
+
 ## Worker endpoint
 - `https://bugichugi-pos-clean-staging-api.hello-bugichugistudio.workers.dev`
 - Public registration is disabled by default until the staging onboarding flow and abuse controls are ready. Set `ALLOW_PUBLIC_REGISTRATION=true` only after those controls are verified.
