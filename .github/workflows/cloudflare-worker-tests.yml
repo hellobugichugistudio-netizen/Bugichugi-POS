@@ -16,6 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run test:worker
+      # This test suite uses only Node's built-in test runner and has no npm dependencies.
+      # Avoid npm cache / npm ci because this repository intentionally has no lockfile.
+      - run: node --test tests/cloudflare_worker.test.mjs
