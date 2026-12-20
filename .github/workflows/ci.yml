@@ -2,7 +2,7 @@ name: Bugichugi POS CI
 
 on:
   push:
-    branches: [main, feature/universal-business-platform, 'integration/**']
+    branches: [main, feature/universal-business-platform, 'integration/**', 'migration/cloudflare-clean-staging']
   pull_request:
     branches: [main, feature/universal-business-platform]
 
