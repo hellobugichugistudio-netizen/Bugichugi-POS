@@ -8,29 +8,29 @@ Last updated: 2026-12-20
 - Production branch, production Worker, production Firebase project and production data were not changed.
 - Clean staging D1: `bugichugi-pos-clean-staging` (`3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`).
 - Staging Worker: `bugichugi-pos-clean-staging-api`.
-- Public registration remains disabled (`ALLOW_PUBLIC_REGISTRATION=false`).
+- Public registration remains disabled (`ALLOW_PUBLIC_REGISTRATION=false`). A separate one-time staging bootstrap is available only when the `STAGING_BOOTSTRAP_TOKEN` Worker secret is configured.
 - Workers Traces remain disabled; existing observability/log settings were preserved.
 - No R2, paid upgrade, Firebase Blaze upgrade or billing activation.
 
 ## Deployed backend
 
-- Latest Worker deployment ID: `7e0123e439774dfdb015eb793c8b0255`.
+- Latest Worker deployment ID: `63f430e5455b434bbe37458c3493bf29`.
 - Deployment uses the existing D1 binding and preview CORS allowlist.
-- Deployed routes include auth/workspaces, bootstrap, generic tenant-scoped records, menu/categories/tables, atomic table transfer, ingredient CRUD/adjustment, suppliers and supplier payments, purchase order create/receive/return, staff invitations and membership management, order creation, kitchen status, sync replay, manual settlement, payment history, and refund/void.
+- Deployed routes include auth/workspaces, bootstrap, generic tenant-scoped records, menu/categories/tables, atomic table transfer, ingredient CRUD/adjustment, suppliers and supplier payments, purchase order create/receive/return, staff invitations, membership management, one-time private staging bootstrap, order creation, kitchen status, sync replay, manual settlement, payment history, and refund/void.
 - Password hashes use salted PBKDF2-SHA-256; digest comparison is constant-time and iteration parsing is bounded.
 - Inactive memberships are excluded from login workspace lists and request authentication.
 - Refund/void reverses frozen order stock deductions when requested and releases the dining table; it does not mutate the payment ledger, matching the existing Firebase refund flow.
 
 ## D1 state
 
-- Migrations `0001` through `0008` are applied.
+- Migrations `0001` through `0008` are applied. The invitation-role migration was applied to staging D1 without creating user, business or invitation rows.
 - The database contains no imported Firebase records.
 - The last verified counts before synthetic test setup were: users 0, businesses 0, orders 0, payment ledger 0, sessions 0.
 - Automated Worker integration tests use isolated in-memory SQLite databases, not the staging D1.
 
 ## Verification
 
-- Worker API + SQLite integration tests: 22 passed, 0 failed in the run for commit `4b9b36567900b77ff5bf1dac8616d24cd525b9b1`.
+- Worker API + SQLite integration tests: 23 passed, 0 failed in the run for commit `5d7d794aeecc0cf4b6e6c1801b994d89eb089eea`.
 - Staging smoke workflow passed on the same commit, but that smoke run preceded deployment `cde60e03912a44248cef069c179c007b`; a post-deployment smoke run is required.
 - Existing POS Quality Checks and Bugichugi POS CI passed on commit `382a2b6de1a319ba2fd0fa58dbc03ddc5ee5db58`. Newer changes require their own CI completion.
 - Pages preview builds from the migration branch, but its current frontend still uses Firebase Auth. It is not an accepted Cloudflare-native POS preview.
