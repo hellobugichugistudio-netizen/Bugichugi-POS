@@ -54,6 +54,7 @@ const RECORD_TYPES = new Set([
   "userPreferences", "discounts", "taxes",
 ]);
 const MANAGER_ROLES = new Set(["owner", "admin", "manager"]);
+const apiRole = (role) => String(role || "").toLowerCase() === "staff" ? "KITCHEN_STAFF" : String(role || "").toUpperCase();
 const isPlainRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const canWriteRecordType = (role, type) =>
   MANAGER_ROLES.has(String(role).toLowerCase()) ||
@@ -351,8 +352,8 @@ const handleRequest = async (request, env) => {
         return respond(request, env, {
           token, expiresAt,
           user: { id: user.id, email: user.email, displayName: user.display_name },
-          business: { id: business.business_id, name: business.business_name, role: business.role, currency: business.currency, timezone: business.timezone },
-          businesses: memberships.results.map((item) => ({ id: item.business_id, name: item.business_name, role: item.role })),
+          business: { id: business.business_id, name: business.business_name, role: apiRole(business.role), currency: business.currency, timezone: business.timezone },
+          businesses: memberships.results.map((item) => ({ id: item.business_id, name: item.business_name, role: apiRole(item.role) })),
         });
       }
 
@@ -531,7 +532,7 @@ const handleRequest = async (request, env) => {
           const businessId = String(body?.businessId || "").trim();
           const selected = actor.memberships.find((item) => item.business_id === businessId);
           if (!selected) return respond(request, env, { error: "Workspace not found or access denied." }, 403);
-          return respond(request, env, { workspace: { id: selected.business_id, name: selected.business_name, role: selected.role, currency: selected.currency, timezone: selected.timezone } });
+          return respond(request, env, { workspace: { id: selected.business_id, name: selected.business_name, role: apiRole(selected.role), currency: selected.currency, timezone: selected.timezone } });
         }
 
         if (request.method === "POST" && path === "/api/workspaces") {
@@ -562,8 +563,8 @@ const handleRequest = async (request, env) => {
         if (request.method === "GET" && path === "/api/auth/me") {
           return respond(request, env, {
             user: { id: actor.user_id, email: actor.email, displayName: actor.display_name, phone: actor.phone || "", createdAt: actor.created_at },
-            business: { id: actor.business_id, name: actor.business_name, role: actor.role, currency: actor.currency, timezone: actor.timezone },
-            businesses: actor.memberships.map((item) => ({ id: item.business_id, name: item.business_name, role: item.role })),
+            business: { id: actor.business_id, name: actor.business_name, role: apiRole(actor.role), currency: actor.currency, timezone: actor.timezone },
+            businesses: actor.memberships.map((item) => ({ id: item.business_id, name: item.business_name, role: apiRole(item.role) })),
           });
         }
 
