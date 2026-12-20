@@ -60,10 +60,10 @@ The verification code is implemented and covered by a signed-JWT integration tes
 ## One-time staging owner bootstrap
 
 - `POST /api/auth/bootstrap` accepts `Authorization: Bootstrap <token>`.
-- Configure `STAGING_BOOTSTRAP_TOKEN` as a Worker Secret (not a plain-text variable or repository file).
+- Configure `STAGING_BOOTSTRAP_TOKEN` as a Worker Secret (not a plain-text variable or repository file), then open the staging preview at `/auth/bootstrap` to submit the one-time token and first-owner details over HTTPS.
 - It only succeeds while both `users` and `businesses` are empty, is rate-limited by client IP, and creates the first owner/business/session atomically.
 - It does not mark the email verified. The owner can verify/link the same email with Google after the staging OAuth client is configured.
-- Remove the secret after first-owner creation. Public `/api/auth/register` remains disabled.
+- The `/auth/bootstrap` form keeps the token only in component memory and clears it after submission. Remove the secret after first-owner creation. Public `/api/auth/register` remains disabled.
 
 ## Outstanding acceptance work
 
