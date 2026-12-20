@@ -605,11 +605,18 @@ test('inventory adjustments and table transfers are tenant-scoped, audited and a
     const target = await (await call(env, '/api/pos/tables', {
       method: 'POST', ...auth, body: { tableNumber: 'A-02' },
     })).json();
-    const occupy = await call(env, `/api/pos/tables/${source.id}`, {
-      method: 'PATCH', ...auth, body: { status: 'OCCUPIED', guestCount: 3 },
+    const category = await (await call(env, '/api/pos/categories', {
+      method: 'POST', ...auth, body: { name: 'Main' },
+    })).json();
+    const product = await (await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth, body: { name: 'Tea', categoryId: category.id, sellingPriceMinor: 1000, recipe: [] },
+    })).json();
+    const orderResponse = await call(env, '/api/pos/orders', {
+      method: 'POST', ...auth,
+      body: { clientUuid: 'table-transfer-order-1', orderType: 'DINE_IN', tableId: source.id, guestCount: 3, items: [{ productId: product.id, quantity: 1 }] },
     });
-    assert.equal(occupy.status, 200);
-    env.DB.exec("UPDATE business_records SET data_json=json_set(data_json,'$.activeOrderId',?) WHERE business_id=? AND record_type='tables' AND id=?", 'order-transfer-1', owner.business.id, source.id);
+    assert.equal(orderResponse.status, 201, await orderResponse.clone().text());
+    const order = await orderResponse.json();
     const transfer = await call(env, '/api/pos/tables/transfer', {
       method: 'POST', ...auth, body: { fromTableId: source.id, toTableId: target.id },
     });
@@ -621,7 +628,7 @@ test('inventory adjustments and table transfers are tenant-scoped, audited and a
     assert.equal(tableMap.get(source.id).activeOrderId, null);
     assert.equal(tableMap.get(target.id).status, 'OCCUPIED');
     assert.equal(tableMap.get(target.id).guestCount, 3);
-    assert.equal(tableMap.get(target.id).activeOrderId, 'order-transfer-1');
+    assert.equal(tableMap.get(target.id).activeOrderId, order.orderId);
 
     const unavailable = await call(env, '/api/pos/tables/transfer', {
       method: 'POST', ...auth, body: { fromTableId: target.id, toTableId: source.id },
