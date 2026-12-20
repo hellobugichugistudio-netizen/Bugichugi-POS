@@ -12,8 +12,12 @@ interface CloudflareAuthResponse {
 
 function getApiBaseUrl(): string {
   const value = import.meta.env.VITE_CLOUDFLARE_API_URL?.trim();
-  if (!value || !/^https:\/\//i.test(value)) {
-    throw new ApiError('Cloudflare API URL is not configured for this build.', 503);
+  // Cloudflare Pages preview proxies /api/* on the same origin. A build-time
+  // API URL is optional there, avoiding a broken preview when only the Pages
+  // Function's CLOUDFLARE_API_URL runtime binding is configured.
+  if (!value) return '';
+  if (!/^https:\/\//i.test(value)) {
+    throw new ApiError('Cloudflare API URL must use HTTPS.', 503);
   }
   return value.replace(/\/+$/, '');
 }
