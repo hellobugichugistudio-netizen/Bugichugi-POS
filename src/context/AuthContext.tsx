@@ -10,7 +10,6 @@ import type {
 import {
   ApiError,
   apiRequest,
-  getAuthToken,
    setActiveSessionUser,
   setAuthToken,
 } from '../services/api';

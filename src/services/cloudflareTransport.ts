@@ -2,7 +2,7 @@ import type { UserAccount } from '../types/domain';
 import { ApiError, getActiveSessionUser, getAuthToken, registerApiTransport, setAuthToken } from './api';
 
 interface CloudflareAuthResponse {
-  token: string;
+  token?: string;
   expiresAt: string;
   user: { id: string; email: string; displayName: string; phone?: string; emailVerified?: boolean; createdAt?: string };
   business: { id: string; name: string; role: string; currency: string; timezone: string };
@@ -96,7 +96,7 @@ export async function cloudflareGoogleLogin(input: {
 }
 
 export async function cloudflareHealth(): Promise<{ ok: boolean; service?: string }> {
-  return request<{ ok: boolean; service?: string }>('/health');
+  return request<{ ok: boolean; service?: string }>('/api/health');
 }
 
 export async function cloudflareSelectWorkspace(businessId: string): Promise<void> {
