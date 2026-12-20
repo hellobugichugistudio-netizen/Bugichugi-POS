@@ -82,11 +82,12 @@ export async function cloudflareMe<T>(): Promise<T> {
 }
 
 export async function cloudflareRefreshSession(): Promise<{ ok: boolean; expiresAt: string }> {
-  const result = await request<{ ok: boolean; expiresAt: string }>('/api/auth/refresh', {
+  const result = await request<{ ok: boolean; expiresAt: string; token?: string }>('/api/auth/refresh', {
     method: 'POST',
     body: JSON.stringify({}),
   });
-  return result;
+  if (result.token) setAuthToken(result.token);
+  return { ok: result.ok, expiresAt: result.expiresAt };
 }
 
 
