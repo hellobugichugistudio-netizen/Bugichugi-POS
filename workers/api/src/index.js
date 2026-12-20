@@ -930,10 +930,11 @@ const handleRequest = async (request, env) => {
           const name=String(body?.name || "").trim(),email=String(body?.email || "").trim().toLowerCase();
           const phone=String(body?.phone || "").trim().slice(0,40);
           const requestedRole=String(body?.role || "CASHIER").toUpperCase();
-          const roleMap={MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
+          const roleMap={OWNER:"owner",MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
           if (!name || name.length>120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>254 || !roleMap[requestedRole]) {
             return respond(request,env,{error:"A valid staff name, email and supported role are required."},400);
           }
+          if (requestedRole==="OWNER" && String(actor.role).toLowerCase()!=="owner") return respond(request,env,{error:"Only the primary workspace owner may invite another owner."},403);
           if (requestedRole==="MANAGER" && !["owner","admin"].includes(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only an owner or admin may invite managers."},403);
           const duplicate=await env.DB.prepare("SELECT token_hash FROM workspace_invitations WHERE business_id=? AND email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1")
             .bind(actor.business_id,email).first();
