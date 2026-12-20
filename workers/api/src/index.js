@@ -125,12 +125,33 @@ const getCorsHeaders = (request, env) => {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "access-control-allow-headers": "content-type,authorization,x-business-id",
+    "access-control-allow-credentials": "true",
     "access-control-max-age": "86400",
     "vary": "Origin",
   };
 };
 
-const respond = (request, env, data, status = 200) => json(data, status, getCorsHeaders(request, env));
+const respond = (request, env, data, status = 200, extraHeaders = {}) =>
+  json(data, status, { ...getCorsHeaders(request, env), ...extraHeaders });
+
+const isAllowedOrigin = (request,env) => {
+  const origin=request.headers.get("Origin");
+  if (!origin) return false;
+  const allowed=String(env.ALLOWED_ORIGINS || "https://bugichugi-pos-preview.pages.dev").split(",").map(value=>value.trim()).filter(Boolean);
+  return allowed.includes(origin);
+};
+
+const respondSession = (request,env,data,status=200,token=null,expiresAt=null,clearCookie=false) => {
+  const body={...data};
+  const headers={};
+  if (request.headers.get("Origin")) delete body.token;
+  if (isAllowedOrigin(request,env)) {
+    const maxAge=clearCookie?0:Math.max(0,Math.floor((Date.parse(expiresAt || "")-Date.now())/1000));
+    const value=clearCookie?"":String(token || "");
+    headers["set-cookie"]=`__Host-bugichugi_pos_session=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  }
+  return respond(request,env,body,status,headers);
+};
 
 const readJson = async (request) => {
   try { return await request.json(); } catch { return null; }
@@ -156,8 +177,12 @@ const clearAuthAttempts = async (env, key) => {
 
 const authenticate = async (request, env) => {
   const authorization = request.headers.get("Authorization") || "";
-  const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const cookieHeader=request.headers.get("Cookie") || "";
+  const cookieToken=cookieHeader.split(";").map(value=>value.trim()).find(value=>value.startsWith("__Host-bugichugi_pos_session="))?.slice("__Host-bugichugi_pos_session=".length) || "";
+  const token=bearerToken || cookieToken;
   if (!token) return null;
+  if (!bearerToken && cookieToken && !["GET","HEAD","OPTIONS"].includes(request.method) && !isAllowedOrigin(request,env)) return null;
   const tokenHash = await sha256(token);
   const session = await env.DB.prepare(
     `SELECT s.user_id, s.expires_at, u.email, u.email_verified_at, u.display_name, u.phone, u.created_at
@@ -322,7 +347,7 @@ const handleRequest = async (request, env) => {
     }
 
     try {
-      if (request.method === "GET" && path === "/health") {
+      if (request.method === "GET" && (path === "/health" || path === "/api/health")) {
         const check = await env.DB.prepare("SELECT 1 AS ok").first();
         return respond(request, env, { ok: check?.ok === 1, service: "bugichugi-pos-api", database: "d1" });
       }
@@ -410,12 +435,12 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{error:"No active workspace is assigned to this Google account."},403);
         }
         const selected=memberships.results[0];
-        return respond(request,env,{
+        return respondSession(request,env,{
           token,expiresAt,emailVerified:true,
           user:{id:userId,email,displayName},
           business:{id:selected.business_id,name:selected.business_name,role:apiRole(selected.role),currency:selected.currency,timezone:selected.timezone},
           businesses:memberships.results.map(item=>({id:item.business_id,name:item.business_name,role:apiRole(item.role)})),
-        });
+        },200,token,expiresAt);
       }
 
       if (request.method === "POST" && path === "/api/auth/bootstrap") {
@@ -502,12 +527,12 @@ const handleRequest = async (request, env) => {
             .bind(tokenHash, userId, expiresAt),
         ]);
 
-        return respond(request, env, {
+        return respondSession(request, env, {
           token,
           expiresAt,
           user: { id: userId, email, displayName },
           business: { id: businessId, name: businessName, role: "owner", currency: "BDT", timezone: "Asia/Dhaka" },
-        }, 201);
+        }, 201, token, expiresAt);
       }
 
       if (request.method === "POST" && path === "/api/auth/login") {
@@ -540,12 +565,12 @@ const handleRequest = async (request, env) => {
         await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)")
           .bind(tokenHash, user.id, expiresAt).run();
         const business = memberships.results[0];
-        return respond(request, env, {
+        return respondSession(request, env, {
           token, expiresAt,
           user: { id: user.id, email: user.email, displayName: user.display_name },
           business: { id: business.business_id, name: business.business_name, role: apiRole(business.role), currency: business.currency, timezone: business.timezone },
           businesses: memberships.results.map((item) => ({ id: item.business_id, name: item.business_name, role: apiRole(item.role) })),
-        });
+        }, 200, token, expiresAt);
       }
 
       if (path.startsWith("/api/")) {
@@ -762,7 +787,7 @@ const handleRequest = async (request, env) => {
         if (request.method === "POST" && path === "/api/auth/logout") {
           await env.DB.prepare("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ?")
             .bind(actor.tokenHash).run();
-          return respond(request, env, { ok: true });
+          return respondSession(request, env, { ok: true }, 200, null, null, true);
         }
 
         if (request.method === "POST" && path === "/api/pos/categories") {
