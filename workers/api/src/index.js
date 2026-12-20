@@ -160,6 +160,88 @@ const writeBusinessRecord = async (env, actor, type, id, incoming, mode = "merge
   return { record: data, version: existing ? Number(existing.version) + 1 : 1 };
 };
 
+const verifyOrderPricing = async (env, businessId, business, order) => {
+  const items = Array.isArray(order.items) ? order.items : [];
+  if (items.length < 1 || items.length > 100) return { status: 409, error: "Order item snapshot is invalid. Reopen the order before payment." };
+  const productIds = Array.from(new Set(items.map((item) => String(item?.productId || "")).filter(Boolean)));
+  if (items.some((item) => !String(item?.productId || ""))) return { status: 409, error: "Order contains an invalid product reference." };
+  const rows = await env.DB.prepare(
+    `SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'products' AND id IN (${productIds.map(() => "?").join(",")})`
+  ).bind(businessId, ...productIds).all();
+  const products = new Map();
+  for (const row of rows.results || []) {
+    try {
+      const data = JSON.parse(row.data_json);
+      if (data.tenantId && String(data.tenantId) !== businessId) return { status: 403, error: "An order item does not belong to this workspace." };
+      products.set(row.id, { data, version: Number(row.version) });
+    } catch { return { status: 409, error: "A menu item in this order is invalid." }; }
+  }
+  if (products.size !== productIds.length) return { status: 409, error: "A menu item in this order no longer exists. Reopen the order before payment." };
+  let grossSubtotalMinor = 0, itemDiscountsMinor = 0;
+  for (const item of items) {
+    const product = products.get(String(item.productId || ""))?.data;
+    if (!product) return { status: 409, error: "Order product snapshot could not be verified." };
+    const quantity = Number(item.quantity);
+    if (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 10000) return { status: 409, error: "Order quantity is invalid. Reopen the order before payment." };
+    const variations = Array.isArray(product.variations) ? product.variations : [];
+    const variationName = String(item.variationName || "Standard");
+    const matchedVariation = variations.find((variation) => String(variation?.name || "") === variationName);
+    if (variationName !== "Standard" && !matchedVariation) return { status: 409, error: "A selected menu variation has changed. Reopen the order before payment." };
+    const basePrice = Number(product.sellingPriceMinor);
+    const variationDelta = matchedVariation ? Number(matchedVariation.priceDeltaMinor || 0) : 0;
+    const expectedUnitPrice = basePrice + variationDelta;
+    if (!Number.isSafeInteger(basePrice) || !Number.isSafeInteger(variationDelta) || !Number.isSafeInteger(expectedUnitPrice) || expectedUnitPrice < 0) {
+      return { status: 409, error: "Current menu pricing is invalid." };
+    }
+    const addons = Array.isArray(product.addons) ? product.addons : [];
+    const addonNames = Array.isArray(item.addonNames) ? item.addonNames.map(String) : [];
+    let expectedAddonTotal = 0;
+    for (const addonName of addonNames) {
+      const addon = addons.find((candidate) => String(candidate?.name || "") === addonName);
+      if (!addon) return { status: 409, error: "A selected add-on has changed. Reopen the order before payment." };
+      const addonPrice = Number(addon.priceMinor);
+      if (!Number.isSafeInteger(addonPrice) || addonPrice < 0) return { status: 409, error: "Current add-on pricing is invalid." };
+      expectedAddonTotal += addonPrice;
+    }
+    if (!Number.isSafeInteger(expectedAddonTotal)) return { status: 409, error: "Current add-on total exceeds safe integer limits." };
+    const lineGross = (expectedUnitPrice + expectedAddonTotal) * quantity;
+    const itemDiscount = Number(item.itemDiscountMinor || 0);
+    if (!Number.isSafeInteger(lineGross) || !Number.isSafeInteger(itemDiscount) || itemDiscount < 0 || itemDiscount > lineGross) {
+      return { status: 409, error: "Order item discount or line amount is invalid." };
+    }
+    const lineTotal = lineGross - itemDiscount;
+    if (Number(item.unitPriceMinor) !== expectedUnitPrice || Number(item.addonTotalMinor || 0) !== expectedAddonTotal || Number(item.lineTotalMinor) !== lineTotal) {
+      return { status: 409, error: "Order item prices no longer match the workspace menu. Refresh or recreate the order before payment." };
+    }
+    grossSubtotalMinor += lineGross;
+    itemDiscountsMinor += itemDiscount;
+  }
+  const billDiscountMinor = Number(order.billDiscountMinor || 0);
+  const netAfterItemDiscounts = grossSubtotalMinor - itemDiscountsMinor;
+  if (!Number.isSafeInteger(grossSubtotalMinor) || !Number.isSafeInteger(itemDiscountsMinor) ||
+      !Number.isSafeInteger(billDiscountMinor) || billDiscountMinor < 0 || billDiscountMinor > netAfterItemDiscounts) {
+    return { status: 409, error: "Order discount totals are invalid." };
+  }
+  const taxableAmount = netAfterItemDiscounts - billDiscountMinor;
+  const vatRateBps = Number(business.vat_rate_bps ?? 500);
+  const serviceChargeBps = String(order.orderType || "") === "DINE_IN" ? Number(business.service_charge_bps ?? 500) : 0;
+  if (!Number.isSafeInteger(vatRateBps) || vatRateBps < 0 || !Number.isSafeInteger(serviceChargeBps) || serviceChargeBps < 0) {
+    return { status: 409, error: "Workspace tax configuration is invalid." };
+  }
+  const expectedTaxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
+  const expectedServiceChargeMinor = Math.round((taxableAmount * serviceChargeBps) / 10000);
+  const expectedTotalMinor = taxableAmount + expectedTaxMinor + expectedServiceChargeMinor;
+  if (![expectedTaxMinor,expectedServiceChargeMinor,expectedTotalMinor].every(Number.isSafeInteger)) {
+    return { status: 409, error: "Recalculated order total exceeds safe integer limits." };
+  }
+  if (Number(order.subtotalMinor) !== grossSubtotalMinor || Number(order.itemDiscountsMinor) !== itemDiscountsMinor ||
+      Number(order.taxMinor) !== expectedTaxMinor || Number(order.serviceChargeMinor) !== expectedServiceChargeMinor ||
+      Number(order.totalMinor) !== expectedTotalMinor) {
+    return { status: 409, error: "Order totals do not match the workspace menu and tax configuration. Refresh or recreate the order before payment." };
+  }
+  return { productVersions: Array.from(products, ([id, value]) => ({ id, version: value.version })), vatRateBps, serviceChargeBps };
+};
+
 const requireAuth = async (request, env) => {
   const actor = await authenticate(request, env);
   return actor;
