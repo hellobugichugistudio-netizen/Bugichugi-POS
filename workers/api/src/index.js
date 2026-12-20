@@ -504,6 +504,30 @@ export default {
           return respond(request, env, { ok: true, version: saved.version });
         }
 
+        if (request.method === "PATCH" && path === "/api/pos/settings") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const current = await env.DB.prepare("SELECT name,phone,address,vat_rate_bps,service_charge_bps,business_hours,receipt_footer FROM businesses WHERE id = ?")
+            .bind(actor.business_id).first();
+          if (!current) return respond(request, env, { error: "Workspace not found." }, 404);
+          const next = {
+            name: typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0,160) : current.name,
+            phone: typeof body?.phone === "string" ? body.phone.trim().slice(0,40) : current.phone,
+            address: typeof body?.address === "string" && body.address.trim() ? body.address.trim().slice(0,240) : current.address,
+            vat: typeof body?.vatRateBps === "number" && Number.isFinite(body.vatRateBps) ? Math.max(0,Math.min(3000,Math.round(body.vatRateBps))) : Number(current.vat_rate_bps),
+            service: typeof body?.serviceChargeBps === "number" && Number.isFinite(body.serviceChargeBps) ? Math.max(0,Math.min(2500,Math.round(body.serviceChargeBps))) : Number(current.service_charge_bps),
+            hours: typeof body?.businessHours === "string" ? body.businessHours.trim().slice(0,160) : current.business_hours,
+            footer: typeof body?.receiptFooter === "string" ? body.receiptFooter.trim().slice(0,300) : current.receipt_footer,
+          };
+          await env.DB.batch([
+            env.DB.prepare("UPDATE businesses SET name=?,phone=?,address=?,vat_rate_bps=?,service_charge_bps=?,business_hours=?,receipt_footer=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+              .bind(next.name,next.phone,next.address,next.vat,next.service,next.hours,next.footer,actor.business_id),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,'business.settings.updated','business',?,?)")
+              .bind(makeId(),actor.business_id,actor.user_id,actor.business_id,JSON.stringify({ fields: Object.keys(body || {}).filter((key) => ["name","phone","address","vatRateBps","serviceChargeBps","businessHours","receiptFooter"].includes(key)) })),
+          ]);
+          return respond(request, env, { ok: true });
+        }
+
         if (request.method === "POST" && path === "/api/pos/expenses") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request), title = String(body?.title || "").trim(), amountMinor = Number(body?.amountMinor);

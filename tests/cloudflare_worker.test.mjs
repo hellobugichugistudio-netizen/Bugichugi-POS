@@ -307,3 +307,22 @@ test('domain CRUD aliases preserve role gates and tenant ownership', async () =>
     assert.equal(customer.status, 201);
   } finally { env.DB.close(); }
 });
+
+
+test('business settings update preserves bounded tax and service charge rules', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'settings-owner@example.com');
+    const response = await call(env, '/api/pos/settings', {
+      method: 'PATCH', token: owner.token, businessId: owner.business.id,
+      body: { name: 'Updated Cafe', vatRateBps: 9000, serviceChargeBps: -500, phone: '01700000000' },
+    });
+    assert.equal(response.status, 200);
+    const bootstrap = await call(env, '/api/pos/bootstrap', { token: owner.token, businessId: owner.business.id });
+    const tenant = (await bootstrap.json()).tenant;
+    assert.equal(tenant.name, 'Updated Cafe');
+    assert.equal(tenant.vatRateBps, 3000);
+    assert.equal(tenant.serviceChargeBps, 0);
+    assert.equal(tenant.phone, '01700000000');
+  } finally { env.DB.close(); }
+});
