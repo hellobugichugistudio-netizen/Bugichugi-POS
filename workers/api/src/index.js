@@ -582,6 +582,71 @@ const handleRequest = async (request, env) => {
           return respond(request, env, { ok: true, isAvailable: body.isAvailable, version: saved.version });
         }
 
+        if (request.method === "POST" && path === "/api/pos/tables/transfer") {
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const fromId = String(body?.fromTableId || "").trim();
+          const toId = String(body?.toTableId || "").trim();
+          if (!fromId || !toId || fromId === toId) return respond(request, env, { error: "Two different table IDs are required." }, 400);
+          const [fromRow,toRow] = await Promise.all([
+            readBusinessRecord(env,actor.business_id,"tables",fromId),
+            readBusinessRecord(env,actor.business_id,"tables",toId),
+          ]);
+          if (!fromRow || !toRow) return respond(request, env, { error: "Source or target table not found." }, 404);
+          let fromTable={},toTable={};
+          try { fromTable=JSON.parse(fromRow.data_json);toTable=JSON.parse(toRow.data_json); }
+          catch { return respond(request, env, { error: "Table data is invalid." }, 500); }
+          if (String(toTable.status || "").toUpperCase() !== "AVAILABLE") return respond(request, env, { error: "Target table is not available." }, 409);
+          const nextFrom={...fromTable,status:"AVAILABLE",guestCount:0,activeOrderId:null};
+          const nextTo={...toTable,status:fromTable.status || "OCCUPIED",guestCount:Number(fromTable.guestCount || 0),activeOrderId:fromTable.activeOrderId || null};
+          const auditId=makeId();
+          const results=await env.DB.batch([
+            env.DB.prepare(
+              "UPDATE business_records SET data_json = CASE id WHEN ? THEN ? WHEN ? THEN ? END, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = 'tables' AND id IN (?,?) AND version = CASE id WHEN ? THEN ? WHEN ? THEN ? END AND (SELECT COUNT(*) FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id IN (?,?)) = 2 AND (SELECT json_extract(data_json,'$.status') FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ?) = 'AVAILABLE'"
+            ).bind(fromId,JSON.stringify({...nextFrom,id:fromId,tenantId:actor.business_id}),toId,JSON.stringify({...nextTo,id:toId,tenantId:actor.business_id}),actor.business_id,fromId,toId,fromId,Number(fromRow.version),toId,Number(toRow.version),actor.business_id,fromId,toId,actor.business_id,toId),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'table.transferred','table',?,? WHERE changes() = 2")
+              .bind(auditId,actor.business_id,actor.user_id,fromId,JSON.stringify({fromTableId:fromId,toTableId:toId,orderId:fromTable.activeOrderId || null})),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0) !== 2) return respond(request, env, { error: "Tables changed concurrently or target is no longer available." }, 409);
+          return respond(request, env, { ok: true });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/inventory/adjust") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const ingredientId=String(body?.ingredientId || "").trim();
+          const type=String(body?.type || "ADJUSTMENT").toUpperCase();
+          const quantity=Number(body?.quantity);
+          if (!ingredientId || !["STOCK_IN","STOCK_OUT","ADJUSTMENT","WASTE"].includes(type) || !Number.isFinite(quantity) || quantity === 0 || Math.abs(quantity) > 1000000) {
+            return respond(request, env, { error: "A valid ingredient, movement type and non-zero quantity are required." }, 400);
+          }
+          const ingredientRow=await readBusinessRecord(env,actor.business_id,"ingredients",ingredientId);
+          if (!ingredientRow) return respond(request, env, { error: "Ingredient not found." }, 404);
+          let ingredient={};try{ingredient=JSON.parse(ingredientRow.data_json);}catch{return respond(request,env,{error:"Ingredient data is invalid."},500);}
+          const delta=type==="STOCK_OUT" || type==="WASTE" ? -Math.abs(quantity) : type==="STOCK_IN" ? Math.abs(quantity) : quantity;
+          const currentStock=Number(ingredient.currentStock || 0);
+          if (!Number.isFinite(currentStock) || currentStock < 0) return respond(request,env,{error:"Stored ingredient stock is invalid."},409);
+          const nextStock=roundIngredientQuantity(Math.max(0,currentStock+delta));
+          const nextIngredient={...ingredient,currentStock:nextStock,id:ingredientId,tenantId:actor.business_id};
+          const movementId=makeId(),auditId=makeId();
+          const movement={
+            id:movementId,tenantId:actor.business_id,ingredientId,ingredientName:String(ingredient.name || ""),
+            type,quantityDelta:roundIngredientQuantity(nextStock-currentStock),unit:String(ingredient.unit || ""),
+            referenceId:`ADJ-${Date.now().toString().slice(-6)}`,reason:String(body?.reason || type).slice(0,240),
+            createdBy:String(actor.display_name || actor.email).slice(0,120),createdAt:new Date().toISOString(),
+          };
+          const results=await env.DB.batch([
+            env.DB.prepare("UPDATE business_records SET data_json = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = 'ingredients' AND id = ? AND version = ?")
+              .bind(JSON.stringify(nextIngredient),actor.business_id,ingredientId,Number(ingredientRow.version)),
+            env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'movements',? WHERE changes() = 1")
+              .bind(movementId,actor.business_id,JSON.stringify(movement)),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'inventory.adjusted','ingredient',?,? WHERE changes() = 1")
+              .bind(auditId,actor.business_id,actor.user_id,ingredientId,JSON.stringify({type,quantityDelta:movement.quantityDelta,reason:movement.reason})),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Ingredient stock changed concurrently. Refresh and retry." }, 409);
+          return respond(request, env, { ok: true, currentStock: nextStock, movementId });
+        }
+
         if (request.method === "POST" && path === "/api/pos/tables") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request);
