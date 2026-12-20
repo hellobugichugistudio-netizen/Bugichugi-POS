@@ -1,91 +1,77 @@
 # Firebase / Firestore → Cloudflare API Route Map
 
-Source inspected: `src/services/firestoreData.ts` (`handleFirestoreRequest`), `src/services/universalBusiness.ts`, `src/context/PosContext.tsx`, and `functions/src/index.ts`.
+This route map is based on the current migration branch, the active frontend import graph, the Worker router, and the existing Firebase settlement function. It is not a claim that every user journey has passed browser acceptance.
 
-Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not yet proven equivalent to the Firebase behavior. **NOT IMPLEMENTED** means frontend callers must remain on Firebase until a matching API and regression tests exist.
+Status meanings:
+- **IMPLEMENTED** — Worker route and automated integration coverage exist.
+- **PARTIAL** — route/code exists, but frontend parity, live staging identity, or acceptance remains incomplete.
+- **BLOCKED** — external configuration or a security gate is still missing.
+- **LEGACY ONLY** — source is retained for rollback/reference but is not imported by the active Cloudflare frontend.
 
 ## Authentication and workspace
 
-| Existing operation | Existing method/path | Cloudflare status | Notes |
+| Operation | Cloudflare route | Status | Notes |
 |---|---|---|---|
-| Session identity | GET `/auth/me` | IMPLEMENTED (partial) | Worker `/api/auth/me`; profile shape still needs frontend adapter and role mapping. |
-| Profile update | PATCH `/auth/profile` | IMPLEMENTED (partial) | Worker endpoint added; profile UI not migrated. |
-| Password change | `/auth/change-password` | NOT IMPLEMENTED | Firebase flow previously delegated to Google identity; Worker password change is `/api/auth/password/change`. |
-| Login / registration | Firebase Google OAuth / Firestore onboarding | PARTIAL | Email/password Worker login exists; public registration remains disabled; Google OAuth not ported. |
-| Workspace list/select/create | Firebase tenant membership resolution | IMPLEMENTED (partial) | Worker `/api/workspaces` and `/api/workspaces/select`; invitations not yet supported. |
+| Health | GET `/health`, GET `/api/health` | IMPLEMENTED | D1 binding health response. |
+| Email/password login | POST `/api/auth/login` | IMPLEMENTED | 12–128 character passwords; rate limiting; 7-day session. |
+| Public registration | POST `/api/auth/register` | BLOCKED BY POLICY | Implemented but `ALLOW_PUBLIC_REGISTRATION=false` in staging. |
+| First owner bootstrap | POST `/api/auth/bootstrap` | BLOCKED BY SECRET | One-time empty-D1 bootstrap; requires Worker Secret `STAGING_BOOTSTRAP_TOKEN`. |
+| Google OIDC | POST `/api/auth/google/nonce`, POST `/api/auth/google` | BLOCKED BY CONFIG | RS256/JWKS, issuer/audience/email/nonce verification and invitation acceptance are implemented and unit-tested; staging client ID is not configured. |
+| Session identity | GET `/api/auth/me` | IMPLEMENTED | User, active business and memberships; email verification state included. |
+| Session rotation/logout | POST `/api/auth/refresh`, POST `/api/auth/logout` | IMPLEMENTED | Hash-only D1 sessions; browser uses HttpOnly cookie through Pages same-origin proxy. |
+| Profile/password | PATCH `/api/auth/profile`, POST `/api/auth/password/change` | IMPLEMENTED | Password recovery endpoint remains fail-closed until email delivery is configured. |
+| Workspace list/select/create | GET/POST `/api/workspaces`, POST `/api/workspaces/select` | IMPLEMENTED | Membership checked server-side; inactive memberships rejected. |
+| Staff invitations | POST `/api/pos/staff`, PATCH `/api/pos/staff/:id`, POST `/api/workspaces/invitations/accept` | IMPLEMENTED | Verified email required; manual token sharing; Google sign-in can auto-accept matching pending invitations. |
 
-## POS operations
+## POS bootstrap and data operations
 
-| Existing operation | Existing method/path | Cloudflare status |
-|---|---|---|
-| POS snapshot | GET `/pos/bootstrap` | IMPLEMENTED (partial) — `/api/pos/bootstrap`; D1 migration 0003 required; no D1 integration tests yet. |
-| Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | PARTIAL | `POST /api/pos/orders` now server-prices, uses the existing recipe-costing engine, idempotency, transactional stock deductions, table occupancy and audit; edit/hold/cancel/delivery workflows and sync replay remain. |
-| Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | PARTIAL | Worker queue and validated `PENDING → PREPARING → READY → SERVED` transitions are implemented; order creation/replay and browser synchronization remain. |
-| Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | PARTIAL | Worker `/api/payments/settle` implements verified-identity, partial/full settlement, manual tender ledger, cash change, idempotency and audit. OAuth/email verification is not configured; refunds/reversals and frontend cutover remain blocked. |
-| Refund / void | POST `/pos/orders/:id/refund-void` | PARTIAL | Worker supports manager-only VOIDED/REFUNDED, optional reversal from frozen D1 stock deductions, table release, idempotent status guard and audit. Payment ledger reversal is not implemented because the legacy refund flow did not mutate the authoritative ledger; reconciliation policy still needs review. |
-| Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | PARTIAL | Create/update plus atomic two-table transfer are implemented with optimistic versions and audit. More table-management regression coverage remains. |
-| Category create | POST `/pos/categories` | PARTIAL | Create alias implemented; uniqueness and category editing still need domain tests. |
-| Menu create/update | POST `/pos/menu`; PATCH `/pos/menu/:id/toggle` | PARTIAL | Create/update/toggle aliases exist; full catalog/recipe validation and archive semantics remain. |
-| Ingredient create/update | POST `/pos/inventory/ingredients`; PATCH `/pos/inventory/ingredients/:id` | PARTIAL | Create/update aliases exist; unit conversion, stock adjustments and recipe-linked concurrency remain. |
-| Inventory adjustment | POST `/pos/inventory/adjust` | PARTIAL | Worker now updates ingredient stock, creates a movement and audit event in one D1 batch with version checking; kitchen-role parity and broader regression remain. |
-| Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | PARTIAL | Create/update and balance payment adjustment are implemented with optimistic versioning/audit; a separate supplier payment ledger is not part of the legacy behavior. |
-| Purchase orders | POST `/pos/purchase-orders`; POST `/:id/receive`; POST `/:id/return` | PARTIAL | Create, receive and return are implemented. Receive/return update ingredients, supplier balance, PO state, movement records and audit atomically; more UI and concurrency regression remains. |
-| Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | PARTIAL | Create/update aliases exist; loyalty awards and settlement integration remain. |
-| Staff | POST `/pos/staff`; PATCH `/pos/staff/:id` | NOT IMPLEMENTED | Current product uses staff invitation/member records; role mapping must be preserved. |
-| Expenses | POST `/pos/expenses` | PARTIAL | Create alias implemented; report aggregation and date/currency regression tests remain. |
-| Business settings | PATCH `/pos/settings` | PARTIAL | Business name, contact, VAT, service charge, hours and receipt footer update; remaining settings schema and UI migration remain. |
-| Kitchen queue | GET `/pos/kitchen/orders` | PARTIAL | Tenant-scoped queue with a 200-order cap; frontend still uses Firebase. |
-| Settings | PATCH `/pos/settings` | NOT IMPLEMENTED | Includes tax/service charge, receipt and business settings. |
-| Subscription request | POST `/pos/subscription/renewal-request` | NOT IMPLEMENTED | No billing automation should be added as part of this migration. |
-| Catalog restore | POST `/pos/restore-catalog` | NOT IMPLEMENTED | Needs validation and transactional replacement/restore semantics. |
-| Starter menu | POST `/pos/starter-menu` | NOT IMPLEMENTED | Must be safe for non-empty workspaces. |
+| Existing entity/workflow | Cloudflare route(s) | Status | Notes |
+|---|---|---|---|
+| POS bootstrap | GET `/api/pos/bootstrap` | IMPLEMENTED | Tenant-filtered user/business/settings/catalog/customers/suppliers/inventory/tables/staff/discount/tax/config snapshot with bounded collections. |
+| Generic tenant records | GET/POST/PUT/PATCH/DELETE `/api/records` | IMPLEMENTED | Allowlisted record types include categories, products, tables, ingredients, movements, suppliers, purchase orders, customers, staff, expenses, business profiles/categories, catalog categories/items, custom fields, user preferences, discounts and taxes. Version checks and tenant filters apply. |
+| Category/menu | POST `/api/pos/categories`, POST `/api/pos/menu`, PATCH `/api/pos/menu/:id/toggle` | IMPLEMENTED | Create/toggle plus generic record CRUD; full UI parity still needs browser QA. |
+| Tables | POST `/api/pos/tables`, PATCH `/api/pos/tables/:id`, POST `/api/pos/tables/transfer` | IMPLEMENTED | Tenant-scoped and version-checked; two-table transfer is atomic. |
+| Ingredients/inventory | POST/PATCH `/api/pos/inventory/ingredients`, POST `/api/pos/inventory/adjust` | IMPLEMENTED | Ingredient CRUD, stock movement and audit event; recipe-linked concurrency covered by Worker tests. |
+| Suppliers | POST/PATCH `/api/pos/suppliers`, POST `/api/pos/suppliers/:id/pay` | IMPLEMENTED | Supplier balance and audit updates. |
+| Purchase orders | POST `/api/pos/purchase-orders`, POST `/api/pos/purchase-orders/:id/receive`, POST `/api/pos/purchase-orders/:id/return` | IMPLEMENTED | Receive/return atomically update stock, supplier balance, movement and purchase order state. |
+| Customers | POST/PATCH `/api/pos/customers` | IMPLEMENTED | Tenant-scoped; cashier may create/update customers. |
+| Expenses | POST `/api/pos/expenses` | IMPLEMENTED | Tenant-scoped create; report aggregation still requires broader regression. |
+| Business settings | PATCH `/api/pos/settings` | IMPLEMENTED | Name/contact/VAT/service-charge/hours/receipt fields. |
+| Catalog backup/restore | GET `/api/pos/backup-catalog`, POST `/api/pos/restore-catalog` | IMPLEMENTED | Restore upserts categories/ingredients/products and inserts only new tables; orders and payment ledger are untouched. Owner/admin/manager only. |
+| Reports | Derived from bootstrap/orders/records | PARTIAL | No dedicated report aggregation API has been proven equivalent to every existing Firebase report query. |
 
-## Platform administration
+## Orders, kitchen and synchronization
 
-| Existing operation | Existing method/path | Cloudflare status |
-|---|---|---|
-| Admin overview | GET `/admin/overview` | NOT IMPLEMENTED | Separate platform-admin authorization model required. |
-| Admin client create/update | POST `/admin/clients`; PATCH `/admin/clients/:id` | NOT IMPLEMENTED | Must not expose cross-tenant access to business users. |
-| SaaS product controls | PATCH `/admin/products/:id` | NOT IMPLEMENTED | Platform administration only. |
-| Platform settings | PATCH `/admin/settings` | NOT IMPLEMENTED | Platform administration only. |
-| Support tickets / invoices | PATCH `/admin/tickets/:id`, PATCH `/admin/invoices/:id` | NOT IMPLEMENTED | Platform administration only. |
+| Workflow | Cloudflare route(s) | Status | Notes |
+|---|---|---|---|
+| Order create | POST `/api/pos/orders` | IMPLEMENTED | Server-priced from catalog, recipe costing, discounts/tax/service charge, stock deduction, table occupancy, audit and client UUID idempotency. |
+| Offline replay | POST `/api/sync` | PARTIAL | Supports `CREATE_ORDER`, `UPDATE_KITCHEN_STATUS`, `SETTLE_ORDER`; server-side idempotency exists. Browser retry/conflict recovery acceptance remains incomplete. |
+| Kitchen queue/status | GET `/api/pos/kitchen/orders`, PATCH `/api/pos/orders/:id/kitchen-status` | IMPLEMENTED | Tenant-filtered queue and validated status transitions; duplicate sync replay is safe. |
+| Order payment history | GET `/api/orders/:id/payments`, GET `/api/payments/:id` | IMPLEMENTED | Tenant-scoped ledger reads. |
+| Refund/void | POST `/api/pos/orders/:id/refund-void` | PARTIAL | Manager-only state transition, idempotency, optional reversal of frozen stock deductions, table release and audit. It does not reverse payment ledger entries; financial reversal policy needs separate review. |
 
-## Universal business module
+## Payment settlement
 
-`src/services/universalBusiness.ts` directly reads/writes Firestore collections: `businessProfiles`, `businessCategories`, `catalogCategories`, `catalogItems`, and `customFieldDefinitions`. No Cloudflare equivalents exist yet. These must become tenant-scoped typed APIs; they must not be silently dropped.
+| Workflow | Cloudflare route | Status | Notes |
+|---|---|---|---|
+| Full/partial settlement | POST `/api/payments/settle` or POST `/api/pos/orders/:id/settle` | BLOCKED BY VERIFIED IDENTITY CONFIG | Server-authoritative prices/balances, D1 ledger, cash change, idempotency and audit are implemented. Verified email is mandatory; staging Google OAuth is not yet configured. |
+| Offline settlement replay | POST `/api/sync` type `SETTLE_ORDER` | BLOCKED BY VERIFIED IDENTITY CONFIG | Offline tender remains pending locally; only Worker acknowledgement changes paid totals/status. |
+| Gateway automation | None | OUT OF SCOPE | No bKash/Nagad/card gateway credentials or automation are enabled. |
 
-## Current Cloudflare Worker surface
+## Frontend migration and legacy isolation
 
-- GET `/health`
-- POST `/api/auth/register` (closed by default)
-- POST `/api/auth/login`
-- GET `/api/auth/me`
-- POST `/api/auth/refresh`
-- POST `/api/auth/logout`
-- PATCH `/api/auth/profile`
-- POST `/api/auth/password/change`
-- POST `/api/auth/password/recovery` (fails closed; email delivery not configured)
-- GET/POST `/api/workspaces`
-- POST `/api/workspaces/select`
-- GET `/api/pos/bootstrap`
-- GET/POST/PUT/PATCH/DELETE `/api/records` (tenant-scoped, versioned generic CRUD; not a substitute for domain transactions)
-- POST `/api/pos/categories`
-- POST `/api/pos/menu`; PATCH `/api/pos/menu/:id/toggle`
-- POST `/api/pos/tables`; PATCH `/api/pos/tables/:id`; POST `/api/pos/tables/transfer`
-- POST/PATCH `/api/pos/inventory/ingredients`; POST `/api/pos/inventory/adjust`
-- POST/PATCH `/api/pos/suppliers`
-- POST/PATCH `/api/pos/customers`
-- POST `/api/pos/purchase-orders`; POST `/api/pos/purchase-orders/:id/receive`; POST `/api/pos/purchase-orders/:id/return`
-- POST `/api/pos/expenses`
-- PATCH `/api/pos/settings`
-- GET `/api/pos/kitchen/orders`
-- PATCH `/api/pos/orders/:id/kitchen-status`
-- POST `/api/payments/settle`
-- GET `/api/orders/:id/payments`
-- GET `/api/payments/:id`
-- POST `/api/pos/orders`
-- POST `/api/pos/orders/:id/refund-void`
-- POST `/api/sync` (CREATE_ORDER, UPDATE_KITCHEN_STATUS, SETTLE_ORDER)
-- POST `/api/pos/orders/:id/settle` (compatibility alias)
+The active frontend now uses Cloudflare for:
+- `AuthContext.tsx`, `AuthPages.tsx`, `RouteGuards.tsx`, `PublicNavbar.tsx`
+- `cloudflareTransport.ts` and Google Identity Services client
+- `universalBusiness.ts` generic D1 records
+- `settlementClient.ts`
+- `PosContext.tsx` API transport and IndexedDB queue
+- Pages Function `functions/api/[[path]].ts` as a same-origin proxy to the staging Worker.
 
-**No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.
+Legacy files are deliberately retained and are not imported by the active frontend:
+- `AuthContext.firebase.tsx`
+- `firestoreData.ts`
+- `firebase.ts` / `firebaseEnvironment.ts`
+- `settlementClient.firebase.ts`
+
+The active runtime dependency scanner `npm run check:cloudflare-runtime` is being added to CI to verify that the entrypoint's reachable import graph has no Firebase package imports. Do not delete the legacy files or Firebase package until preview acceptance and a separate removal approval.
