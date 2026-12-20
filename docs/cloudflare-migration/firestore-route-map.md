@@ -1,0 +1,71 @@
+# Firebase / Firestore → Cloudflare API Route Map
+
+Source inspected: `src/services/firestoreData.ts` (`handleFirestoreRequest`), `src/services/universalBusiness.ts`, `src/context/PosContext.tsx`, and `functions/src/index.ts`.
+
+Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not yet proven equivalent to the Firebase behavior. **NOT IMPLEMENTED** means frontend callers must remain on Firebase until a matching API and regression tests exist.
+
+## Authentication and workspace
+
+| Existing operation | Existing method/path | Cloudflare status | Notes |
+|---|---|---|---|
+| Session identity | GET `/auth/me` | IMPLEMENTED (partial) | Worker `/api/auth/me`; profile shape still needs frontend adapter and role mapping. |
+| Profile update | PATCH `/auth/profile` | IMPLEMENTED (partial) | Worker endpoint added; profile UI not migrated. |
+| Password change | `/auth/change-password` | NOT IMPLEMENTED | Firebase flow previously delegated to Google identity; Worker password change is `/api/auth/password/change`. |
+| Login / registration | Firebase Google OAuth / Firestore onboarding | PARTIAL | Email/password Worker login exists; public registration remains disabled; Google OAuth not ported. |
+| Workspace list/select/create | Firebase tenant membership resolution | IMPLEMENTED (partial) | Worker `/api/workspaces` and `/api/workspaces/select`; invitations not yet supported. |
+
+## POS operations
+
+| Existing operation | Existing method/path | Cloudflare status |
+|---|---|---|
+| POS snapshot | GET `/pos/bootstrap` | IMPLEMENTED (partial) — `/api/pos/bootstrap`; D1 migration 0003 required; no D1 integration tests yet. |
+| Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | NOT IMPLEMENTED | Must port server-side catalog pricing, recipe cost snapshots, inventory deduction, table occupancy, audit and idempotency. |
+| Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | NOT IMPLEMENTED | Needs valid state transitions and tenant/role checks. |
+| Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | NOT IMPLEMENTED | Must port `settleOrderPayment` business rules exactly; financial gate. |
+| Refund / void | POST `/pos/orders/:id/refund-void` | NOT IMPLEMENTED | Includes conditional inventory reversal and table release. |
+| Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | NOT IMPLEMENTED | Transactional table assignment required. |
+| Category create | POST `/pos/categories` | NOT IMPLEMENTED | CRUD and unique constraints required. |
+| Menu create/update | POST `/pos/menu`; PATCH `/pos/menu/:id/toggle` | NOT IMPLEMENTED | Catalog price/variation/add-on/recipe validation required. |
+| Ingredient create/update | POST `/pos/inventory/ingredients`; PATCH `/pos/inventory/ingredients/:id` | NOT IMPLEMENTED | Stock precision and recipe dependencies required. |
+| Inventory adjustment | POST `/pos/inventory/adjust` | NOT IMPLEMENTED | Must write movement and stock balance atomically. |
+| Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | NOT IMPLEMENTED | Outstanding balance and payment history required. |
+| Purchase orders | POST `/pos/purchase-orders`; POST `/:id/receive`; POST `/:id/return` | NOT IMPLEMENTED | Must update ingredient stock and supplier balances transactionally. |
+| Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | NOT IMPLEMENTED | Loyalty changes need payment settlement coordination. |
+| Staff | POST `/pos/staff`; PATCH `/pos/staff/:id` | NOT IMPLEMENTED | Current product uses staff invitation/member records; role mapping must be preserved. |
+| Expenses | POST `/pos/expenses` | NOT IMPLEMENTED | Must preserve reports and currency minor units. |
+| Settings | PATCH `/pos/settings` | NOT IMPLEMENTED | Includes tax/service charge, receipt and business settings. |
+| Subscription request | POST `/pos/subscription/renewal-request` | NOT IMPLEMENTED | No billing automation should be added as part of this migration. |
+| Catalog restore | POST `/pos/restore-catalog` | NOT IMPLEMENTED | Needs validation and transactional replacement/restore semantics. |
+| Starter menu | POST `/pos/starter-menu` | NOT IMPLEMENTED | Must be safe for non-empty workspaces. |
+
+## Platform administration
+
+| Existing operation | Existing method/path | Cloudflare status |
+|---|---|---|
+| Admin overview | GET `/admin/overview` | NOT IMPLEMENTED | Separate platform-admin authorization model required. |
+| Admin client create/update | POST `/admin/clients`; PATCH `/admin/clients/:id` | NOT IMPLEMENTED | Must not expose cross-tenant access to business users. |
+| SaaS product controls | PATCH `/admin/products/:id` | NOT IMPLEMENTED | Platform administration only. |
+| Platform settings | PATCH `/admin/settings` | NOT IMPLEMENTED | Platform administration only. |
+| Support tickets / invoices | PATCH `/admin/tickets/:id`, PATCH `/admin/invoices/:id` | NOT IMPLEMENTED | Platform administration only. |
+
+## Universal business module
+
+`src/services/universalBusiness.ts` directly reads/writes Firestore collections: `businessProfiles`, `businessCategories`, `catalogCategories`, `catalogItems`, and `customFieldDefinitions`. No Cloudflare equivalents exist yet. These must become tenant-scoped typed APIs; they must not be silently dropped.
+
+## Current Cloudflare Worker surface
+
+- GET `/health`
+- POST `/api/auth/register` (closed by default)
+- POST `/api/auth/login`
+- GET `/api/auth/me`
+- POST `/api/auth/refresh`
+- POST `/api/auth/logout`
+- PATCH `/api/auth/profile`
+- POST `/api/auth/password/change`
+- POST `/api/auth/password/recovery` (fails closed; email delivery not configured)
+- GET/POST `/api/workspaces`
+- POST `/api/workspaces/select`
+- GET `/api/pos/bootstrap`
+- GET/PUT/DELETE `/api/records` (generic record storage; not a substitute for domain transactions)
+
+**No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.
