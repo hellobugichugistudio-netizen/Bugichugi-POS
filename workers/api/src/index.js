@@ -103,7 +103,7 @@ const authenticate = async (request, env) => {
   if (!token) return null;
   const tokenHash = await sha256(token);
   const session = await env.DB.prepare(
-    `SELECT s.user_id, s.expires_at, u.email, u.display_name, u.phone, u.created_at
+    `SELECT s.user_id, s.expires_at, u.email, u.email_verified_at, u.display_name, u.phone, u.created_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND u.status = 'active'`
   ).bind(tokenHash).first();
@@ -942,7 +942,7 @@ const handleRequest = async (request, env) => {
           await env.DB.batch([
             env.DB.prepare("INSERT INTO workspace_invitations (token_hash,business_id,email,role,invited_by,expires_at) VALUES (?,?,?,?,?,?)")
               .bind(tokenHash,actor.business_id,email,roleMap[requestedRole],actor.user_id,expiresAt),
-            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invited','staff_invitation',?,?,? WHERE changes()=1")
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invited','staff_invitation',?,? WHERE changes()=1")
               .bind(auditId,actor.business_id,actor.user_id,tokenHash,JSON.stringify({email,role:roleMap[requestedRole]})),
           ]);
           return respond(request,env,{ok:true,id:tokenHash,inviteToken,expiresAt,email,role:requestedRole},201);
@@ -971,7 +971,7 @@ const handleRequest = async (request, env) => {
           if (targetId===member.owner_user_id) return respond(request,env,{error:"The primary workspace owner cannot be modified here."},400);
           const roleMap={OWNER:"owner",ADMIN:"admin",MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
           const requestedRole=body?.role===undefined?String(member.role):roleMap[String(body.role).toUpperCase()];
-          if (!requestedRole || (requestedRole==="admin" && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
+          if (!requestedRole || ((requestedRole==="admin" || requestedRole==="owner") && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
           const isActive=typeof body?.isActive==="boolean"?body.isActive:Boolean(member.is_active);
           const result=await env.DB.prepare("UPDATE memberships SET role=?,is_active=? WHERE business_id=? AND user_id=? AND user_id<>?")
             .bind(requestedRole,isActive?1:0,actor.business_id,targetId,member.owner_user_id).run();
@@ -992,10 +992,10 @@ const handleRequest = async (request, env) => {
           const auditId=makeId();
           try {
             await env.DB.batch([
-              env.DB.prepare("INSERT INTO memberships (business_id,user_id,role,is_active) VALUES (?,?,?,1)")
+              env.DB.prepare("UPDATE workspace_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE token_hash=? AND email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
+                .bind(tokenHash,actor.email),
+              env.DB.prepare("INSERT INTO memberships (business_id,user_id,role,is_active) SELECT ?,?,?,1 WHERE changes()=1")
                 .bind(invite.business_id,actor.user_id,invite.role),
-              env.DB.prepare("UPDATE workspace_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE token_hash=? AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
-                .bind(tokenHash),
               env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invitation.accepted','membership',?,? WHERE changes()=1")
                 .bind(auditId,invite.business_id,actor.user_id,actor.user_id,JSON.stringify({role:invite.role})),
             ]);
