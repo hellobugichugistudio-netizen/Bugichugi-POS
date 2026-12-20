@@ -606,9 +606,10 @@ test('inventory adjustments and table transfers are tenant-scoped, audited and a
       method: 'POST', ...auth, body: { tableNumber: 'A-02' },
     })).json();
     const occupy = await call(env, `/api/pos/tables/${source.id}`, {
-      method: 'PATCH', ...auth, body: { status: 'OCCUPIED', guestCount: 3, activeOrderId: 'order-transfer-1' },
+      method: 'PATCH', ...auth, body: { status: 'OCCUPIED', guestCount: 3 },
     });
     assert.equal(occupy.status, 200);
+    env.DB.exec("UPDATE business_records SET data_json=json_set(data_json,'$.activeOrderId',?) WHERE business_id=? AND record_type='tables' AND id=?", 'order-transfer-1', owner.business.id, source.id);
     const transfer = await call(env, '/api/pos/tables/transfer', {
       method: 'POST', ...auth, body: { fromTableId: source.id, toTableId: target.id },
     });
