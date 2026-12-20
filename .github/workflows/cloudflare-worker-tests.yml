@@ -1,0 +1,21 @@
+name: Cloudflare POS Worker Tests
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-clean-staging
+  pull_request:
+    branches:
+      - migration/cloudflare-clean-staging
+
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:worker
