@@ -17,6 +17,7 @@ import type {
   OrderType,
   OrderStatus,
   PaymentMethod,
+  PaymentRecord,
   PaymentStatus,
   KitchenStatus,
   SyncState,
