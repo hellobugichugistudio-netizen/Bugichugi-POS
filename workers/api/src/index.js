@@ -835,12 +835,12 @@ export default {
             guardParams.push(actor.business_id,table.id,table.version);
           }
           const insertOrderSql = `INSERT INTO orders (id,business_id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,payload_json,created_by,client_uuid,kitchen_status,paid_minor,change_minor,payment_status)
-            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,0,'UNPAID'
+            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,0,'UNPAID'
             WHERE ${guards.length ? guards.join(" AND ") : "1=1"} AND NOT EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND client_uuid = ?)`;
           const statements = [
             env.DB.prepare(insertOrderSql).bind(
               orderId,actor.business_id,orderNumber,"open",currency,grossSubtotalMinor,billDiscountMinor,taxMinor,totalMinor,
-              payloadJson,actor.user_id,clientUuid,"PENDING",...guardParams,actor.business_id,clientUuid
+              payloadJson,actor.user_id,clientUuid,...guardParams,actor.business_id,clientUuid
             ),
             env.DB.prepare("INSERT INTO sync_operations (idempotency_key,business_id,operation_type,result_json) SELECT ?,?,'CREATE_ORDER',? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)")
               .bind(clientUuid,actor.business_id,JSON.stringify({ orderId,clientUuid,orderNumber,status:"OPEN",paymentStatus:"UNPAID",totalMinor,warnings }),actor.business_id,orderId),
