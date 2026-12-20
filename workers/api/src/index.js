@@ -59,7 +59,15 @@ const verifyGoogleIdToken = async (credential, clientId, expectedNonce) => {
       const keySet=await response.json();
       googleJwksCache={keys:Array.isArray(keySet.keys)?keySet.keys:[],expiresAt:Date.now()+300000};
     }
-    const jwk=googleJwksCache.keys.find(key=>key.kid===header.kid && key.kty==="RSA");
+    let jwk=googleJwksCache.keys.find(key=>key.kid===header.kid && key.kty==="RSA");
+    if (!jwk) {
+      const refresh=await fetch("https://www.googleapis.com/oauth2/v3/certs",{headers:{Accept:"application/json"},cf:{cacheTtl:300,cacheEverything:true}});
+      if (refresh.ok) {
+        const keySet=await refresh.json();
+        googleJwksCache={keys:Array.isArray(keySet.keys)?keySet.keys:[],expiresAt:Date.now()+300000};
+        jwk=googleJwksCache.keys.find(key=>key.kid===header.kid && key.kty==="RSA");
+      }
+    }
     if (!jwk) return { error: "Google credential signing key is not recognized.", status: 401 };
     const publicKey=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
     const valid=await crypto.subtle.verify({name:"RSASSA-PKCS1-v1_5"},publicKey,base64UrlToBytes(parts[2]),new TextEncoder().encode(`${parts[0]}.${parts[1]}`));

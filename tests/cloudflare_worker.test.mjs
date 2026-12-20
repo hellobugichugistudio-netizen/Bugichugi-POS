@@ -14,6 +14,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0006_order_creation.sql', import.meta.url),
   new URL('../workers/api/migrations/0007_payment_settlement.sql', import.meta.url),
   new URL('../workers/api/migrations/0008_workspace_invitation_owner_role.sql', import.meta.url),
+  new URL('../workers/api/migrations/0009_google_oauth_nonces.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -894,4 +895,67 @@ test('Google authentication fails closed when the staging OAuth client is missin
     const counts = await configured.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
     assert.equal(Number(counts.count), 0);
   } finally { configured.DB.close(); }
+});
+
+
+test('Google OIDC verifies the signed ID token, accepts an email-matched invite and consumes its nonce once', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true', GOOGLE_CLIENT_ID: 'staging-client.apps.googleusercontent.com' });
+  const originalFetch = globalThis.fetch;
+  try {
+    const owner = await createAccount(env, 'google-invite-owner@example.com');
+    const inviteResponse = await call(env, '/api/pos/staff', {
+      method: 'POST', token: owner.token, businessId: owner.business.id,
+      body: { name: 'Google Cashier', email: 'google-cashier@example.com', role: 'CASHIER' },
+    });
+    assert.equal(inviteResponse.status, 201, await inviteResponse.clone().text());
+
+    const nonceResponse = await call(env, '/api/auth/google/nonce', { method: 'POST' });
+    assert.equal(nonceResponse.status, 200);
+    const nonce = (await nonceResponse.json()).nonce;
+
+    const pair = await crypto.subtle.generateKey({
+      name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: Uint8Array.from([1, 0, 1]), hash: 'SHA-256',
+    }, true, ['sign', 'verify']);
+    const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+    jwk.kid = 'unit-test-google-key';
+    jwk.alg = 'RS256';
+    jwk.use = 'sig';
+    globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const header = encode({ alg: 'RS256', typ: 'JWT', kid: jwk.kid });
+    const now = Math.floor(Date.now() / 1000);
+    const payload = encode({
+      iss: 'https://accounts.google.com', aud: 'staging-client.apps.googleusercontent.com',
+      sub: 'google-subject-001', email: 'google-cashier@example.com', email_verified: true,
+      name: 'Google Cashier', iat: now, exp: now + 300, nonce,
+    });
+    const signingInput = `${header}.${payload}`;
+    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(signingInput));
+    const credential = `${signingInput}.${Buffer.from(signature).toString('base64url')}`;
+
+    env.ALLOW_PUBLIC_REGISTRATION = 'false';
+    const login = await call(env, '/api/auth/google', {
+      method: 'POST', body: { credential, nonce, emailHint: 'google-cashier@example.com' },
+    });
+    assert.equal(login.status, 200, await login.clone().text());
+    const session = await login.json();
+    assert.equal(session.emailVerified, true);
+    assert.equal(session.business.id, owner.business.id);
+    assert.equal(session.business.role, 'CASHIER');
+
+    const me = await call(env, '/api/auth/me', { token: session.token, businessId: owner.business.id });
+    assert.equal(me.status, 200);
+    assert.equal((await me.json()).user.email, 'google-cashier@example.com');
+
+    const replay = await call(env, '/api/auth/google', {
+      method: 'POST', body: { credential, nonce, emailHint: 'google-cashier@example.com' },
+    });
+    assert.equal(replay.status, 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+    env.DB.close();
+  }
 });
