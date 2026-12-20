@@ -626,6 +626,18 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             } catch (settlementError) {
               // The order is already persisted unpaid. Queue only its settlement; never recreate the order.
               settlementPending = true;
+              constructedOrder.pendingPayments = input.payments.map((payment, index) => ({
+                id: `pending_stl_${clientUuid}_${index}`,
+                method: payment.method,
+                amountMinor: payment.amountMinor,
+                reference: payment.reference,
+                isManualRecord: payment.method !== 'CASH',
+                verificationStatus: 'PENDING',
+                recordedByUid: user.id,
+                recordedByName: user.name,
+                idempotencyKey: `stl_${clientUuid}`,
+                recordedAt: new Date().toISOString(),
+              }));
               const settlementQueueItem: SyncQueueItem = {
                 tenantId: tenant.id,
                 clientUuid: `settle_${clientUuid}`,
@@ -665,6 +677,18 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       // Persist offline in IndexedDB and update local POS/KDS/Inventory state immediately
       const offlineOrder: PosOrder = {
         ...constructedOrder,
+        pendingPayments: input.payments.map((payment, index) => ({
+          id: `pending_stl_${clientUuid}_${index}`,
+          method: payment.method,
+          amountMinor: payment.amountMinor,
+          reference: payment.reference,
+          isManualRecord: payment.method !== 'CASH',
+          verificationStatus: 'PENDING',
+          recordedByUid: user.id,
+          recordedByName: user.name,
+          idempotencyKey: `stl_${clientUuid}`,
+          recordedAt: nowIso,
+        })),
         items: constructedOrder.items.map((it) => ({
           ...it,
           costSnapshot: it.costSnapshot
@@ -834,14 +858,25 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Queue offline / pending settlement in IndexedDB with stable idempotencyKey
+      const pendingPaymentRecords: PaymentRecord[] = paymentsInput.map((payment, index) => ({
+        id: `pending_${idempotencyKey}_${index}`,
+        method: payment.method,
+        amountMinor: payment.amountMinor,
+        reference: payment.reference,
+        isManualRecord: payment.method !== 'CASH',
+        verificationStatus: 'PENDING',
+        recordedByUid: user.id,
+        recordedByName: user.name,
+        idempotencyKey,
+        recordedAt: nowIso,
+      }));
       const updatedOrder: PosOrder = {
         ...target,
-        payments: [...target.payments, ...transition.newPayments],
-        paidMinor: transition.nextPaidMinor,
-        changeMinor: transition.nextChangeMinor,
-        status: transition.nextOrderStatus,
-        paymentStatus: transition.nextPaymentStatus,
-        loyaltyAwarded: Boolean(target.loyaltyAwarded) || transition.shouldAwardLoyalty,
+        pendingPayments: [
+          ...(target.pendingPayments || []).filter((payment) => payment.idempotencyKey !== idempotencyKey),
+          ...pendingPaymentRecords,
+        ],
+        // Offline tender is pending only. Do not change server-authoritative paid totals/status.
         syncState: 'PENDING',
         updatedAt: nowIso,
       };
@@ -849,12 +884,6 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setOrders((prev) =>
         prev.map((o) => (o.id === target.id || o.clientUuid === target.clientUuid ? updatedOrder : o))
       );
-
-      if (transition.nextOrderStatus === 'PAID' && target.tableId) {
-        setTables((prev) =>
-          prev.map((t) => (t.id === target.tableId ? { ...t, status: 'AVAILABLE', guestCount: 0, activeOrderId: null } : t))
-        );
-      }
 
       const qItem: SyncQueueItem = {
         clientUuid: idempotencyKey,
@@ -874,10 +903,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setSyncQueue(await getSyncQueueByTenant(tenant.id));
 
       return {
-        status: transition.nextOrderStatus,
-        paymentStatus: transition.nextPaymentStatus,
-        paidMinor: transition.nextPaidMinor,
-        changeMinor: transition.nextChangeMinor,
+        status: target.status,
+        paymentStatus: target.paymentStatus || 'UNPAID',
+        paidMinor: target.paidMinor,
+        changeMinor: target.changeMinor,
         syncState: 'PENDING',
       };
     },

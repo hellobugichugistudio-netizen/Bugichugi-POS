@@ -268,6 +268,8 @@ export interface PosOrder {
   paidMinor: number;
   changeMinor: number;
   payments: PaymentRecord[];
+  /** Locally queued tender only; never included in server-settled paidMinor/paymentStatus. */
+  pendingPayments?: PaymentRecord[];
   paymentStatus?: PaymentStatus;
   loyaltyAwarded?: boolean;
   status: OrderStatus;
