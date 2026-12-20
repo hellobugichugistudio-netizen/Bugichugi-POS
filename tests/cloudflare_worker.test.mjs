@@ -37,6 +37,7 @@ function makeDatabase() {
         throw error;
       }
     },
+    exec(sql, ...params) { return sqlite.prepare(sql).run(...params); },
     close() { sqlite.close(); },
   };
 }
@@ -190,6 +191,27 @@ test('record CRUD is tenant-scoped, role-checked and optimistic-versioned', asyn
       method: 'DELETE', ...headers,
     });
     assert.equal(remove.status, 200);
+  } finally { env.DB.close(); }
+});
+
+test('cashier membership cannot read staff records or write product catalog records', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'manager@example.com');
+    const cashier = await createAccount(env, 'cashier@example.com');
+    env.DB.exec("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?, 'cashier')", owner.business.id, cashier.user.id);
+    const staffRead = await call(env, '/api/records?type=staff', { token: cashier.token, businessId: owner.business.id });
+    assert.equal(staffRead.status, 403);
+    const productWrite = await call(env, '/api/records', {
+      method: 'POST', token: cashier.token, businessId: owner.business.id,
+      body: { type: 'products', id: 'forbidden-product', data: { name: 'Forbidden' } },
+    });
+    assert.equal(productWrite.status, 403);
+    const customerWrite = await call(env, '/api/records', {
+      method: 'POST', token: cashier.token, businessId: owner.business.id,
+      body: { type: 'customers', id: 'cashier-customer', data: { name: 'Walk-in' } },
+    });
+    assert.equal(customerWrite.status, 201);
   } finally { env.DB.close(); }
 });
 

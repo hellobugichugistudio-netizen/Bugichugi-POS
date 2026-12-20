@@ -56,7 +56,7 @@ const getCorsHeaders = (request, env) => {
   if (!origin || !allowed.includes(origin)) return {};
   return {
     "access-control-allow-origin": origin,
-    "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "access-control-allow-headers": "content-type,authorization,x-business-id",
     "access-control-max-age": "86400",
     "vary": "Origin",
@@ -250,6 +250,9 @@ export default {
           const currentPassword = String(body?.currentPassword || "");
           const newPassword = String(body?.newPassword || "");
           if (newPassword.length < 12 || newPassword.length > 128) return respond(request, env, { error: "New password must be between 12 and 128 characters." }, 400);
+          if (!(await recordAuthAttempt(env, `password-change:${actor.user_id}`, 5))) {
+            return respond(request, env, { error: "Too many password change attempts. Try again later." }, 429);
+          }
           const current = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ? AND status = 'active'").bind(actor.user_id).first();
           if (!current || !(await verifyPassword(currentPassword, current.password_hash))) return respond(request, env, { error: "Current password is incorrect." }, 401);
           const nextHash = await passwordHash(newPassword);
@@ -324,11 +327,12 @@ export default {
           const result = await env.DB.prepare(
             `SELECT id,record_type,data_json,updated_at FROM business_records
              WHERE business_id = ? AND record_type IN (${placeholders})
-             ORDER BY updated_at DESC LIMIT 5000`
+             ORDER BY updated_at DESC LIMIT 6001`
           ).bind(actor.business_id, ...recordTypes).all();
 
           const grouped = Object.fromEntries(recordTypes.map((type) => [type, []]));
           const truncated = {};
+          if ((result.results || []).length > 6000) truncated._total = true;
           for (const row of result.results || []) {
             const bucket = grouped[row.record_type];
             if (!bucket) continue;
@@ -377,6 +381,9 @@ export default {
         if (path === "/api/records" && request.method === "GET") {
           const type = String(url.searchParams.get("type") || "").trim();
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
+          if (type === "staff" && !MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          }
           const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
           const offset = Math.max(0, Math.min(10000, Number(url.searchParams.get("offset") || 0)));
           const rows = await env.DB.prepare(
