@@ -14,6 +14,7 @@ import {
   setAuthToken,
 } from '../services/api';
 import {
+  cloudflareBootstrap,
   cloudflareGoogleLogin,
   cloudflareHealth,
   cloudflareLogin,
@@ -72,6 +73,7 @@ interface AuthContextValue {
   isAuthReady: boolean;
   signInWithGoogle: () => Promise<SignInOutcome>;
   signInWithPassword: (email: string, password: string) => Promise<SignInOutcome>;
+  bootstrapStagingOwner: (input: { bootstrapToken: string; email: string; password: string; displayName: string; businessName: string; businessType?: string; phone?: string; address?: string }) => Promise<SignInOutcome>;
   selectWorkspace: (targetTenantId: string | '__ADMIN__') => Promise<UserAccount | null>;
   retryWorkspaceSync: () => Promise<void>;
   registerBusiness: (payload: {
@@ -256,6 +258,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [applyLogin]);
 
+  const bootstrapStagingOwner = useCallback(async (input: {
+    bootstrapToken: string;
+    email: string;
+    password: string;
+    displayName: string;
+    businessName: string;
+    businessType?: string;
+    phone?: string;
+    address?: string;
+  }): Promise<SignInOutcome> => {
+    setIsAuthLoading(true);
+    setWorkspaceError(null);
+    try {
+      const response = await cloudflareBootstrap(input);
+      return await applyLogin(response);
+    } finally {
+      setIsAuthLoading(false);
+    }
+  }, [applyLogin]);
+
   const selectWorkspace = useCallback(async (targetTenantId: string | '__ADMIN__'): Promise<UserAccount | null> => {
     if (targetTenantId === '__ADMIN__') throw new ApiError('The legacy platform Super Admin console has not been migrated.', 403);
     if (!user) throw new ApiError('Authentication required.', 401);
@@ -369,6 +391,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthReady,
     signInWithGoogle,
     signInWithPassword,
+    bootstrapStagingOwner,
     selectWorkspace,
     retryWorkspaceSync,
     registerBusiness,
@@ -378,7 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshMe,
   }), [
     user,tenant,workspaces,workspaceError,theme,toggleTheme,backendConnected,isAuthLoading,isAuthReady,
-    signInWithGoogle,signInWithPassword,selectWorkspace,retryWorkspaceSync,registerBusiness,
+    signInWithGoogle,signInWithPassword,bootstrapStagingOwner,selectWorkspace,retryWorkspaceSync,registerBusiness,
     claimProductionAdmin,logout,refreshPublicCatalog,refreshMe,
   ]);
 
