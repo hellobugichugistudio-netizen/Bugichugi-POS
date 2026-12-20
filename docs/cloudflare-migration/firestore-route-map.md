@@ -21,13 +21,13 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 | POS snapshot | GET `/pos/bootstrap` | IMPLEMENTED (partial) — `/api/pos/bootstrap`; D1 migration 0003 required; no D1 integration tests yet. |
 | Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | PARTIAL | `POST /api/pos/orders` now server-prices, uses the existing recipe-costing engine, idempotency, transactional stock deductions, table occupancy and audit; edit/hold/cancel/delivery workflows and sync replay remain. |
 | Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | PARTIAL | Worker queue and validated `PENDING → PREPARING → READY → SERVED` transitions are implemented; order creation/replay and browser synchronization remain. |
-| Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | NOT IMPLEMENTED | Must port `settleOrderPayment` business rules exactly; financial gate. |
+| Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | PARTIAL | Worker `/api/payments/settle` implements verified-identity, partial/full settlement, manual tender ledger, cash change, idempotency and audit. OAuth/email verification is not configured; refunds/reversals and frontend cutover remain blocked. |
 | Refund / void | POST `/pos/orders/:id/refund-void` | NOT IMPLEMENTED | Includes conditional inventory reversal and table release. |
-| Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | PARTIAL | Create/update aliases exist for table records; transfer and transactional occupancy are not implemented. |
+| Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | PARTIAL | Create/update plus atomic two-table transfer are implemented with optimistic versions and audit. More table-management regression coverage remains. |
 | Category create | POST `/pos/categories` | PARTIAL | Create alias implemented; uniqueness and category editing still need domain tests. |
 | Menu create/update | POST `/pos/menu`; PATCH `/pos/menu/:id/toggle` | PARTIAL | Create/update/toggle aliases exist; full catalog/recipe validation and archive semantics remain. |
 | Ingredient create/update | POST `/pos/inventory/ingredients`; PATCH `/pos/inventory/ingredients/:id` | PARTIAL | Create/update aliases exist; unit conversion, stock adjustments and recipe-linked concurrency remain. |
-| Inventory adjustment | POST `/pos/inventory/adjust` | NOT IMPLEMENTED | Must write movement and stock balance atomically. |
+| Inventory adjustment | POST `/pos/inventory/adjust` | PARTIAL | Worker now updates ingredient stock, creates a movement and audit event in one D1 batch with version checking; kitchen-role parity and broader regression remain. |
 | Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | PARTIAL | Create/update aliases exist; supplier payment and balance ledger remain unimplemented. |
 | Purchase orders | POST `/pos/purchase-orders`; POST `/:id/receive`; POST `/:id/return` | NOT IMPLEMENTED | Must update ingredient stock and supplier balances transactionally. |
 | Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | PARTIAL | Create/update aliases exist; loyalty awards and settlement integration remain. |
@@ -71,8 +71,8 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - GET/POST/PUT/PATCH/DELETE `/api/records` (tenant-scoped, versioned generic CRUD; not a substitute for domain transactions)
 - POST `/api/pos/categories`
 - POST `/api/pos/menu`; PATCH `/api/pos/menu/:id/toggle`
-- POST `/api/pos/tables`; PATCH `/api/pos/tables/:id`
-- POST/PATCH `/api/pos/inventory/ingredients`
+- POST `/api/pos/tables`; PATCH `/api/pos/tables/:id`; POST `/api/pos/tables/transfer`
+- POST/PATCH `/api/pos/inventory/ingredients`; POST `/api/pos/inventory/adjust`
 - POST/PATCH `/api/pos/suppliers`
 - POST/PATCH `/api/pos/customers`
 - POST `/api/pos/expenses`
