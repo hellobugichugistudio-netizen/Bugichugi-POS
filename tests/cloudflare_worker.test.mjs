@@ -1091,7 +1091,6 @@ test('POS bootstrap includes tenant settings, discounts, taxes and only the curr
       ['discounts', 'discount_1', { name: 'Lunch Discount', amountMinor: 100 }],
       ['taxes', 'tax_1', { name: 'VAT', rateBps: 500 }],
       ['userPreferences', 'prefs_owner', { userId: owner.user.id, density: 'compact' }],
-      ['userPreferences', 'prefs_other', { userId: 'another-user', density: 'comfortable' }],
     ];
     for (const [type, id, data] of records) {
       const response = await call(env, '/api/records', {
@@ -1099,6 +1098,15 @@ test('POS bootstrap includes tenant settings, discounts, taxes and only the curr
       });
       assert.equal(response.status, 201, `${type}: ${await response.clone().text()}`);
     }
+
+    const otherPreference = await call(env, '/api/records', {
+      method: 'POST', ...auth,
+      body: { type: 'userPreferences', id: 'prefs_other', data: { userId: 'another-user', density: 'comfortable' } },
+    });
+    assert.equal(otherPreference.status, 403);
+
+    const preferenceList = await call(env, '/api/records?type=userPreferences', auth);
+    assert.equal((await preferenceList.json()).records.length, 1);
 
     const response = await call(env, '/api/pos/bootstrap', auth);
     assert.equal(response.status, 200);
