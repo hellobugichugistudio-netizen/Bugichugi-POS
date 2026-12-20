@@ -423,8 +423,9 @@ test('order creation is server-priced, idempotent and atomic across stock and ta
       payments: [{ method: 'CASH', amountMinor: 5000 }],
     };
     const created = await call(env, '/api/pos/orders', { method: 'POST', ...auth, body: orderBody });
-    assert.equal(created.status, 201);
-    const result = await created.json();
+    const createdText = await created.text();
+    assert.equal(created.status, 201, createdText);
+    const result = JSON.parse(createdText);
     assert.equal(result.paymentStatus, 'UNPAID');
     assert.equal(result.totalMinor, 5500);
     assert.equal(result.deduplicated, false);
