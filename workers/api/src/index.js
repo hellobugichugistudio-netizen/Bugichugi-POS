@@ -1,4 +1,4 @@
-import { convertRecipeQuantityToIngredientUnit, computeRecipeVersion, roundHalfUpMinor, evaluateProductRecipeCost, reconcileOfflineCostSnapshot } from "./recipeCosting.js";
+import { convertRecipeQuantityToIngredientUnit, computeRecipeVersion, roundHalfUpMinor, roundIngredientQuantity, evaluateProductRecipeCost, reconcileOfflineCostSnapshot } from "./recipeCosting.js";
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -590,6 +590,286 @@ export default {
           }, "create");
           if (saved.error) return respond(request, env, { error: "Expense could not be recorded." }, 409);
           return respond(request, env, { ok: true, id, version: saved.version }, 201);
+        }
+
+        if (request.method === "POST" && path === "/api/pos/orders") {
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Kitchen display roles cannot create counter orders." }, 403);
+          }
+          const body = await readJson(request);
+          const clientUuid = typeof body?.clientUuid === "string" && body.clientUuid.trim() ? body.clientUuid.trim() : crypto.randomUUID();
+          if (clientUuid.length > 128 || !/^[A-Za-z0-9_-]+$/.test(clientUuid)) return respond(request, env, { error: "Invalid order idempotency key." }, 400);
+          const existingOperation = await env.DB.prepare("SELECT business_id,operation_type,result_json FROM sync_operations WHERE idempotency_key = ?").bind(clientUuid).first();
+          if (existingOperation) {
+            if (existingOperation.business_id !== actor.business_id || existingOperation.operation_type !== "CREATE_ORDER") {
+              return respond(request, env, { error: "Idempotency key has already been used for another operation." }, 409);
+            }
+            let prior = {};
+            try { prior = JSON.parse(existingOperation.result_json); } catch { prior = {}; }
+            return respond(request, env, { ...prior, deduplicated: true, warnings: [] });
+          }
+          const existingOrder = await env.DB.prepare("SELECT id,order_number,status,payment_status,paid_minor,change_minor,total_minor,payload_json FROM orders WHERE business_id = ? AND client_uuid = ?")
+            .bind(actor.business_id, clientUuid).first();
+          if (existingOrder) {
+            let prior = {};
+            try { prior = JSON.parse(existingOrder.payload_json); } catch { prior = {}; }
+            return respond(request, env, {
+              orderId: existingOrder.id, clientUuid, orderNumber: existingOrder.order_number,
+              status: String(prior.status || existingOrder.status || "open").toUpperCase(),
+              paymentStatus: existingOrder.payment_status, paidMinor: existingOrder.paid_minor,
+              changeMinor: existingOrder.change_minor, totalMinor: existingOrder.total_minor,
+              warnings: [], deduplicated: true, syncedAt: new Date().toISOString(),
+            });
+          }
+
+          const rawItems = Array.isArray(body?.items) ? body.items : [];
+          if (rawItems.length === 0 || rawItems.length > 100) return respond(request, env, { error: "Order must contain between 1 and 100 items." }, 400);
+          const orderType = ["DINE_IN","TAKEAWAY","DELIVERY"].includes(String(body?.orderType)) ? String(body.orderType) : "DINE_IN";
+          const tableId = typeof body?.tableId === "string" && body.tableId.trim() ? body.tableId.trim() : null;
+          const guestCount = Math.max(1, Math.min(50, Math.floor(Number(body?.guestCount) || 1)));
+          const customerId = typeof body?.customerId === "string" && body.customerId.trim() ? body.customerId.trim() : null;
+          const billDiscountMinorInput = Math.max(0, Math.round(Number(body?.billDiscountMinor) || 0));
+          const notes = typeof body?.notes === "string" ? body.notes.slice(0,400) : "";
+          const priority = body?.priority === "HIGH" ? "HIGH" : "NORMAL";
+
+          const business = await env.DB.prepare(
+            "SELECT id,owner_user_id,currency,subscription_status,trial_end_date,vat_rate_bps,service_charge_bps FROM businesses WHERE id = ?"
+          ).bind(actor.business_id).first();
+          if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
+          const subscriptionStatus = String(business.subscription_status || "TRIAL").toUpperCase();
+          if (["SUSPENDED","EXPIRED"].includes(subscriptionStatus)) return respond(request, env, { error: `Workspace subscription is ${subscriptionStatus}. Contact the workspace administrator.` }, 403);
+          if (subscriptionStatus === "TRIAL" && business.trial_end_date && Number.isFinite(Date.parse(business.trial_end_date)) && Date.parse(business.trial_end_date) < Date.now()) {
+            return respond(request, env, { error: "The workspace trial has expired." }, 403);
+          }
+
+          const productIds = Array.from(new Set(rawItems.map((item) => String(item?.productId || "").trim()).filter(Boolean)));
+          if (productIds.length === 0 || rawItems.some((item) => !String(item?.productId || "").trim())) {
+            return respond(request, env, { error: "Every order item must reference a product." }, 400);
+          }
+          const productPlaceholders = productIds.map(() => "?").join(",");
+          const productRows = await env.DB.prepare(
+            `SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'products' AND id IN (${productPlaceholders})`
+          ).bind(actor.business_id, ...productIds).all();
+          const productMap = new Map();
+          for (const row of productRows.results || []) {
+            try { productMap.set(row.id, { data: JSON.parse(row.data_json), version: Number(row.version) }); } catch { /* invalid catalog row is rejected below */ }
+          }
+          if (productMap.size !== productIds.length) return respond(request, env, { error: "A menu item was not found in this workspace." }, 400);
+          for (const [id, entry] of productMap) {
+            if (entry.data.tenantId && entry.data.tenantId !== actor.business_id) return respond(request, env, { error: `Menu item ${id} does not belong to this workspace.` }, 403);
+          }
+
+          const requiredIngredientIds = new Set();
+          for (const entry of productMap.values()) {
+            for (const recipeRow of Array.isArray(entry.data.recipe) ? entry.data.recipe : []) {
+              const ingredientId = String(recipeRow?.ingredientId || "").trim();
+              if (ingredientId) requiredIngredientIds.add(ingredientId);
+            }
+          }
+          const ingredientRows = requiredIngredientIds.size
+            ? await env.DB.prepare(
+                `SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id IN (${Array.from(requiredIngredientIds).map(() => "?").join(",")})`
+              ).bind(actor.business_id, ...Array.from(requiredIngredientIds)).all()
+            : { results: [] };
+          const ingredientMap = new Map();
+          for (const row of ingredientRows.results || []) {
+            try {
+              const data = JSON.parse(row.data_json);
+              ingredientMap.set(row.id, {
+                ...data, id: row.id, tenantId: actor.business_id,
+                name: String(data.name || row.id), unit: String(data.unit || ""),
+                currentStock: Number(data.currentStock || 0), minStockLevel: Number(data.minStockLevel || 0),
+                costPerUnitMinor: Number(data.costPerUnitMinor ?? 0), updatedAt: row.updated_at || "",
+                version: Number(row.version),
+              });
+            } catch { /* missing/corrupt ingredient is reported by recipe evaluator */ }
+          }
+
+          let table = null;
+          if (tableId && orderType === "DINE_IN") {
+            const row = await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ?")
+              .bind(actor.business_id, tableId).first();
+            if (!row) return respond(request, env, { error: "Selected table was not found in this workspace." }, 400);
+            try { table = { ...JSON.parse(row.data_json), id: row.id, version: Number(row.version) }; } catch { return respond(request, env, { error: "Selected table data is invalid." }, 409); }
+          }
+          let customer = null;
+          if (customerId) {
+            const row = await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id = ? AND record_type = 'customers' AND id = ?")
+              .bind(actor.business_id, customerId).first();
+            if (row) { try { customer = { ...JSON.parse(row.data_json), id: row.id }; } catch { customer = null; } }
+          }
+
+          const currency = String(business.currency || "BDT").toUpperCase();
+          const vatRateBps = Number(business.vat_rate_bps ?? 500);
+          const serviceChargeBps = orderType === "DINE_IN" ? Number(business.service_charge_bps ?? 500) : 0;
+          const nowIso = new Date().toISOString();
+          const ingredientDeductions = new Map();
+          const warnings = [];
+          let grossSubtotalMinor = 0;
+          let itemDiscountsMinor = 0;
+          const preparedItems = [];
+
+          for (let idx = 0; idx < rawItems.length; idx += 1) {
+            const rawItem = rawItems[idx] || {};
+            const productId = String(rawItem.productId || "").trim();
+            const entry = productMap.get(productId);
+            const product = entry.data;
+            const qty = Math.max(1, Math.min(10000, Math.floor(Number(rawItem.quantity) || 1)));
+            const variations = Array.isArray(product.variations) ? product.variations : [];
+            const addons = Array.isArray(product.addons) ? product.addons : [];
+            const recipe = Array.isArray(product.recipe) ? product.recipe : [];
+            const requestedVariation = typeof rawItem.variationName === "string" ? rawItem.variationName : "";
+            const matchedVariation = variations.find((variation) => variation?.name === requestedVariation);
+            const unitPriceMinor = Number(product.sellingPriceMinor) + (matchedVariation ? Number(matchedVariation.priceDeltaMinor) : 0);
+            if (!Number.isSafeInteger(unitPriceMinor) || unitPriceMinor < 0) return respond(request, env, { error: `Invalid catalog price for ${product.name || productId}.` }, 409);
+            const requestedAddons = Array.isArray(rawItem.addonNames) ? rawItem.addonNames.map(String) : [];
+            let addonTotalMinor = 0;
+            const validAddonNames = [];
+            for (const addonName of requestedAddons) {
+              const matchedAddon = addons.find((addon) => addon?.name === addonName);
+              if (matchedAddon) {
+                const addonPrice = Number(matchedAddon.priceMinor);
+                if (!Number.isSafeInteger(addonPrice) || addonPrice < 0) return respond(request, env, { error: "Invalid add-on price in the current catalog." }, 409);
+                addonTotalMinor += addonPrice;
+                validAddonNames.push(String(matchedAddon.name));
+              }
+            }
+            const lineGross = (unitPriceMinor + addonTotalMinor) * qty;
+            if (!Number.isSafeInteger(lineGross)) return respond(request, env, { error: "Order line total exceeds the supported amount." }, 400);
+            const itemDiscountMinor = Math.min(lineGross, Math.max(0, Math.round(Number(rawItem.itemDiscountMinor) || 0)));
+            const lineTotalMinor = lineGross - itemDiscountMinor;
+            const mappedRecipe = recipe.map((recipeRow) => {
+              const ingredientId = String(recipeRow?.ingredientId || "").trim();
+              const ingredient = ingredientMap.get(ingredientId);
+              return {
+                ingredientId,
+                ingredientName: recipeRow?.ingredientName || ingredient?.name,
+                unit: typeof recipeRow?.unit === "string" && recipeRow.unit.trim() ? recipeRow.unit.trim() : ingredient?.unit,
+                quantity: Number(recipeRow?.quantity || 0),
+              };
+            });
+            const evaluation = evaluateProductRecipeCost({
+              id: productId, tenantId: String(product.tenantId || actor.business_id),
+              name: String(product.name || productId), costPriceMinor: Number(product.costPriceMinor || 0),
+              recipe: mappedRecipe, recipeVersion: typeof product.recipeVersion === "string" ? product.recipeVersion : undefined,
+            }, ingredientMap, {
+              quantity: qty, currency, calculatedAt: nowIso, source: "SERVER_TRANSACTION", tenantId: actor.business_id,
+            });
+            const reconciled = reconcileOfflineCostSnapshot(evaluation.snapshot, rawItem.clientCostSnapshot, qty, String(product.name || productId));
+            const finalSnapshot = JSON.parse(JSON.stringify(reconciled.snapshot));
+            for (const warning of finalSnapshot.warnings || []) if (!warnings.includes(warning)) warnings.push(warning);
+            for (const deduction of evaluation.stockDeductions || []) {
+              ingredientDeductions.set(deduction.ingredientId, roundIngredientQuantity((ingredientDeductions.get(deduction.ingredientId) || 0) + deduction.totalQuantity));
+            }
+            const costEstimateMinor = ["RECIPE_BOM","LEGACY_ESTIMATE"].includes(finalSnapshot.method) ? Number(finalSnapshot.totalCostMinor || 0) : 0;
+            grossSubtotalMinor += lineGross;
+            itemDiscountsMinor += itemDiscountMinor;
+            preparedItems.push({
+              id: `oit_${idx}_${clientUuid.slice(0,8)}`, productId, productName: String(product.name || productId),
+              quantity: qty, unitPriceMinor, variationName: matchedVariation ? String(matchedVariation.name) : "Standard",
+              addonNames: validAddonNames, addonTotalMinor, itemDiscountMinor, lineTotalMinor,
+              costEstimateMinor, costSnapshot: finalSnapshot,
+              notes: typeof rawItem.notes === "string" ? rawItem.notes.slice(0,200) : "",
+            });
+          }
+
+          const netAfterItemDiscounts = Math.max(0, grossSubtotalMinor - itemDiscountsMinor);
+          const billDiscountMinor = Math.min(netAfterItemDiscounts, billDiscountMinorInput);
+          const taxableAmount = Math.max(0, netAfterItemDiscounts - billDiscountMinor);
+          const serviceChargeMinor = Math.round((taxableAmount * serviceChargeBps) / 10000);
+          const taxMinor = Math.round((taxableAmount * vatRateBps) / 10000);
+          const totalMinor = taxableAmount + serviceChargeMinor + taxMinor;
+          if (![grossSubtotalMinor,itemDiscountsMinor,billDiscountMinor,serviceChargeMinor,taxMinor,totalMinor].every(Number.isSafeInteger)) {
+            return respond(request, env, { error: "Order totals exceed the supported amount." }, 400);
+          }
+
+          for (const [ingredientId, quantity] of ingredientDeductions) {
+            const ingredient = ingredientMap.get(ingredientId);
+            if (!ingredient) continue;
+            const nextStock = roundIngredientQuantity(Number(ingredient.currentStock || 0) - quantity);
+            if (nextStock < 0) warnings.push(`Inventory warning on ${ingredient.name}: deducted ${quantity} ${ingredient.unit} below zero (${nextStock}).`);
+          }
+
+          const memberRows = await env.DB.prepare("SELECT user_id FROM memberships WHERE business_id = ? ORDER BY created_at ASC")
+            .bind(actor.business_id).all();
+          const memberUids = (memberRows.results || []).map((row) => row.user_id);
+          const orderId = `ord_${crypto.randomUUID().replace(/-/g,"").slice(0,16)}`;
+          const randomSuffix = Array.from(crypto.getRandomValues(new Uint8Array(2))).map((value) => value.toString(16).padStart(2,"0")).join("");
+          const orderNumber = `ORD-${Date.now().toString().slice(-5)}-${randomSuffix}`;
+          const ownerUid = business.owner_user_id || actor.user_id;
+          const order = {
+            id: orderId, clientUuid, orderNumber, tenantId: actor.business_id, ownerUid, memberUids, invitedEmails: [],
+            orderType, tableId, tableNumber: table ? String(table.tableNumber || "") : null, guestCount, customerId,
+            customerName: customer ? String(customer.name || "") : null, staffId: actor.user_id,
+            staffName: String(actor.display_name || actor.email).slice(0,120), items: preparedItems,
+            subtotalMinor: grossSubtotalMinor, itemDiscountsMinor, billDiscountMinor, serviceChargeMinor, taxMinor, totalMinor,
+            paidMinor: 0, changeMinor: 0, payments: [], paymentStatus: "UNPAID", loyaltyAwarded: false,
+            status: "OPEN", kitchenStatus: "PENDING", priority, notes, stockDeducted: true, stockReversed: false,
+            warnings, createdAt: nowIso, updatedAt: nowIso,
+          };
+          const payloadJson = JSON.stringify(order);
+          if (payloadJson.length > 262144) return respond(request, env, { error: "Order payload exceeds the 256 KB limit." }, 413);
+
+          const guards = [];
+          const guardParams = [];
+          for (const [id, entry] of productMap) {
+            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'products' AND id = ? AND version = ?)");
+            guardParams.push(actor.business_id,id,entry.version);
+          }
+          for (const [id, ingredient] of ingredientMap) {
+            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id = ? AND version = ?)");
+            guardParams.push(actor.business_id,id,ingredient.version);
+          }
+          if (table) {
+            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ? AND version = ?)");
+            guardParams.push(actor.business_id,table.id,table.version);
+          }
+          const insertOrderSql = `INSERT INTO orders (id,business_id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,payload_json,created_by,client_uuid,kitchen_status,paid_minor,change_minor,payment_status)
+            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',0,0,'UNPAID'
+            WHERE ${guards.length ? guards.join(" AND ") : "1=1"} AND NOT EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND client_uuid = ?)`;
+          const statements = [
+            env.DB.prepare(insertOrderSql).bind(
+              orderId,actor.business_id,orderNumber,"open",currency,grossSubtotalMinor,billDiscountMinor,taxMinor,totalMinor,
+              payloadJson,actor.user_id,clientUuid,"PENDING",...guardParams,actor.business_id,clientUuid
+            ),
+            env.DB.prepare("INSERT INTO sync_operations (idempotency_key,business_id,operation_type,result_json) SELECT ?,?,'CREATE_ORDER',? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)")
+              .bind(clientUuid,actor.business_id,JSON.stringify({ orderId,clientUuid,orderNumber,status:"OPEN",paymentStatus:"UNPAID",totalMinor,warnings }),actor.business_id,orderId),
+          ];
+          for (const [ingredientId, quantity] of ingredientDeductions) {
+            statements.push(env.DB.prepare(
+              "INSERT INTO order_inventory_deductions (id,business_id,order_id,ingredient_id,quantity,created_by_name) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)"
+            ).bind(makeId(),actor.business_id,orderId,ingredientId,quantity,String(actor.display_name || actor.email).slice(0,120),actor.business_id,orderId));
+          }
+          if (table && orderType === "DINE_IN") {
+            statements.push(env.DB.prepare(
+              "INSERT INTO order_table_assignments (business_id,table_id,order_id,guest_count) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)"
+            ).bind(actor.business_id,tableId,orderId,guestCount,actor.business_id,orderId));
+          }
+          statements.push(env.DB.prepare(
+            "INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'CREATE_ORDER','ORDER',?,? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)"
+          ).bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({ orderNumber,orderType,totalMinor,paymentStatus:"UNPAID",warnings }),actor.business_id,orderId));
+
+          try {
+            const results = await env.DB.batch(statements);
+            if (Number(results[0]?.meta?.changes || 0) !== 1) {
+              return respond(request, env, { error: "Catalog, inventory or table changed during order creation. Refresh and retry." }, 409);
+            }
+          } catch (error) {
+            const message = String(error?.message || error);
+            if (message.includes("TABLE_NOT_AVAILABLE") || message.includes("UNIQUE constraint failed")) {
+              const duplicate = await env.DB.prepare("SELECT id,order_number,status,payment_status,paid_minor,change_minor,total_minor,payload_json FROM orders WHERE business_id = ? AND client_uuid = ?")
+                .bind(actor.business_id,clientUuid).first();
+              if (duplicate) {
+                return respond(request, env, { orderId: duplicate.id, clientUuid, orderNumber: duplicate.order_number, status: "OPEN", paymentStatus: duplicate.payment_status, totalMinor: duplicate.total_minor, warnings: [], deduplicated: true, syncedAt: new Date().toISOString() });
+              }
+              return respond(request, env, { error: message.includes("TABLE_NOT_AVAILABLE") ? "Selected table is already occupied." : "Order conflicts with an existing record." }, 409);
+            }
+            throw error;
+          }
+          return respond(request, env, {
+            orderId,clientUuid,orderNumber,status:"OPEN",paymentStatus:"UNPAID",paidMinor:0,changeMinor:0,totalMinor,warnings,
+            deduplicated:false,syncedAt:new Date().toISOString(),
+          }, 201);
         }
 
         if (request.method === "GET" && path === "/api/pos/kitchen/orders") {
