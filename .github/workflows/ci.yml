@@ -35,6 +35,9 @@ jobs:
       - name: Install dependencies from bun.lock
         run: bun install --frozen-lockfile
 
+      - name: Verify Cloudflare runtime has no Firebase imports
+        run: bun run check:cloudflare-runtime
+
       - name: TypeScript typecheck & ESLint security rules
         run: bun run lint
 
