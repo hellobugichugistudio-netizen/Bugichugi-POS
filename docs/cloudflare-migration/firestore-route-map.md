@@ -23,16 +23,16 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 | Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | NOT IMPLEMENTED | Needs valid state transitions and tenant/role checks. |
 | Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | NOT IMPLEMENTED | Must port `settleOrderPayment` business rules exactly; financial gate. |
 | Refund / void | POST `/pos/orders/:id/refund-void` | NOT IMPLEMENTED | Includes conditional inventory reversal and table release. |
-| Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | NOT IMPLEMENTED | Transactional table assignment required. |
-| Category create | POST `/pos/categories` | NOT IMPLEMENTED | CRUD and unique constraints required. |
-| Menu create/update | POST `/pos/menu`; PATCH `/pos/menu/:id/toggle` | NOT IMPLEMENTED | Catalog price/variation/add-on/recipe validation required. |
-| Ingredient create/update | POST `/pos/inventory/ingredients`; PATCH `/pos/inventory/ingredients/:id` | NOT IMPLEMENTED | Stock precision and recipe dependencies required. |
+| Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | PARTIAL | Create/update aliases exist for table records; transfer and transactional occupancy are not implemented. |
+| Category create | POST `/pos/categories` | PARTIAL | Create alias implemented; uniqueness and category editing still need domain tests. |
+| Menu create/update | POST `/pos/menu`; PATCH `/pos/menu/:id/toggle` | PARTIAL | Create/update/toggle aliases exist; full catalog/recipe validation and archive semantics remain. |
+| Ingredient create/update | POST `/pos/inventory/ingredients`; PATCH `/pos/inventory/ingredients/:id` | PARTIAL | Create/update aliases exist; unit conversion, stock adjustments and recipe-linked concurrency remain. |
 | Inventory adjustment | POST `/pos/inventory/adjust` | NOT IMPLEMENTED | Must write movement and stock balance atomically. |
-| Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | NOT IMPLEMENTED | Outstanding balance and payment history required. |
+| Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | PARTIAL | Create/update aliases exist; supplier payment and balance ledger remain unimplemented. |
 | Purchase orders | POST `/pos/purchase-orders`; POST `/:id/receive`; POST `/:id/return` | NOT IMPLEMENTED | Must update ingredient stock and supplier balances transactionally. |
-| Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | NOT IMPLEMENTED | Loyalty changes need payment settlement coordination. |
+| Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | PARTIAL | Create/update aliases exist; loyalty awards and settlement integration remain. |
 | Staff | POST `/pos/staff`; PATCH `/pos/staff/:id` | NOT IMPLEMENTED | Current product uses staff invitation/member records; role mapping must be preserved. |
-| Expenses | POST `/pos/expenses` | NOT IMPLEMENTED | Must preserve reports and currency minor units. |
+| Expenses | POST `/pos/expenses` | PARTIAL | Create alias implemented; report aggregation and date/currency regression tests remain. |
 | Settings | PATCH `/pos/settings` | NOT IMPLEMENTED | Includes tax/service charge, receipt and business settings. |
 | Subscription request | POST `/pos/subscription/renewal-request` | NOT IMPLEMENTED | No billing automation should be added as part of this migration. |
 | Catalog restore | POST `/pos/restore-catalog` | NOT IMPLEMENTED | Needs validation and transactional replacement/restore semantics. |
@@ -66,6 +66,13 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - GET/POST `/api/workspaces`
 - POST `/api/workspaces/select`
 - GET `/api/pos/bootstrap`
-- GET/PUT/DELETE `/api/records` (generic record storage; not a substitute for domain transactions)
+- GET/POST/PUT/PATCH/DELETE `/api/records` (tenant-scoped, versioned generic CRUD; not a substitute for domain transactions)
+- POST `/api/pos/categories`
+- POST `/api/pos/menu`; PATCH `/api/pos/menu/:id/toggle`
+- POST `/api/pos/tables`; PATCH `/api/pos/tables/:id`
+- POST/PATCH `/api/pos/inventory/ingredients`
+- POST/PATCH `/api/pos/suppliers`
+- POST/PATCH `/api/pos/customers`
+- POST `/api/pos/expenses`
 
 **No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.
