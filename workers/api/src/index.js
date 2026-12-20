@@ -684,6 +684,260 @@ export default {
           return respond(request, env, { ok: true, id, version: saved.version }, 201);
         }
 
+        if (request.method === "POST" && path === "/api/payments/settle") {
+          if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Only owner, manager or cashier roles may settle order payments." }, 403);
+          }
+          const body = await readJson(request);
+          const tenantId = String(body?.tenantId || "").trim();
+          const orderId = String(body?.orderId || "").trim();
+          const idempotencyKey = String(body?.idempotencyKey || "").trim();
+          if (tenantId !== actor.business_id || !/^[A-Za-z0-9_-]{3,128}$/.test(orderId)) {
+            return respond(request, env, { error: "A valid active workspace tenantId and orderId are required." }, 400);
+          }
+          if (!/^[A-Za-z0-9_-]{6,128}$/.test(idempotencyKey)) return respond(request, env, { error: "A valid settlement idempotencyKey is required." }, 400);
+          const rawPayments = Array.isArray(body?.payments) ? body.payments : [];
+          if (rawPayments.length < 1 || rawPayments.length > 20) return respond(request, env, { error: "Between 1 and 20 payment entries are required." }, 400);
+          const allowedMethods = new Set(["CASH","BKASH","NAGAD","CARD","BANK_TRANSFER"]);
+          const payments = [];
+          for (const entry of rawPayments) {
+            const method = String(entry?.method || "").trim().toUpperCase();
+            const amountMinor = Number(entry?.amountMinor);
+            if (!allowedMethods.has(method)) return respond(request, env, { error: `Invalid payment method: ${method || "EMPTY"}.` }, 400);
+            if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > 500000000) {
+              return respond(request, env, { error: "Each payment amountMinor must be a positive integer within transaction bounds." }, 400);
+            }
+            const reference = typeof entry?.reference === "string" && entry.reference.trim() ? entry.reference.trim().slice(0,100) : `MANUAL-${method}`;
+            payments.push({ method, amountMinor, reference });
+          }
+          const holdOpen = body?.holdOpen === true;
+          const fingerprintBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ payments, holdOpen }))));
+          const requestFingerprint = Array.from(fingerprintBytes).map((value) => value.toString(16).padStart(2,"0")).join("");
+
+          const user = await env.DB.prepare("SELECT email_verified_at,display_name,email FROM users WHERE id = ?").bind(actor.user_id).first();
+          if (!user || !user.email_verified_at) {
+            return respond(request, env, { error: "Verified Google Account email is required for payment settlement." }, 403);
+          }
+          const membership = await env.DB.prepare("SELECT role,is_active FROM memberships WHERE business_id = ? AND user_id = ?")
+            .bind(actor.business_id,actor.user_id).first();
+          if (!membership || Number(membership.is_active) !== 1 || !["owner","manager","cashier"].includes(String(membership.role || "").toLowerCase())) {
+            return respond(request, env, { error: "Active Owner, Manager or Cashier membership is required for payment settlement." }, 403);
+          }
+          const business = await env.DB.prepare(
+            "SELECT id,owner_user_id,subscription_status,trial_end_date,vat_rate_bps,service_charge_bps FROM businesses WHERE id = ?"
+          ).bind(actor.business_id).first();
+          if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
+          const subscriptionStatus = String(business.subscription_status || "TRIAL").toUpperCase();
+          if (!["TRIAL","ACTIVE"].includes(subscriptionStatus)) {
+            return respond(request, env, { error: `Workspace subscription is ${subscriptionStatus}. Renew subscription before settling orders.` }, 403);
+          }
+          if (subscriptionStatus === "TRIAL" && (!business.trial_end_date || !Number.isFinite(Date.parse(business.trial_end_date)) || Date.parse(business.trial_end_date) <= Date.now())) {
+            return respond(request, env, { error: "Workspace trial is expired or has no valid expiry date. Renew subscription before settling orders." }, 403);
+          }
+
+          const priorRequest = await env.DB.prepare("SELECT order_id,request_fingerprint,result_json FROM settlement_requests WHERE idempotency_key = ?")
+            .bind(idempotencyKey).first();
+          if (priorRequest) {
+            if (priorRequest.order_id !== orderId) return respond(request, env, { error: "This idempotency key is already associated with a different order." }, 409);
+            if (priorRequest.request_fingerprint !== requestFingerprint) return respond(request, env, { error: "This idempotency key was already used with a different payment request." }, 409);
+            let prior = {};
+            try { prior = JSON.parse(priorRequest.result_json); } catch { prior = {}; }
+            return respond(request, env, { ...(prior.result || prior), ok: true, deduplicated: true, ledgerEntryIds: [] });
+          }
+
+          const orderRow = await env.DB.prepare(
+            "SELECT id,order_number,status,currency,total_minor,paid_minor,change_minor,payment_status,payload_json FROM orders WHERE business_id = ? AND id = ?"
+          ).bind(actor.business_id,orderId).first();
+          if (!orderRow) return respond(request, env, { error: "Order not found." }, 404);
+          let order = {};
+          try { order = JSON.parse(orderRow.payload_json); } catch { return respond(request, env, { error: "Order snapshot is invalid." }, 409); }
+          if (String(order.tenantId || "") !== tenantId || String(order.ownerUid || "") !== String(business.owner_user_id || "")) {
+            return respond(request, env, { error: "Order does not belong to the selected workspace." }, 403);
+          }
+          const pricing = await verifyOrderPricing(env,actor.business_id,business,order);
+          if (pricing.error) return respond(request, env, { error: pricing.error }, pricing.status);
+          const currentStatus = String(order.status || orderRow.status || "OPEN").toUpperCase();
+          if (["VOIDED","REFUNDED"].includes(currentStatus)) return respond(request, env, { error: `Cannot settle payments on a ${currentStatus} order.` }, 409);
+          if (currentStatus === "PAID") return respond(request, env, { error: "Order is already fully PAID." }, 409);
+          const totalMinor = Number(orderRow.total_minor);
+          const existingPaidMinor = Number(orderRow.paid_minor || 0);
+          if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0 || !Number.isSafeInteger(existingPaidMinor) || existingPaidMinor < 0 || existingPaidMinor >= totalMinor) {
+            return respond(request, env, { error: "Order balance is invalid or already settled. Refresh the order before retrying." }, 409);
+          }
+          const remainingDueMinor = totalMinor - existingPaidMinor;
+          const nonCashTotal = payments.filter((payment) => payment.method !== "CASH").reduce((sum,payment) => sum + payment.amountMinor,0);
+          const cashTotal = payments.filter((payment) => payment.method === "CASH").reduce((sum,payment) => sum + payment.amountMinor,0);
+          if (nonCashTotal > remainingDueMinor) {
+            return respond(request, env, { error: `Digital/card tender (${nonCashTotal} minor) exceeds remaining balance due (${remainingDueMinor} minor).` }, 400);
+          }
+          const addedMinor = nonCashTotal + cashTotal;
+          const nextPaidMinor = existingPaidMinor + addedMinor;
+          if (!Number.isSafeInteger(addedMinor) || !Number.isSafeInteger(nextPaidMinor)) return respond(request, env, { error: "Payment total exceeds safe integer limits." }, 400);
+          const remainingAfterNonCash = Math.max(0,remainingDueMinor-nonCashTotal);
+          const nextChangeMinor = nextPaidMinor >= totalMinor ? Math.max(0,cashTotal-remainingAfterNonCash) : 0;
+          const nextStatus = nextPaidMinor >= totalMinor ? "PAID" : "OPEN";
+          const nextPaymentStatus = nextStatus === "PAID" ? "PAID" : nextPaidMinor > 0 ? "PARTIALLY_PAID" : "UNPAID";
+          const nowIso = new Date().toISOString();
+          const actorName = String(user.display_name || user.email || actor.email).slice(0,120);
+          const existingPayments = Array.isArray(order.payments) ? [...order.payments] : [];
+          let remainingToApply = remainingDueMinor;
+          const ledgerWrites = [];
+          const ledgerEntryIds = [];
+          for (let index = 0; index < payments.length; index += 1) {
+            const payment = payments[index];
+            const appliedMinor = Math.min(remainingToApply,payment.amountMinor);
+            remainingToApply = Math.max(0,remainingToApply-appliedMinor);
+            const entryChangeMinor = Math.max(0,payment.amountMinor-appliedMinor);
+            const payId = `pay_${crypto.randomUUID().replace(/-/g,"").slice(0,12)}`;
+            const ledgerId = `led_${crypto.randomUUID().replace(/-/g,"").slice(0,16)}`;
+            const ledgerIdempotencyKey = `${idempotencyKey}_${index}`;
+            ledgerEntryIds.push(ledgerId);
+            existingPayments.push({
+              id: payId, method: payment.method, amountMinor: payment.amountMinor, reference: payment.reference,
+              isManualRecord: payment.method !== "CASH", verificationStatus: "MANUAL_RECORDED",
+              recordedByUid: actor.user_id, recordedByName: actorName, idempotencyKey, recordedAt: nowIso,
+            });
+            ledgerWrites.push({
+              id: ledgerId, amountMinor: payment.amountMinor, method: payment.method,
+              reference: payment.reference, appliedMinor, changeMinor: entryChangeMinor,
+              ledgerIdempotencyKey, paymentIndex: index,
+            });
+          }
+          const customerId = order.customerId ? String(order.customerId) : null;
+          const shouldAwardLoyalty = Boolean(customerId && nextStatus === "PAID" && order.loyaltyAwarded !== true);
+          const earnedPoints = shouldAwardLoyalty ? Math.floor(totalMinor / 10000) : 0;
+          let table = null;
+          if (nextStatus === "PAID" && order.tableId) {
+            const tableRow = await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ?")
+              .bind(actor.business_id,String(order.tableId)).first();
+            if (!tableRow) return respond(request, env, { error: "The order table no longer exists. Refresh the order before settling payment." }, 409);
+            try { table = { ...JSON.parse(tableRow.data_json), id: tableRow.id, version: Number(tableRow.version) }; }
+            catch { return respond(request, env, { error: "The order table snapshot is invalid." }, 409); }
+            const activeOrderId = String(table.activeOrderId || "");
+            if (activeOrderId && activeOrderId !== orderId) return respond(request, env, { error: "The table is now assigned to another order; payment settlement was stopped." }, 409);
+          }
+
+          const updatedOrder = {
+            ...order, payments: existingPayments, paidMinor: nextPaidMinor, changeMinor: nextChangeMinor,
+            status: nextStatus, paymentStatus: nextPaymentStatus,
+            loyaltyAwarded: Boolean(order.loyaltyAwarded) || shouldAwardLoyalty, updatedAt: nowIso,
+          };
+          const batchId = crypto.randomUUID();
+          const storedResult = {
+            requestFingerprint, orderId, nextStatus, nextPaymentStatus,
+            result: {
+              ok: true, deduplicated: false, orderId, orderNumber: String(order.orderNumber || orderRow.order_number || ""),
+              status: nextStatus, paymentStatus: nextPaymentStatus, paidMinor: nextPaidMinor,
+              changeMinor: nextChangeMinor, verificationMode: "AUTHORITATIVE_SERVER", ledgerEntryIds,
+            },
+          };
+          const guards = [
+            "EXISTS (SELECT 1 FROM businesses WHERE id = ? AND subscription_status = ? AND vat_rate_bps = ? AND service_charge_bps = ? AND trial_end_date IS ?)",
+            "EXISTS (SELECT 1 FROM users WHERE id = ? AND email_verified_at IS NOT NULL)",
+            "EXISTS (SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ? AND role IN ('owner','manager','cashier') AND is_active = 1)",
+          ];
+          const guardParams = [actor.business_id,subscriptionStatus,business.vat_rate_bps,business.service_charge_bps,business.trial_end_date,actor.user_id,actor.user_id,actor.business_id,actor.user_id];
+          for (const product of pricing.productVersions) {
+            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'products' AND id = ? AND version = ?)");
+            guardParams.push(actor.business_id,product.id,product.version);
+          }
+          if (table) {
+            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ? AND version = ? AND coalesce(json_extract(data_json,'$.activeOrderId'),'') IN ('',?))");
+            guardParams.push(actor.business_id,table.id,table.version,orderId);
+          }
+          const updateSql = `UPDATE orders SET paid_minor = ?, change_minor = ?, payment_status = ?, status = ?, payload_json = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE business_id = ? AND id = ? AND paid_minor = ? AND total_minor = ? AND lower(status) NOT IN ('voided','refunded','paid') AND ${guards.join(" AND ")}`;
+          const statements = [
+            env.DB.prepare(updateSql).bind(
+              nextPaidMinor,nextChangeMinor,nextPaymentStatus,nextStatus.toLowerCase(),JSON.stringify(updatedOrder),
+              actor.business_id,orderId,existingPaidMinor,totalMinor,...guardParams
+            ),
+            env.DB.prepare("INSERT INTO settlement_requests (idempotency_key,business_id,order_id,request_fingerprint,batch_id,result_json) SELECT ?,?,?,?,?,? WHERE changes() > 0")
+              .bind(idempotencyKey,actor.business_id,orderId,requestFingerprint,batchId,JSON.stringify(storedResult)),
+          ];
+          for (const ledger of ledgerWrites) {
+            statements.push(env.DB.prepare(
+              "INSERT INTO payment_ledger (id,business_id,order_id,amount_minor,currency,payment_method,status,idempotency_key,reference,created_by,applied_minor,change_minor,verification_status,recorded_by_name,source,settlement_key,payment_index) SELECT ?,?,?,?,?,?,'manual_recorded',?,?,?,?,?,?,?,'CLOUDFLARE_WORKER',?,? WHERE EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
+            ).bind(
+              ledger.id,actor.business_id,orderId,ledger.amountMinor,String(orderRow.currency || "BDT"),ledger.method,
+              ledger.ledgerIdempotencyKey,ledger.reference,actor.user_id,ledger.appliedMinor,ledger.changeMinor,"MANUAL_RECORDED",actorName,
+              idempotencyKey,ledger.paymentIndex,idempotencyKey,batchId
+            ));
+          }
+          if (shouldAwardLoyalty && customerId) {
+            statements.push(env.DB.prepare(
+              "UPDATE business_records SET data_json = json_set(data_json,'$.loyaltyPoints',coalesce(CAST(json_extract(data_json,'$.loyaltyPoints') AS INTEGER),0)+?),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = 'customers' AND id = ? AND EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
+            ).bind(earnedPoints,actor.business_id,customerId,idempotencyKey,batchId));
+          }
+          if (table) {
+            statements.push(env.DB.prepare(
+              "DELETE FROM order_table_assignments WHERE business_id = ? AND order_id = ? AND EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
+            ).bind(actor.business_id,orderId,idempotencyKey,batchId));
+            statements.push(env.DB.prepare(
+              "UPDATE business_records SET data_json=json_set(data_json,'$.status','AVAILABLE','$.guestCount',0,'$.activeOrderId',NULL),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = 'tables' AND id = ? AND json_extract(data_json,'$.activeOrderId') = ? AND EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
+            ).bind(actor.business_id,table.id,orderId,idempotencyKey,batchId));
+          }
+          statements.push(env.DB.prepare(
+            "INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'SETTLE_PAYMENT_SERVER','ORDER',?,? WHERE EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
+          ).bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({ orderNumber: order.orderNumber || orderId, addedMinor, nextPaymentStatus, idempotencyKey }),idempotencyKey,batchId));
+
+          try {
+            const results = await env.DB.batch(statements);
+            if (Number(results[0]?.meta?.changes || 0) !== 1) {
+              const previous = await env.DB.prepare("SELECT order_id,request_fingerprint,result_json FROM settlement_requests WHERE idempotency_key = ?").bind(idempotencyKey).first();
+              if (previous) {
+                if (previous.order_id !== orderId || previous.request_fingerprint !== requestFingerprint) {
+                  return respond(request, env, { error: "This idempotency key was already used with a different payment request." }, 409);
+                }
+                let prior = {};
+                try { prior = JSON.parse(previous.result_json); } catch { prior = {}; }
+                return respond(request, env, { ...(prior.result || prior), ok: true, deduplicated: true, ledgerEntryIds: [] });
+              }
+              return respond(request, env, { error: "Order balance or catalog changed during settlement. Refresh and retry." }, 409);
+            }
+          } catch (error) {
+            const previous = await env.DB.prepare("SELECT order_id,request_fingerprint,result_json FROM settlement_requests WHERE idempotency_key = ?").bind(idempotencyKey).first();
+            if (previous && previous.order_id === orderId && previous.request_fingerprint === requestFingerprint) {
+              let prior = {};
+              try { prior = JSON.parse(previous.result_json); } catch { prior = {}; }
+              return respond(request, env, { ...(prior.result || prior), ok: true, deduplicated: true, ledgerEntryIds: [] });
+            }
+            const message = String(error?.message || error);
+            if (message.includes("UNIQUE constraint failed")) return respond(request, env, { error: "Payment settlement conflicts with an existing ledger entry." }, 409);
+            throw error;
+          }
+          return respond(request, env, storedResult.result, 200);
+        }
+
+        const orderPaymentsMatch = path.match(/^\/api\/orders\/([^/]+)\/payments$/);
+        if (request.method === "GET" && orderPaymentsMatch) {
+          if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const rows = await env.DB.prepare(
+            "SELECT id,order_id,amount_minor,applied_minor,change_minor,currency,payment_method,status,reference,verification_status,recorded_by_name,created_at FROM payment_ledger WHERE business_id = ? AND order_id = ? ORDER BY created_at ASC,id ASC"
+          ).bind(actor.business_id,orderPaymentsMatch[1]).all();
+          return respond(request, env, { payments: (rows.results || []).map((row) => ({
+            id: row.id, orderId: row.order_id, amountMinor: row.amount_minor, appliedMinor: row.applied_minor,
+            changeMinor: row.change_minor, currency: row.currency, method: row.payment_method,
+            status: row.status, reference: row.reference, verificationStatus: row.verification_status,
+            recordedByName: row.recorded_by_name, createdAt: row.created_at,
+          })) });
+        }
+
+        const paymentMatch = path.match(/^\/api\/payments\/([^/]+)$/);
+        if (request.method === "GET" && paymentMatch) {
+          if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const row = await env.DB.prepare(
+            "SELECT id,order_id,amount_minor,applied_minor,change_minor,currency,payment_method,status,reference,verification_status,recorded_by_name,created_at FROM payment_ledger WHERE business_id = ? AND id = ?"
+          ).bind(actor.business_id,paymentMatch[1]).first();
+          if (!row) return respond(request, env, { error: "Payment not found." }, 404);
+          return respond(request, env, { payment: {
+            id: row.id, orderId: row.order_id, amountMinor: row.amount_minor, appliedMinor: row.applied_minor,
+            changeMinor: row.change_minor, currency: row.currency, method: row.payment_method,
+            status: row.status, reference: row.reference, verificationStatus: row.verification_status,
+            recordedByName: row.recorded_by_name, createdAt: row.created_at,
+          } });
+        }
+
         if (request.method === "POST" && path === "/api/pos/orders") {
           if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) {
             return respond(request, env, { error: "Kitchen display roles cannot create counter orders." }, 403);

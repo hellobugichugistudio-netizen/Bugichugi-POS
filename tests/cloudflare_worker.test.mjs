@@ -12,6 +12,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0004_business_record_indexes.sql', import.meta.url),
   new URL('../workers/api/migrations/0005_order_kitchen_status.sql', import.meta.url),
   new URL('../workers/api/migrations/0006_order_creation.sql', import.meta.url),
+  new URL('../workers/api/migrations/0007_payment_settlement.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -453,5 +454,78 @@ test('order creation is server-priced, idempotent and atomic across stock and ta
     const orderCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM orders WHERE business_id=?")
       .bind(owner.business.id).first();
     assert.equal(Number(orderCount.count), 1);
+  } finally { env.DB.close(); }
+});
+
+
+test('payment settlement enforces verified identity, partial/full payment, cash change and idempotency', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'payments-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const category = await (await call(env, '/api/pos/categories', { method: 'POST', ...auth, body: { name: 'Meals' } })).json();
+    const customer = await (await call(env, '/api/pos/customers', { method: 'POST', ...auth, body: { name: 'Loyal Customer' } })).json();
+    const table = await (await call(env, '/api/pos/tables', { method: 'POST', ...auth, body: { tableNumber: 'P-01' } })).json();
+    const product = await (await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth, body: { name: 'Rice Bowl', categoryId: category.id, sellingPriceMinor: 2500, recipe: [] },
+    })).json();
+    const orderResponse = await call(env, '/api/pos/orders', {
+      method: 'POST', ...auth,
+      body: { clientUuid: 'settle-order-001', orderType: 'DINE_IN', tableId: table.id, customerId: customer.id, items: [{ productId: product.id, quantity: 2 }] },
+    });
+    assert.equal(orderResponse.status, 201);
+    const order = await orderResponse.json();
+    const requestBody = {
+      tenantId: owner.business.id, orderId: order.orderId, idempotencyKey: 'settle-key-001',
+      payments: [{ method: 'BKASH', amountMinor: 1000, reference: 'TX-001' }],
+    };
+    const unverified = await call(env, '/api/payments/settle', { method: 'POST', ...auth, body: requestBody });
+    assert.equal(unverified.status, 403);
+    env.DB.exec("UPDATE users SET email_verified_at = ? WHERE id = ?", '2026-12-20T00:00:00.000Z', owner.user.id);
+
+    const partial = await call(env, '/api/payments/settle', { method: 'POST', ...auth, body: requestBody });
+    assert.equal(partial.status, 200, await partial.clone().text());
+    const partialData = await partial.json();
+    assert.equal(partialData.paymentStatus, 'PARTIALLY_PAID');
+    assert.equal(partialData.paidMinor, 1000);
+
+    const duplicate = await call(env, '/api/payments/settle', { method: 'POST', ...auth, body: requestBody });
+    assert.equal((await duplicate.json()).deduplicated, true);
+    const conflict = await call(env, '/api/payments/settle', {
+      method: 'POST', ...auth, body: { ...requestBody, payments: [{ method: 'BKASH', amountMinor: 2000, reference: 'TX-002' }] },
+    });
+    assert.equal(conflict.status, 409);
+
+    const overDigital = await call(env, '/api/payments/settle', {
+      method: 'POST', ...auth,
+      body: { ...requestBody, idempotencyKey: 'settle-key-002', payments: [{ method: 'CARD', amountMinor: 5000 }] },
+    });
+    assert.equal(overDigital.status, 400);
+
+    const finalPayment = await call(env, '/api/payments/settle', {
+      method: 'POST', ...auth,
+      body: { tenantId: owner.business.id, orderId: order.orderId, idempotencyKey: 'settle-key-003', payments: [{ method: 'CASH', amountMinor: 5000 }] },
+    });
+    assert.equal(finalPayment.status, 200, await finalPayment.clone().text());
+    const finalData = await finalPayment.json();
+    assert.equal(finalData.status, 'PAID');
+    assert.equal(finalData.paymentStatus, 'PAID');
+    assert.equal(finalData.changeMinor, 500);
+
+    const ledger = await call(env, `/api/orders/${order.orderId}/payments`, auth);
+    const ledgerData = await ledger.json();
+    assert.equal(ledgerData.payments.length, 2);
+    assert.equal(ledgerData.payments[1].appliedMinor, 4500);
+    assert.equal(ledgerData.payments[1].changeMinor, 500);
+    assert.equal(ledgerData.payments[0].status, 'manual_recorded');
+
+    const tableRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='tables' AND id=?")
+      .bind(owner.business.id,table.id).first();
+    assert.equal(JSON.parse(tableRow.data_json).status, 'AVAILABLE');
+    const orderRow = await env.DB.prepare("SELECT paid_minor,change_minor,payment_status FROM orders WHERE business_id=? AND id=?")
+      .bind(owner.business.id,order.orderId).first();
+    assert.equal(orderRow.paid_minor, 6000);
+    assert.equal(orderRow.change_minor, 500);
+    assert.equal(orderRow.payment_status, 'PAID');
   } finally { env.DB.close(); }
 });
