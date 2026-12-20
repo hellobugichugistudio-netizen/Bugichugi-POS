@@ -9,7 +9,7 @@ Last updated: 2026-12-20 (latest Pages preview, Worker v17 and all CI checks ver
 - Preview Pages project: `bugichugi-pos-preview`. Its preview branch filter is restricted to this migration branch and its own production deployments are disabled. The preview project's production environment values were preserved unchanged.
 - Clean staging D1: `bugichugi-pos-clean-staging` (`3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`).
 - Staging Worker: `bugichugi-pos-clean-staging-api`, version 17, deployment ID `ffda134e-2bb2-4729-b88f-b49b66fdc787` (latest Worker source commit `eddf9e160587365bc7e1041099ce5b656792fa0e`).
-- Pages preview alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev` (latest deployment `cc769eb4-abe9-4655-b938-3470f064c732`, commit `56c43bfa604aac604751b5681b07a4b9c63eadd8`).
+- Stable Pages preview alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev` (Cloudflare Pages project `bugichugi-pos-preview`; preview branch restricted to `migration/cloudflare-clean-staging`).
 - Frontend API base URL is optional in Pages preview: `cloudflareTransport.ts` uses relative `/api/*` requests when `VITE_CLOUDFLARE_API_URL` is unset; the Pages Function runtime variable `CLOUDFLARE_API_URL` proxies to the staging Worker. The old `VITE_FIREBASE_ENV` preview variable was removed.
 - `ALLOW_PUBLIC_REGISTRATION=false` remains set on the Worker.
 - `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID`, and `STAGING_BOOTSTRAP_TOKEN` are not configured yet.
@@ -36,7 +36,7 @@ Last updated: 2026-12-20 (latest Pages preview, Worker v17 and all CI checks ver
 
 - Worker API + SQLite integration tests: **30 passed, 0 failed** on commit `56c43bfa604aac604751b5681b07a4b9c63eadd8` (run [50575593845](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50575593845)). This includes 40 distinct products/ingredients in one order and a full server settlement without exceeding D1 bind/batch limits.
 - Version-17 staging smoke and Pages Proxy Smoke passed on commit `56c43bfa604aac604751b5681b07a4b9c63eadd8`: Worker health/D1 binding, Pages same-origin proxy, protected auth/bootstrap/kitchen/order/sync/payment routes returning 401, registration returning 403, and preview CORS passed. Runs [staging smoke](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50575593851) and [Pages proxy smoke](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50575593843).
-- Latest Pages preview deployment `cc769eb4-abe9-4655-b938-3470f064c732` is `preview` for branch `migration/cloudflare-clean-staging`, commit `56c43bfa604aac604751b5681b07a4b9c63eadd8`. Stable alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
+- The Pages project serves the latest successful preview from the migration branch at the stable alias above; its production deployments are disabled.
 - Pages Proxy Smoke passed on commit `56c43bfa604aac604751b5681b07a4b9c63eadd8`: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
 - Full CI passed on commit `56c43bfa604aac604751b5681b07a4b9c63eadd8`: runtime import scan found 55 reachable modules with no Firebase imports; TypeScript/ESLint, 48 unit tests, 16 Firestore emulator/rules tests, 4 Vitest files (27/27 tests), and Vite production build passed. Cloud Functions TypeScript check also passed as legacy regression. [CI run](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50575593839).
 - Worker version 17 is live on the staging Worker; post-version-17 smoke passed.
