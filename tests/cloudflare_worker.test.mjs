@@ -959,3 +959,58 @@ test('Google OIDC verifies the signed ID token, accepts an email-matched invite 
     env.DB.close();
   }
 });
+
+
+test('browser sessions use HttpOnly same-origin cookies and reject cross-origin state changes', async () => {
+  const origin = 'https://bugichugi-pos-preview.pages.dev';
+  const env = makeEnv({
+    ALLOW_PUBLIC_REGISTRATION: 'true',
+    ALLOWED_ORIGINS: origin,
+  });
+  try {
+    const register = await worker.fetch(new Request('https://api.example.test/api/auth/register', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'cookie-owner@example.com', password: 'Cookie-Session-2026!',
+        displayName: 'Cookie Owner', businessName: 'Cookie Test Workspace',
+      }),
+    }), env);
+    assert.equal(register.status, 201, await register.clone().text());
+    const setCookie = register.headers.get('set-cookie') || '';
+    assert.match(setCookie, /__Host-bugichugi_pos_session=/);
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /Secure/);
+    assert.match(setCookie, /SameSite=Lax/);
+    const loginPayload = await register.json();
+    assert.equal(Object.hasOwn(loginPayload, 'token'), false);
+    const cookie = setCookie.split(';')[0];
+
+    const me = await worker.fetch(new Request('https://api.example.test/api/auth/me', {
+      headers: { cookie },
+    }), env);
+    assert.equal(me.status, 200);
+
+    const allowedMutation = await worker.fetch(new Request('https://api.example.test/api/pos/categories', {
+      method: 'POST',
+      headers: { cookie, origin, 'content-type': 'application/json', 'x-business-id': loginPayload.business.id },
+      body: JSON.stringify({ name: 'Cookie Category' }),
+    }), env);
+    assert.equal(allowedMutation.status, 201, await allowedMutation.clone().text());
+
+    const csrfMutation = await worker.fetch(new Request('https://api.example.test/api/pos/categories', {
+      method: 'POST',
+      headers: { cookie, origin: 'https://evil.example', 'content-type': 'application/json', 'x-business-id': loginPayload.business.id },
+      body: JSON.stringify({ name: 'Cross Origin Category' }),
+    }), env);
+    assert.equal(csrfMutation.status, 401);
+
+    const logout = await worker.fetch(new Request('https://api.example.test/api/auth/logout', {
+      method: 'POST', headers: { cookie, origin, 'x-business-id': loginPayload.business.id },
+    }), env);
+    assert.equal(logout.status, 200);
+    assert.match(logout.headers.get('set-cookie') || '', /Max-Age=0/);
+    const afterLogout = await worker.fetch(new Request('https://api.example.test/api/auth/me', { headers: { cookie } }), env);
+    assert.equal(afterLogout.status, 401);
+  } finally { env.DB.close(); }
+});
