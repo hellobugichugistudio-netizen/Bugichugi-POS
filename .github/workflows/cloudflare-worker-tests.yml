@@ -63,6 +63,25 @@ jobs:
               console.log("Worker health and D1 binding: PASS");
             });
           '
+      - name: Verify same-origin Pages API proxy
+        run: |
+          set -euo pipefail
+          status="000"
+          for attempt in $(seq 1 12); do
+            status="$(curl --silent --show-error -o /tmp/preview-health.json -w "%{http_code}" "$PREVIEW_ORIGIN/api/health" || true)"
+            if [ "$status" = "200" ]; then break; fi
+            sleep 5
+          done
+          test "$status" = "200"
+          cat /tmp/preview-health.json | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const data = JSON.parse(input);
+              if (data.ok !== true || data.database !== "d1") process.exit(1);
+              console.log("Pages same-origin API proxy: PASS");
+            });
+          '
       - name: Verify unauthenticated access is rejected
         run: |
           set -euo pipefail
