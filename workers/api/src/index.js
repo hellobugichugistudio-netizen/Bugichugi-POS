@@ -590,6 +590,65 @@ export default {
           return respond(request, env, { ok: true, id, version: saved.version }, 201);
         }
 
+        if (request.method === "GET" && path === "/api/pos/kitchen/orders") {
+          if (!["owner","admin","manager","staff"].includes(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          }
+          const rows = await env.DB.prepare(
+            "SELECT id,order_number,status,kitchen_status,currency,total_minor,payload_json,created_at,updated_at FROM orders WHERE business_id = ? AND kitchen_status NOT IN ('SERVED','CANCELLED') AND status != 'cancelled' ORDER BY created_at ASC LIMIT 200"
+          ).bind(actor.business_id).all();
+          const orders = (rows.results || []).map((row) => {
+            let payload = {};
+            try { payload = JSON.parse(row.payload_json); } catch { payload = {}; }
+            return {
+              ...payload, id: row.id, tenantId: actor.business_id, orderNumber: row.order_number,
+              status: String(payload.status || row.status || "open").toUpperCase(),
+              kitchenStatus: row.kitchen_status || payload.kitchenStatus || "PENDING",
+              currency: row.currency, totalMinor: row.total_minor, createdAt: row.created_at, updatedAt: row.updated_at,
+            };
+          });
+          return respond(request, env, { orders, count: orders.length });
+        }
+
+        const kitchenStatusMatch = path.match(/^\/api\/pos\/orders\/([^/]+)\/kitchen-status$/);
+        if (kitchenStatusMatch && request.method === "PATCH") {
+          if (!["owner","admin","manager","staff"].includes(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Only managers and kitchen staff can update kitchen status." }, 403);
+          }
+          const body = await readJson(request);
+          const nextStatus = String(body?.kitchenStatus || "").toUpperCase();
+          if (!["PENDING","PREPARING","READY","SERVED","CANCELLED"].includes(nextStatus)) {
+            return respond(request, env, { error: "Invalid kitchen status." }, 400);
+          }
+          const orderId = kitchenStatusMatch[1];
+          const current = await env.DB.prepare("SELECT kitchen_status,status FROM orders WHERE business_id = ? AND id = ?")
+            .bind(actor.business_id, orderId).first();
+          if (!current) return respond(request, env, { error: "Order not found." }, 404);
+          const currentStatus = String(current.kitchen_status || "PENDING").toUpperCase();
+          if (currentStatus === nextStatus) return respond(request, env, { ok: true, deduplicated: true, kitchenStatus: nextStatus });
+          const allowed = {
+            PENDING: ["PREPARING","CANCELLED"],
+            PREPARING: ["READY","CANCELLED"],
+            READY: ["SERVED","CANCELLED"],
+            SERVED: [],
+            CANCELLED: [],
+          };
+          if (!allowed[currentStatus]?.includes(nextStatus)) {
+            return respond(request, env, { error: `Invalid kitchen transition: ${currentStatus} → ${nextStatus}.` }, 409);
+          }
+          if (String(current.status).toLowerCase() === "cancelled" && nextStatus !== "CANCELLED") {
+            return respond(request, env, { error: "Cancelled orders cannot return to the kitchen queue." }, 409);
+          }
+          const results = await env.DB.batch([
+            env.DB.prepare("UPDATE orders SET kitchen_status = ?, payload_json = json_set(payload_json, '$.kitchenStatus', ?), updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND id = ? AND kitchen_status = ?")
+              .bind(nextStatus,nextStatus,actor.business_id,orderId,currentStatus),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'order.kitchen_status.updated','order',?,? WHERE changes() > 0")
+              .bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({ from: currentStatus, to: nextStatus })),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Order kitchen status changed concurrently. Refresh and retry." }, 409);
+          return respond(request, env, { ok: true, deduplicated: false, kitchenStatus: nextStatus });
+        }
+
         if (request.method === "GET" && path === "/api/pos/bootstrap") {
           const business = await env.DB.prepare(
             `SELECT id,name,business_type,owner_user_id,owner_name,email,phone,industry_id,address,currency,
@@ -620,7 +679,7 @@ export default {
           }
 
           const ordersResult = await env.DB.prepare(
-            `SELECT id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,payload_json,created_at,updated_at
+            `SELECT id,order_number,status,kitchen_status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,payload_json,created_at,updated_at
              FROM orders WHERE business_id = ? ORDER BY created_at DESC LIMIT 500`
           ).bind(actor.business_id).all();
           const orderMap = new Map(grouped.orders.map((order) => [order.id, order]));
@@ -629,7 +688,7 @@ export default {
             try { payload = JSON.parse(row.payload_json); } catch { continue; }
             orderMap.set(row.id, {
               ...payload, id: row.id, tenantId: actor.business_id, orderNumber: row.order_number,
-              status: row.status, currency: row.currency, subtotalMinor: row.subtotal_minor,
+              status: String(payload.status || row.status || "open").toUpperCase(), kitchenStatus: row.kitchen_status || payload.kitchenStatus || "PENDING", currency: row.currency, subtotalMinor: row.subtotal_minor,
               billDiscountMinor: row.discount_minor, taxMinor: row.tax_minor, totalMinor: row.total_minor,
               createdAt: row.created_at, updatedAt: row.updated_at,
             });

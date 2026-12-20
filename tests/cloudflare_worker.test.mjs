@@ -9,6 +9,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0002_auth_workspace_security.sql', import.meta.url),
   new URL('../workers/api/migrations/0003_business_bootstrap_fields.sql', import.meta.url),
   new URL('../workers/api/migrations/0004_business_record_indexes.sql', import.meta.url),
+  new URL('../workers/api/migrations/0005_order_kitchen_status.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -337,5 +338,40 @@ test('business settings update preserves bounded tax and service charge rules', 
     assert.equal(tenant.serviceChargeBps, 0);
     assert.equal(tenant.phone, '01700000000');
     assert.ok(bootstrapData.auditLogs?.some((entry) => entry.action === 'business.settings.updated'));
+  } finally { env.DB.close(); }
+});
+
+
+test('kitchen queue enforces role access and valid status transitions', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'kitchen-owner@example.com');
+    env.DB.exec(
+      "INSERT INTO orders (id,business_id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,payload_json,created_by,kitchen_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+      'order-kitchen-1', owner.business.id, 'ORD-10001', 'open', 'BDT', 1000, 0, 0, 1000,
+      JSON.stringify({ id: 'order-kitchen-1', status: 'OPEN', kitchenStatus: 'PENDING', items: [] }),
+      owner.user.id, 'PENDING',
+    );
+    const queue = await call(env, '/api/pos/kitchen/orders', { token: owner.token, businessId: owner.business.id });
+    assert.equal(queue.status, 200);
+    assert.equal((await queue.json()).orders[0].kitchenStatus, 'PENDING');
+
+    const invalid = await call(env, '/api/pos/orders/order-kitchen-1/kitchen-status', {
+      method: 'PATCH', token: owner.token, businessId: owner.business.id, body: { kitchenStatus: 'SERVED' },
+    });
+    assert.equal(invalid.status, 409);
+
+    for (const kitchenStatus of ['PREPARING','READY','SERVED']) {
+      const update = await call(env, '/api/pos/orders/order-kitchen-1/kitchen-status', {
+        method: 'PATCH', token: owner.token, businessId: owner.business.id, body: { kitchenStatus },
+      });
+      assert.equal(update.status, 200, kitchenStatus);
+    }
+    const repeated = await call(env, '/api/pos/orders/order-kitchen-1/kitchen-status', {
+      method: 'PATCH', token: owner.token, businessId: owner.business.id, body: { kitchenStatus: 'SERVED' },
+    });
+    assert.equal((await repeated.json()).deduplicated, true);
+    const after = await call(env, '/api/pos/kitchen/orders', { token: owner.token, businessId: owner.business.id });
+    assert.equal((await after.json()).orders.length, 0);
   } finally { env.DB.close(); }
 });
