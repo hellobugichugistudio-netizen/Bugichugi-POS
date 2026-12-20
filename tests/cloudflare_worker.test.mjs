@@ -841,3 +841,36 @@ test('staff invitations are tenant-scoped, email-bound and require verified iden
     assert.equal(managerCannotInviteOwner.status, 403);
   } finally { env.DB.close(); }
 });
+
+
+test('private staging bootstrap creates only the first owner and leaves public registration disabled', async () => {
+  const env = makeEnv({ STAGING_BOOTSTRAP_TOKEN: 'one-time-staging-bootstrap-token' });
+  try {
+    const denied = await call(env, '/api/auth/bootstrap', {
+      method: 'POST', body: { email: 'first-owner@example.com', password: 'Correct-Horse-2026!', displayName: 'First Owner', businessName: 'Staging Shop' },
+    });
+    assert.equal(denied.status, 403);
+    const created = await call(env, '/api/auth/bootstrap', {
+      method: 'POST',
+      headers: { authorization: 'Bootstrap one-time-staging-bootstrap-token' },
+      body: { email: 'first-owner@example.com', password: 'Correct-Horse-2026!', displayName: 'First Owner', businessName: 'Staging Shop' },
+    });
+    assert.equal(created.status, 201, await created.clone().text());
+    const result = await created.json();
+    assert.ok(result.token);
+    assert.equal(result.emailVerified, false);
+    const user = await env.DB.prepare("SELECT email_verified_at FROM users WHERE id=?").bind(result.user.id).first();
+    assert.equal(user.email_verified_at, null);
+
+    const repeated = await call(env, '/api/auth/bootstrap', {
+      method: 'POST',
+      headers: { authorization: 'Bootstrap one-time-staging-bootstrap-token' },
+      body: { email: 'second-owner@example.com', password: 'Correct-Horse-2026!', displayName: 'Second Owner', businessName: 'Another Shop' },
+    });
+    assert.equal(repeated.status, 409);
+    const publicRegistration = await call(env, '/api/auth/register', {
+      method: 'POST', body: { email: 'public@example.com', password: 'Correct-Horse-2026!', displayName: 'Public', businessName: 'Public Shop' },
+    });
+    assert.equal(publicRegistration.status, 403);
+  } finally { env.DB.close(); }
+});
