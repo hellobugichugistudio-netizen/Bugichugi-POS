@@ -874,3 +874,24 @@ test('private staging bootstrap creates only the first owner and leaves public r
     assert.equal(publicRegistration.status, 403);
   } finally { env.DB.close(); }
 });
+
+
+test('Google authentication fails closed when the staging OAuth client is missing or credential is malformed', async () => {
+  const unconfigured = makeEnv();
+  try {
+    const response = await call(unconfigured, '/api/auth/google', {
+      method: 'POST', body: { credential: 'not-a-jwt' },
+    });
+    assert.equal(response.status, 503);
+  } finally { unconfigured.DB.close(); }
+
+  const configured = makeEnv({ GOOGLE_CLIENT_ID: 'staging-client.apps.googleusercontent.com' });
+  try {
+    const response = await call(configured, '/api/auth/google', {
+      method: 'POST', body: { credential: 'not-a-jwt' },
+    });
+    assert.equal(response.status, 401);
+    const counts = await configured.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+    assert.equal(Number(counts.count), 0);
+  } finally { configured.DB.close(); }
+});
