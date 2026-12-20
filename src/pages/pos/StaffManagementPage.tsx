@@ -326,7 +326,8 @@ export function StaffManagementPage() {
             <input type="email" required placeholder="Google Email Address" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <input type="tel" required placeholder="Phone" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm">
-              <option value="MANAGER">Manager</option>
+              {canAssignAdmin && <option value="ADMIN">Admin</option>}
+            <option value="MANAGER">Manager</option>
               <option value="CASHIER">Cashier</option>
               <option value="KITCHEN_STAFF">Kitchen Staff</option>
               {canAssignOwner && <option value="OWNER">Owner</option>}
