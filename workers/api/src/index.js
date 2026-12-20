@@ -113,8 +113,11 @@ const MANAGER_ROLES = new Set(["owner", "admin", "manager"]);
 const apiRole = (role) => String(role || "").toLowerCase() === "staff" ? "KITCHEN_STAFF" : String(role || "").toUpperCase();
 const isPlainRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const canWriteRecordType = (role, type) =>
+  type === "userPreferences" ||
   MANAGER_ROLES.has(String(role).toLowerCase()) ||
   (type === "customers" && ["cashier"].includes(String(role).toLowerCase()));
+const canAccessUserPreference = (actor,id,data={}) =>
+  String(data.userId || data.user_id || id || "") === actor.user_id;
 
 const getCorsHeaders = (request, env) => {
   const origin = request.headers.get("Origin");
@@ -2067,12 +2070,14 @@ const handleRequest = async (request, env) => {
           const rows = await env.DB.prepare(
             "SELECT id,data_json,version,created_at,updated_at FROM business_records WHERE business_id = ? AND record_type = ? ORDER BY updated_at DESC,id ASC LIMIT ? OFFSET ?"
           ).bind(actor.business_id, type, limit, offset).all();
+          let records=(rows.results || []).map((row) => {
+            let data = {};
+            try { data = JSON.parse(row.data_json); } catch { data = {}; }
+            return { ...data, id: row.id, tenantId: actor.business_id, version: row.version, createdAt: row.created_at, updatedAt: row.updated_at };
+          });
+          if (type === "userPreferences") records=records.filter(record=>canAccessUserPreference(actor,record.id,record));
           return respond(request, env, {
-            records: (rows.results || []).map((row) => {
-              let data = {};
-              try { data = JSON.parse(row.data_json); } catch { data = {}; }
-              return { ...data, id: row.id, tenantId: actor.business_id, version: row.version, createdAt: row.created_at, updatedAt: row.updated_at };
-            }),
+            records,
             pagination: { limit, offset, hasMore: (rows.results || []).length === limit },
           });
         }
@@ -2087,6 +2092,7 @@ const handleRequest = async (request, env) => {
             return respond(request, env, { error: "A valid record ID and object data are required." }, 400);
           }
           const data = { ...body.data, id, tenantId: actor.business_id };
+          if (type === "userPreferences" && !canAccessUserPreference(actor,id,data)) return respond(request,env,{error:"User preferences may only be managed by their owner."},403);
           const dataJson = JSON.stringify(data);
           if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
           const auditId = makeId();
@@ -2119,6 +2125,7 @@ const handleRequest = async (request, env) => {
           const data = request.method === "PATCH" ? { ...previous, ...body.data } : { ...body.data };
           data.id = id;
           data.tenantId = actor.business_id;
+          if (type === "userPreferences" && (!canAccessUserPreference(actor,id,previous) || !canAccessUserPreference(actor,id,data))) return respond(request,env,{error:"User preferences may only be managed by their owner."},403);
           const dataJson = JSON.stringify(data);
           if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
           const auditId = makeId();
@@ -2140,6 +2147,11 @@ const handleRequest = async (request, env) => {
             return respond(request, env, { error: "type, id and expectedVersion are required." }, 400);
           }
           if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (type === "userPreferences") {
+            const existingPreference=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type=? AND id=?").bind(actor.business_id,type,id).first();
+            let preference={}; try { preference=JSON.parse(existingPreference?.data_json || "{}"); } catch { preference={}; }
+            if (!existingPreference || !canAccessUserPreference(actor,id,preference)) return respond(request,env,{error:"User preferences may only be managed by their owner."},403);
+          }
           const auditId = makeId();
           const results = await env.DB.batch([
             env.DB.prepare("DELETE FROM business_records WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
