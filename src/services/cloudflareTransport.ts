@@ -1,5 +1,5 @@
 import type { UserAccount } from '../types/domain';
-import { ApiError, registerApiTransport, setAuthToken } from './api';
+import { ApiError, getAuthToken, registerApiTransport, setAuthToken } from './api';
 
 interface CloudflareAuthResponse {
   token: string;
@@ -22,7 +22,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   headers.set('Accept', 'application/json');
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
-  const token = (await import('./api')).getAuthToken();
+  const token = getAuthToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
   let response: Response;
