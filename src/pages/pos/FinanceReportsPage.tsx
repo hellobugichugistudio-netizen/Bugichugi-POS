@@ -25,6 +25,7 @@ export function FinanceReportsPage() {
     notes: '',
   });
 
+  const now = useMemo(() => new Date(), []);
   const cutoff = useMemo(() => {
     const now = new Date();
     return range === 'TODAY'
