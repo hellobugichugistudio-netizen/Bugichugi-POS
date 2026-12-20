@@ -741,6 +741,120 @@ const handleRequest = async (request, env) => {
           return respond(request, env, { ok: true, version: saved.version });
         }
 
+        const supplierPaymentMatch = path.match(/^\/api\/pos\/suppliers\/([^/]+)\/pay$/);
+        if (supplierPaymentMatch && request.method === "POST") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body=await readJson(request),amountMinor=Number(body?.amountMinor);
+          if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return respond(request, env, { error: "A positive integer payment amount is required." }, 400);
+          const supplier=await readBusinessRecord(env,actor.business_id,"suppliers",supplierPaymentMatch[1]);
+          if (!supplier) return respond(request, env, { error: "Supplier not found." }, 404);
+          let data={};try{data=JSON.parse(supplier.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
+          const balance=Number(data.outstandingBalanceMinor || 0);
+          if (!Number.isSafeInteger(balance) || balance < 0) return respond(request,env,{error:"Supplier balance is invalid."},409);
+          const saved=await writeBusinessRecord(env,actor,"suppliers",supplierPaymentMatch[1],{
+            outstandingBalanceMinor:Math.max(0,balance-amountMinor),
+            lastPaymentAt:new Date().toISOString(),
+          },"update");
+          if (saved.error) return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
+          return respond(request,env,{ok:true,outstandingBalanceMinor:saved.record.outstandingBalanceMinor,appliedMinor:Math.min(balance,amountMinor)});
+        }
+
+        if (request.method === "POST" && path === "/api/pos/purchase-orders") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body=await readJson(request),supplierId=String(body?.supplierId || "").trim();
+          const items=Array.isArray(body?.items)?body.items:[];
+          if (!supplierId || items.length < 1 || items.length > 100) return respond(request,env,{error:"A supplier and 1–100 purchase items are required."},400);
+          const supplierRow=await readBusinessRecord(env,actor.business_id,"suppliers",supplierId);
+          if (!supplierRow) return respond(request,env,{error:"Supplier not found."},404);
+          let supplier={};try{supplier=JSON.parse(supplierRow.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
+          const enriched=[];
+          for (const item of items) {
+            const ingredientId=String(item?.ingredientId || "").trim(),quantity=Number(item?.quantity),unitCostMinor=Number(item?.unitCostMinor);
+            if (!ingredientId || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000 || !Number.isSafeInteger(unitCostMinor) || unitCostMinor < 0) {
+              return respond(request,env,{error:"Each purchase item requires a valid ingredient, positive quantity and non-negative integer unit cost."},400);
+            }
+            const ingredientRow=await readBusinessRecord(env,actor.business_id,"ingredients",ingredientId);
+            if (!ingredientRow) return respond(request,env,{error:"A purchase item references an ingredient outside this workspace or one that no longer exists."},404);
+            let ingredient={};try{ingredient=JSON.parse(ingredientRow.data_json);}catch{return respond(request,env,{error:"Ingredient data is invalid."},500);}
+            const totalMinor=Math.round(quantity*unitCostMinor);
+            if (!Number.isSafeInteger(totalMinor)) return respond(request,env,{error:"Purchase item total exceeds safe currency limits."},400);
+            enriched.push({ingredientId,ingredientName:String(ingredient.name || ""),unit:String(ingredient.unit || ""),quantity,unitCostMinor,totalMinor});
+          }
+          const totalMinor=enriched.reduce((sum,item)=>sum+item.totalMinor,0);
+          if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return respond(request,env,{error:"Purchase order total is invalid."},400);
+          const id=makeId(),poNumber=`PO-${Date.now().toString().slice(-8)}`;
+          const saved=await writeBusinessRecord(env,actor,"purchaseOrders",id,{
+            poNumber,supplierId,supplierName:String(supplier.name || ""),items:enriched,totalMinor,paidMinor:0,status:"ORDERED",
+            createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
+          },"create");
+          if (saved.error) return respond(request,env,{error:"Purchase order could not be created."},409);
+          return respond(request,env,{ok:true,id,poNumber,totalMinor},201);
+        }
+
+        const purchaseOrderActionMatch=path.match(/^\/api\/pos\/purchase-orders\/([^/]+)\/(receive|return)$/);
+        if (purchaseOrderActionMatch && request.method === "POST") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Insufficient workspace permissions."},403);
+          const purchaseOrderId=purchaseOrderActionMatch[1],action=purchaseOrderActionMatch[2];
+          const poRow=await readBusinessRecord(env,actor.business_id,"purchaseOrders",purchaseOrderId);
+          if (!poRow) return respond(request,env,{error:"Purchase order not found."},404);
+          let po={};try{po=JSON.parse(poRow.data_json);}catch{return respond(request,env,{error:"Purchase order data is invalid."},500);}
+          if (action==="receive" && po.status!=="ORDERED") return respond(request,env,{error:"Only ordered purchase orders can be received."},409);
+          if (action==="return" && po.status!=="RECEIVED") return respond(request,env,{error:"Only received purchase orders can be returned."},409);
+          if (!Array.isArray(po.items) || po.items.length<1 || po.items.length>100) return respond(request,env,{error:"Purchase order items are invalid."},409);
+          const supplierRow=await readBusinessRecord(env,actor.business_id,"suppliers",String(po.supplierId || ""));
+          if (!supplierRow) return respond(request,env,{error:"Purchase order supplier no longer exists."},409);
+          let supplier={};try{supplier=JSON.parse(supplierRow.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
+          const aggregates=new Map();
+          for (const item of po.items) {
+            const ingredientId=String(item?.ingredientId || ""),quantity=Number(item?.quantity);
+            if (!ingredientId || !Number.isFinite(quantity) || quantity<=0 || quantity>1000000) return respond(request,env,{error:"Purchase order contains invalid ingredient quantities."},409);
+            const current=aggregates.get(ingredientId) || {quantity:0,name:String(item.ingredientName || ""),unit:String(item.unit || "")};
+            current.quantity+=quantity;aggregates.set(ingredientId,current);
+          }
+          const updates=[];
+          const movementRows=[];
+          for (const [ingredientId,aggregate] of aggregates) {
+            const ingredientRow=await readBusinessRecord(env,actor.business_id,"ingredients",ingredientId);
+            if (!ingredientRow) return respond(request,env,{error:"A purchase ingredient no longer exists in this workspace."},409);
+            let ingredient={};try{ingredient=JSON.parse(ingredientRow.data_json);}catch{return respond(request,env,{error:"Ingredient data is invalid."},500);}
+            const currentStock=Number(ingredient.currentStock || 0);
+            if (!Number.isFinite(currentStock) || currentStock<0) return respond(request,env,{error:"Stored ingredient stock is invalid."},409);
+            const quantityDelta=action==="receive"?aggregate.quantity:-aggregate.quantity;
+            const nextStock=roundIngredientQuantity(action==="receive"?currentStock+aggregate.quantity:Math.max(0,currentStock-aggregate.quantity));
+            updates.push({type:"ingredients",id:ingredientId,version:Number(ingredientRow.version),data:{...ingredient,currentStock:nextStock}});
+            movementRows.push({
+              id:makeId(),tenantId:actor.business_id,ingredientId,ingredientName:String(ingredient.name || aggregate.name),
+              type:action==="receive"?"PURCHASE_RECEIPT":"PURCHASE_RETURN",quantityDelta:roundIngredientQuantity(quantityDelta),
+              unit:String(ingredient.unit || aggregate.unit),referenceId:String(po.poNumber || purchaseOrderId),
+              reason:action==="receive"?`Goods received from ${String(po.supplierName || supplier.name)}`:`Purchase return to ${String(po.supplierName || supplier.name)}`,
+              createdBy:String(actor.display_name || actor.email).slice(0,120),createdAt:new Date().toISOString(),
+            });
+          }
+          const balance=Number(supplier.outstandingBalanceMinor || 0),totalMinor=Number(po.totalMinor || 0);
+          if (!Number.isSafeInteger(balance) || balance<0 || !Number.isSafeInteger(totalMinor) || totalMinor<0) return respond(request,env,{error:"Supplier balance or purchase total is invalid."},409);
+          updates.push({type:"suppliers",id:String(po.supplierId),version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:action==="receive"?balance+totalMinor:Math.max(0,balance-totalMinor)}});
+          updates.push({type:"purchaseOrders",id:purchaseOrderId,version:Number(poRow.version),data:{...po,status:action==="receive"?"RECEIVED":"RETURNED",...(action==="receive"?{receivedAt:new Date().toISOString()}:{}),updatedAt:new Date().toISOString()}});
+          const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
+          const whereSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
+          const bindValues=updates.flatMap(update=>[`${update.type}:${update.id}`,JSON.stringify({...update.data,id:update.id,tenantId:actor.business_id})]);
+          const whereValues=updates.flatMap(update=>[update.type,update.id,update.version]);
+          const countSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
+          const countValues=whereValues;
+          const auditId=makeId();
+          const results=await env.DB.batch([
+            env.DB.prepare(`UPDATE business_records SET data_json=CASE record_type || ':' || id ${caseSql} END,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND (${whereSql}) AND (SELECT COUNT(*) FROM business_records WHERE business_id=? AND (${countSql}))=?`)
+              .bind(...bindValues,actor.business_id,...whereValues,actor.business_id,...countValues,updates.length),
+            env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT json_extract(value,'$.id'),?,'movements',value FROM json_each(?) WHERE changes()=?")
+              .bind(actor.business_id,JSON.stringify(movementRows),updates.length),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, ?, 'purchase_order', ?, ? WHERE changes()=?")
+              .bind(auditId,actor.business_id,actor.user_id,action==="receive"?"purchase_order.received":"purchase_order.returned",purchaseOrderId,JSON.stringify({supplierId:po.supplierId,totalMinor,ingredientCount:aggregates.size}),movementRows.length),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0)!==updates.length || Number(results[1]?.meta?.changes || 0)!==movementRows.length) {
+            return respond(request,env,{error:"Purchase order or inventory changed concurrently. Refresh and retry."},409);
+          }
+          return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length});
+        }
+
         if (request.method === "POST" && path === "/api/pos/customers") {
           if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request), name = String(body?.name || "").trim();
