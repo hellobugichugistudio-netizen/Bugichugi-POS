@@ -30,7 +30,7 @@ const passwordHash = async (password, salt = crypto.getRandomValues(new Uint8Arr
 };
 
 let googleJwksCache = { expiresAt: 0, keys: [] };
-const verifyGoogleIdToken = async (credential, clientId) => {
+const verifyGoogleIdToken = async (credential, clientId, expectedNonce) => {
   if (!clientId) return { error: "Google sign-in is not configured for this staging Worker.", status: 503 };
   if (typeof credential !== "string" || credential.length > 12000) return { error: "Google credential is invalid.", status: 401 };
   const parts=credential.split(".");
@@ -47,6 +47,8 @@ const verifyGoogleIdToken = async (credential, clientId) => {
       !audience.includes(clientId) || !Number.isFinite(Number(claims.exp)) || Number(claims.exp)<=now ||
       !Number.isFinite(Number(claims.iat)) || Number(claims.iat)>now+300 || Number(claims.iat)<now-7200 ||
       !(claims.email_verified===true || claims.email_verified==="true") ||
+      typeof expectedNonce!=="string" || !expectedNonce || claims.nonce!==expectedNonce ||
+      (audience.length>1 && claims.azp!==clientId) ||
       typeof claims.sub!=="string" || !claims.sub || typeof claims.email!=="string") {
     return { error: "Google account verification failed.", status: 401 };
   }
@@ -325,7 +327,7 @@ const handleRequest = async (request, env) => {
             !(await recordAuthAttempt(env,`google-email:${clientIp}:${emailHint}`,8))) {
           return respond(request,env,{error:"Too many sign-in attempts. Try again later."},429);
         }
-        const verified=await verifyGoogleIdToken(body?.credential,env.GOOGLE_CLIENT_ID);
+        const verified=await verifyGoogleIdToken(body?.credential,env.GOOGLE_CLIENT_ID,body?.nonce);
         if (verified.error) return respond(request,env,{error:verified.error},verified.status);
         const claims=verified.claims,email=String(claims.email).trim().toLowerCase();
         if (emailHint && emailHint!==email) return respond(request,env,{error:"Google account email does not match the selected account."},401);
