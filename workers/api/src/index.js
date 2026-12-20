@@ -1126,7 +1126,7 @@ export default {
 
       return respond(request, env, { error: "Not found." }, 404);
     } catch (error) {
-      return respond(request, env, { error: "Internal server error.", requestId: crypto.randomUUID() }, 500);
+      return respond(request, env, { error: env.DEBUG_ERRORS === "true" ? String(error?.message || error) : "Internal server error.", requestId: crypto.randomUUID() }, 500);
     }
   },
 };

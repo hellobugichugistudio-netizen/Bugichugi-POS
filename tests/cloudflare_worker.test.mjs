@@ -51,6 +51,7 @@ function makeEnv(overrides = {}) {
     DB: makeDatabase(),
     ALLOWED_ORIGINS: 'https://bugichugi-pos-preview.pages.dev',
     ALLOW_PUBLIC_REGISTRATION: 'false',
+    DEBUG_ERRORS: 'true',
     ...overrides,
   };
 }
