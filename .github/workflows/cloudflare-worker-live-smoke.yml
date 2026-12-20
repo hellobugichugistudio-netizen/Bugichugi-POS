@@ -1,0 +1,55 @@
+name: Cloudflare POS Staging Smoke
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-clean-staging
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      API_URL: https://bugichugi-pos-clean-staging-api.hello-bugichugistudio.workers.dev
+      PREVIEW_ORIGIN: https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev
+    steps:
+      - name: Check staging Worker health and D1 binding
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail "$API_URL/health")"
+          echo "$response" | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const data = JSON.parse(input);
+              if (data.ok !== true || data.database !== "d1") process.exit(1);
+              console.log("Worker health and D1 binding: PASS");
+            });
+          '
+
+      - name: Verify unauthenticated access is rejected
+        run: |
+          set -euo pipefail
+          for endpoint in /api/auth/me /api/pos/bootstrap; do
+            status="$(curl --silent --show-error -o /tmp/response.json -w "%{http_code}" "$API_URL$endpoint")"
+            test "$status" = "401"
+            echo "$endpoint unauthenticated: HTTP $status"
+          done
+
+      - name: Verify public registration remains disabled
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error -o /tmp/register.json -w "%{http_code}"             -H "Content-Type: application/json"             -X POST "$API_URL/api/auth/register"             --data '{"email":"smoke-test@example.invalid","password":"NotARealPassword2026!","displayName":"Smoke Test","businessName":"Smoke Test Workspace"}')"
+          test "$status" = "403"
+          echo "Public registration remains disabled: HTTP $status"
+
+      - name: Verify preview CORS origin
+        run: |
+          set -euo pipefail
+          headers="$(curl --silent --show-error -D - -o /dev/null -X OPTIONS "$API_URL/api/auth/login"             -H "Origin: $PREVIEW_ORIGIN" -H "Access-Control-Request-Method: POST")"
+          echo "$headers" | grep -iF "access-control-allow-origin: $PREVIEW_ORIGIN"
+          echo "Preview CORS: PASS"
