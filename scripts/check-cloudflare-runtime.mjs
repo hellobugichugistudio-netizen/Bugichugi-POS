@@ -13,7 +13,7 @@ function resolveLocal(specifier, importer) {
   else if (specifier.startsWith('.')) base = path.resolve(path.dirname(importer), specifier);
   else return null;
 
-  const candidates = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.css'].map(ext => base + ext),
+  const candidates = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.mp4', '.pdf'].map(ext => base + ext),
     ...['index.ts', 'index.tsx', 'index.js', 'index.jsx'].map(name => path.join(base, name))];
   return candidates.find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile()) || null;
 }
