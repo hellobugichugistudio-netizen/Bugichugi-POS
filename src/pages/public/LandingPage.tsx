@@ -218,7 +218,7 @@ export function LandingPage() {
                 {
                   step: '03 · Honest Boundaries',
                   title: 'Transparent Sync Status',
-                  desc: 'Cloud settlement verification and cross-terminal sync wait cleanly until Firestore connectivity returns.',
+                  desc: 'Cloud settlement verification and cross-terminal sync wait cleanly until Cloudflare API connectivity returns.',
                 },
                 {
                   step: '04 · Atomic Replay',
@@ -525,7 +525,7 @@ export function LandingPage() {
                 },
                 {
                   icon: ShieldCheck,
-                  title: 'Firestore Rule Isolation',
+                  title: 'Tenant Isolation',
                   desc: 'Tenant-scoped queries and role verification enforced at database rules alongside Google Authentication.',
                 },
                 {

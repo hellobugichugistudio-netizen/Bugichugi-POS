@@ -29,7 +29,7 @@ export function FeaturesPage() {
               Organized Systems for Fast Counters and Clean Books.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              Every module inside BUGICHUGI POS shares one tenant-isolated Firestore data model and IndexedDB offline resilience layer. Modules marked Coming Soon are part of our active engineering roadmap and are never presented as active features.
+              Every module inside BUGICHUGI POS shares one tenant-isolated Cloudflare D1 data model and IndexedDB offline resilience layer. Modules marked Coming Soon are part of our active engineering roadmap and are never presented as active features.
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               <Link
