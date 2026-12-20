@@ -818,5 +818,26 @@ test('staff invitations are tenant-scoped, email-bound and require verified iden
       method: 'POST', token: member.token, businessId: member.business.id, body: { inviteToken: invite.inviteToken },
     });
     assert.equal(duplicate.status, 404);
+
+    const ownerInvite = await call(env, '/api/pos/staff', {
+      method: 'POST', ...ownerAuth,
+      body: { name: 'Second Owner', email: 'second-owner@example.com', role: 'OWNER' },
+    });
+    assert.equal(ownerInvite.status, 201, await ownerInvite.clone().text());
+    const secondOwner = await createAccount(env, 'second-owner@example.com');
+    env.DB.exec("UPDATE users SET email_verified_at=? WHERE id=?", '2026-12-20T00:00:00.000Z', secondOwner.user.id);
+    const ownerAccepted = await call(env, '/api/workspaces/invitations/accept', {
+      method: 'POST', token: secondOwner.token, businessId: secondOwner.business.id,
+      body: { inviteToken: (await ownerInvite.json()).inviteToken },
+    });
+    assert.equal(ownerAccepted.status, 200, await ownerAccepted.clone().text());
+    const ownerRole = await call(env, '/api/auth/me', { token: secondOwner.token, businessId: owner.business.id });
+    assert.equal((await ownerRole.json()).business.role, 'OWNER');
+
+    const managerCannotInviteOwner = await call(env, '/api/pos/staff', {
+      method: 'POST', token: member.token, businessId: owner.business.id,
+      body: { name: 'Third Owner', email: 'third-owner@example.com', role: 'OWNER' },
+    });
+    assert.equal(managerCannotInviteOwner.status, 403);
   } finally { env.DB.close(); }
 });
