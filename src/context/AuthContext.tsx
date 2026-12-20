@@ -263,6 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await cloudflareSelectWorkspace(targetTenantId);
       const nextUser = { ...user, tenantId: targetTenantId };
+      try { window.localStorage.setItem('bugichugi_active_workspace', targetTenantId); } catch { /* Workspace selection remains session-scoped if storage is unavailable. */ }
       setActiveSessionUser(nextUser);
       setUser(nextUser);
       await refreshMe();
@@ -314,6 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await cloudflareLogout();
     } finally {
       setAuthToken(null);
+      try { window.localStorage.removeItem('bugichugi_active_workspace'); } catch { /* Ignore unavailable browser storage. */ }
       setActiveSessionUser(null);
       setUser(null);
       setTenant(null);

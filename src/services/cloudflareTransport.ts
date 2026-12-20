@@ -26,7 +26,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const activeUser = getActiveSessionUser();
-  if (activeUser?.tenantId && !headers.has('X-Business-ID')) headers.set('X-Business-ID', activeUser.tenantId);
+  let storedWorkspaceId: string | null = null;
+  try { if (typeof window !== 'undefined') storedWorkspaceId = window.localStorage.getItem('bugichugi_active_workspace'); } catch { storedWorkspaceId = null; }
+  const businessId = activeUser?.tenantId || storedWorkspaceId;
+  if (businessId && !headers.has('X-Business-ID')) headers.set('X-Business-ID', businessId);
 
   let response: Response;
   try {
