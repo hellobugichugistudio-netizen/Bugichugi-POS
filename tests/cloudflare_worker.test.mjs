@@ -12,6 +12,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0004_business_record_indexes.sql', import.meta.url),
   new URL('../workers/api/migrations/0005_order_kitchen_status.sql', import.meta.url),
   new URL('../workers/api/migrations/0006_order_creation.sql', import.meta.url),
+  new URL('../workers/api/migrations/0006_order_creation.sql', import.meta.url),
 ];
 
 function makeDatabase() {
