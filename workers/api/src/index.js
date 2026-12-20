@@ -923,6 +923,89 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length});
         }
 
+        if (request.method === "POST" && path === "/api/pos/staff") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only workspace owners, admins or managers may invite staff."},403);
+          const body=await readJson(request);
+          const name=String(body?.name || "").trim(),email=String(body?.email || "").trim().toLowerCase();
+          const phone=String(body?.phone || "").trim().slice(0,40);
+          const requestedRole=String(body?.role || "CASHIER").toUpperCase();
+          const roleMap={MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
+          if (!name || name.length>120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>254 || !roleMap[requestedRole]) {
+            return respond(request,env,{error:"A valid staff name, email and supported role are required."},400);
+          }
+          if (requestedRole==="MANAGER" && !["owner","admin"].includes(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only an owner or admin may invite managers."},403);
+          const duplicate=await env.DB.prepare("SELECT token_hash FROM workspace_invitations WHERE business_id=? AND email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1")
+            .bind(actor.business_id,email).first();
+          if (duplicate) return respond(request,env,{error:"A pending invitation already exists for this email."},409);
+          const inviteToken=makeToken(),tokenHash=await sha256(inviteToken),expiresAt=new Date(Date.now()+7*86400000).toISOString();
+          const auditId=makeId();
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO workspace_invitations (token_hash,business_id,email,role,invited_by,expires_at) VALUES (?,?,?,?,?,?)")
+              .bind(tokenHash,actor.business_id,email,roleMap[requestedRole],actor.user_id,expiresAt),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invited','staff_invitation',?,?,? WHERE changes()=1")
+              .bind(auditId,actor.business_id,actor.user_id,tokenHash,JSON.stringify({email,role:roleMap[requestedRole]})),
+          ]);
+          return respond(request,env,{ok:true,id:tokenHash,inviteToken,expiresAt,email,role:requestedRole},201);
+        }
+
+        const staffMatch=path.match(/^\/api\/pos\/staff\/([^/]+)$/);
+        if (staffMatch && request.method === "PATCH") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only workspace owners, admins or managers may update staff."},403);
+          const body=await readJson(request),targetId=staffMatch[1];
+          const invitation=await env.DB.prepare("SELECT token_hash,email,role FROM workspace_invitations WHERE token_hash=? AND business_id=? AND accepted_at IS NULL")
+            .bind(targetId,actor.business_id).first();
+          if (invitation) {
+            if (body?.isActive===false) {
+              await env.DB.batch([
+                env.DB.prepare("DELETE FROM workspace_invitations WHERE token_hash=? AND business_id=? AND accepted_at IS NULL").bind(targetId,actor.business_id),
+                env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invitation.revoked','staff_invitation',?,? WHERE changes()=1")
+                  .bind(makeId(),actor.business_id,actor.user_id,targetId,JSON.stringify({email:invitation.email})),
+              ]);
+              return respond(request,env,{ok:true,revoked:true});
+            }
+            return respond(request,env,{error:"Pending invitations can only be revoked; issue a new invitation to change its role."},409);
+          }
+          const member=await env.DB.prepare("SELECT m.role,m.is_active,b.owner_user_id FROM memberships m JOIN businesses b ON b.id=m.business_id WHERE m.business_id=? AND m.user_id=?")
+            .bind(actor.business_id,targetId).first();
+          if (!member) return respond(request,env,{error:"Staff member not found."},404);
+          if (targetId===member.owner_user_id) return respond(request,env,{error:"The primary workspace owner cannot be modified here."},400);
+          const roleMap={OWNER:"owner",ADMIN:"admin",MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
+          const requestedRole=body?.role===undefined?String(member.role):roleMap[String(body.role).toUpperCase()];
+          if (!requestedRole || (requestedRole==="admin" && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
+          const isActive=typeof body?.isActive==="boolean"?body.isActive:Boolean(member.is_active);
+          const result=await env.DB.prepare("UPDATE memberships SET role=?,is_active=? WHERE business_id=? AND user_id=? AND user_id<>?")
+            .bind(requestedRole,isActive?1:0,actor.business_id,targetId,member.owner_user_id).run();
+          if (Number(result.meta?.changes || 0)!==1) return respond(request,env,{error:"Staff membership could not be updated."},409);
+          await env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,'staff.membership.updated','membership',?,?)")
+            .bind(makeId(),actor.business_id,actor.user_id,targetId,JSON.stringify({role:requestedRole,isActive})).run();
+          return respond(request,env,{ok:true,role:requestedRole.toUpperCase(),isActive});
+        }
+
+        if (request.method === "POST" && path === "/api/workspaces/invitations/accept") {
+          if (!actor.email_verified_at) return respond(request,env,{error:"Verify your email with the configured identity provider before accepting a workspace invitation."},403);
+          const body=await readJson(request),inviteToken=String(body?.inviteToken || "").trim();
+          if (!inviteToken || inviteToken.length>256) return respond(request,env,{error:"A valid invitation token is required."},400);
+          const tokenHash=await sha256(inviteToken);
+          const invite=await env.DB.prepare("SELECT token_hash,business_id,email,role,expires_at FROM workspace_invitations WHERE token_hash=? AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
+            .bind(tokenHash).first();
+          if (!invite || String(invite.email).toLowerCase()!==String(actor.email).toLowerCase()) return respond(request,env,{error:"Invitation is invalid, expired or does not match this verified account."},404);
+          const auditId=makeId();
+          try {
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO memberships (business_id,user_id,role,is_active) VALUES (?,?,?,1)")
+                .bind(invite.business_id,actor.user_id,invite.role),
+              env.DB.prepare("UPDATE workspace_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE token_hash=? AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
+                .bind(tokenHash),
+              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invitation.accepted','membership',?,? WHERE changes()=1")
+                .bind(auditId,invite.business_id,actor.user_id,actor.user_id,JSON.stringify({role:invite.role})),
+            ]);
+          } catch (error) {
+            if (String(error?.message || error).includes("UNIQUE constraint failed")) return respond(request,env,{error:"This account is already a member of the workspace."},409);
+            throw error;
+          }
+          return respond(request,env,{ok:true,businessId:invite.business_id,role:invite.role.toUpperCase()});
+        }
+
         if (request.method === "POST" && path === "/api/pos/customers") {
           if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request), name = String(body?.name || "").trim();
@@ -1637,6 +1720,21 @@ const handleRequest = async (request, env) => {
             });
           }
 
+          let staff = grouped.staff;
+          if (MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
+            const [members,invites]=await Promise.all([
+              env.DB.prepare("SELECT m.user_id,m.role,m.is_active,m.created_at,u.email,u.display_name,u.phone FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.business_id=? ORDER BY m.created_at ASC")
+                .bind(actor.business_id).all(),
+              env.DB.prepare("SELECT token_hash,email,role,expires_at,created_at FROM workspace_invitations WHERE business_id=? AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at DESC LIMIT 100")
+                .bind(actor.business_id).all(),
+            ]);
+            staff=[
+              ...(grouped.staff || []),
+              ...(members.results || []).map(row=>({id:row.user_id,name:row.display_name || row.email,email:row.email,phone:row.phone || "",role:String(row.role).toUpperCase()==="STAFF"?"KITCHEN_STAFF":String(row.role).toUpperCase(),isActive:Boolean(row.is_active),status:"ACTIVE",createdAt:row.created_at})),
+              ...(invites.results || []).map(row=>({id:row.token_hash,name:row.email,email:row.email,role:String(row.role).toUpperCase()==="STAFF"?"KITCHEN_STAFF":String(row.role).toUpperCase(),isActive:true,status:"PENDING",expiresAt:row.expires_at,createdAt:row.created_at})),
+            ];
+          }
+
           const auditRows = String(actor.role).toLowerCase() === "owner"
             ? await env.DB.prepare(
                 `SELECT a.id,a.actor_user_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,
@@ -1672,7 +1770,7 @@ const handleRequest = async (request, env) => {
             tenant, categories: grouped.categories, products: grouped.products, tables: grouped.tables,
             orders: Array.from(orderMap.values()), ingredients: grouped.ingredients, movements: grouped.movements,
             suppliers: grouped.suppliers, purchaseOrders: grouped.purchaseOrders, customers: grouped.customers,
-            staff: grouped.staff, expenses: grouped.expenses,
+            staff, expenses: grouped.expenses,
             auditLogs,
             truncated,
           });
