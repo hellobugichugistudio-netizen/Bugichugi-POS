@@ -1723,7 +1723,7 @@ const handleRequest = async (request, env) => {
           let staff = grouped.staff;
           if (MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
             const [members,invites]=await Promise.all([
-              env.DB.prepare("SELECT m.user_id,m.role,m.is_active,m.created_at,u.email,u.display_name,u.phone FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.business_id=? ORDER BY m.created_at ASC")
+              env.DB.prepare("SELECT m.user_id,m.role,m.is_active,m.created_at,u.email,u.display_name,u.phone FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.business_id=? AND m.role<>'owner' ORDER BY m.created_at ASC")
                 .bind(actor.business_id).all(),
               env.DB.prepare("SELECT token_hash,email,role,expires_at,created_at FROM workspace_invitations WHERE business_id=? AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at DESC LIMIT 100")
                 .bind(actor.business_id).all(),
