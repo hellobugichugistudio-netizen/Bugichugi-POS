@@ -1956,7 +1956,7 @@ const handleRequest = async (request, env) => {
           ).bind(actor.business_id).first();
           if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
 
-          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","customers","staff","expenses"];
+          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
           const placeholders = recordTypes.map(() => "?").join(",");
           const result = await env.DB.prepare(
             `SELECT id,record_type,data_json,updated_at FROM business_records
@@ -1991,6 +1991,10 @@ const handleRequest = async (request, env) => {
               createdAt: row.created_at, updatedAt: row.updated_at,
             });
           }
+
+          grouped.userPreferences = (grouped.userPreferences || []).filter((item) =>
+            String(item.userId || item.user_id || item.id || "") === actor.user_id
+          );
 
           let staff = grouped.staff;
           if (MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
@@ -2043,6 +2047,10 @@ const handleRequest = async (request, env) => {
             orders: Array.from(orderMap.values()), ingredients: grouped.ingredients, movements: grouped.movements,
             suppliers: grouped.suppliers, purchaseOrders: grouped.purchaseOrders, customers: grouped.customers,
             staff, expenses: grouped.expenses,
+            businessProfiles: grouped.businessProfiles, businessCategories: grouped.businessCategories,
+            catalogCategories: grouped.catalogCategories, catalogItems: grouped.catalogItems,
+            customFieldDefinitions: grouped.customFieldDefinitions, userPreferences: grouped.userPreferences,
+            discounts: grouped.discounts, taxes: grouped.taxes,
             auditLogs,
             truncated,
           });
