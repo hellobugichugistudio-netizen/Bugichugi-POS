@@ -30,7 +30,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   let response: Response;
   try {
-    response = await fetch(`${getApiBaseUrl()}${path}`, { ...options, headers, cache: 'no-store' });
+    response = await fetch(`${getApiBaseUrl()}${path}`, { ...options, headers, cache: 'no-store', credentials: 'include' });
   } catch {
     throw new ApiError('Could not connect to the Cloudflare POS API.', 0, true);
   }
@@ -55,7 +55,7 @@ export async function cloudflareLogin(email: string, password: string): Promise<
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
-  setAuthToken(result.token);
+  if (result.token) setAuthToken(result.token);
   return result;
 }
 

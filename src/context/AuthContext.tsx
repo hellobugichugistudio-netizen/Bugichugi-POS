@@ -173,14 +173,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshMe = useCallback(async () => {
-    if (!getAuthToken()) {
-      setActiveSessionUser(null);
-      setUser(null);
-      setTenant(null);
-      setWorkspaces([]);
-      setWorkspaceError(null);
-      return;
-    }
     try {
       const response = await cloudflareMe<CloudflareMeResponse>();
       const account = mapAccount(response);
@@ -344,12 +336,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const initialize = async () => {
       await refreshPublicCatalog();
-      if (getAuthToken()) {
-        try {
-          await refreshMe();
-        } catch {
-          // The provider exposes the API error in workspaceError and remains signed out on 401.
-        }
+      try {
+        await refreshMe();
+      } catch {
+        // No active cookie session is the expected signed-out state on first visit.
       }
       if (active) setIsAuthReady(true);
     };
