@@ -9,9 +9,9 @@ import type {
 } from '../types/domain';
 import {
   ApiError,
+  apiRequest,
   getAuthToken,
-  registerApiTransport,
-  setActiveSessionUser,
+   setActiveSessionUser,
   setAuthToken,
 } from '../services/api';
 import {
@@ -183,7 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await cloudflareMe<CloudflareMeResponse>();
       const account = mapAccount(response);
       setActiveSessionUser(account);
-      const snapshot = await (await import('../services/api')).apiRequest<PosBootstrapResponse>('/pos/bootstrap');
+      const snapshot = await apiRequest<PosBootstrapResponse>('/pos/bootstrap');
       setUser(account);
       setTenant(snapshot.tenant);
       setWorkspaces(response.businesses.map((business) => ({
