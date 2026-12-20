@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../workers/api/src/index.js';
+import { convertRecipeQuantityToIngredientUnit, computeRecipeVersion, roundHalfUpMinor } from '../workers/api/src/recipeCosting.js';
 
 const migrationPaths = [
   new URL('../workers/api/migrations/0001_init.sql', import.meta.url),
@@ -374,4 +375,14 @@ test('kitchen queue enforces role access and valid status transitions', async ()
     const after = await call(env, '/api/pos/kitchen/orders', { token: owner.token, businessId: owner.business.id });
     assert.equal((await after.json()).orders.length, 0);
   } finally { env.DB.close(); }
+});
+
+
+test('Worker recipe costing reuses the existing unit conversion and rounding engine', () => {
+  const conversion = convertRecipeQuantityToIngredientUnit(1, 'kg', 'g');
+  assert.equal(conversion.ok, true);
+  assert.equal(conversion.convertedQuantity, 1000);
+  assert.equal(roundHalfUpMinor(1.5), 2);
+  assert.equal(roundHalfUpMinor(1.4), 1);
+  assert.match(computeRecipeVersion([{ ingredientId: 'flour-1', quantity: 1, unit: 'kg' }]), /^rv_/);
 });
