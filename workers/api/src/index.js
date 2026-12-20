@@ -174,7 +174,7 @@ export default {
         const password = String(body?.password || "");
         const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
         const attemptKey = `login:${clientIp}:${email.slice(0, 254)}`;
-        if (!(await recordAuthAttempt(env, attemptKey, 8))) {
+        if (!(await recordAuthAttempt(env, `login-ip:${clientIp}`, 30)) || !(await recordAuthAttempt(env, attemptKey, 8))) {
           return respond(request, env, { error: "Too many sign-in attempts. Try again later." }, 429);
         }
         const user = await env.DB.prepare(
@@ -217,8 +217,20 @@ export default {
           const result = await env.DB.prepare(
             "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = CURRENT_TIMESTAMP WHERE token_hash = ? AND revoked_at IS NULL"
           ).bind(tokenHash, expiresAt, actor.tokenHash).run();
-          if (!result.success) return respond(request, env, { error: "Session refresh failed." }, 401);
+          if (!result.success || Number(result.meta?.changes || 0) !== 1) return respond(request, env, { error: "Session refresh failed." }, 401);
           return respond(request, env, { token, expiresAt });
+        }
+
+                if (request.method === "PATCH" && path === "/api/auth/profile") {
+          const body = await readJson(request);
+          const displayName = String(body?.displayName || "").trim();
+          const phone = String(body?.phone || "").trim();
+          if (!displayName || displayName.length > 100 || phone.length > 40) {
+            return respond(request, env, { error: "A valid display name and phone number are required." }, 400);
+          }
+          await env.DB.prepare("UPDATE users SET display_name = ?, phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(displayName, phone, actor.user_id).run();
+          return respond(request, env, { ok: true, user: { id: actor.user_id, email: actor.email, displayName, phone } });
         }
 
         if (request.method === "POST" && path === "/api/auth/password/change") {
@@ -260,6 +272,9 @@ export default {
           const name = String(body?.name || "").trim();
           const businessType = String(body?.businessType || "general").trim().slice(0, 60);
           if (!name || name.length > 120) return respond(request, env, { error: "Workspace name must be between 1 and 120 characters." }, 400);
+          if (!actor.memberships.some((item) => item.role === "owner" || item.role === "admin")) {
+            return respond(request, env, { error: "Only workspace owners or administrators can create another workspace." }, 403);
+          }
           const businessId = makeId();
           await env.DB.batch([
             env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id) VALUES (?,?,?,?)").bind(businessId, name, businessType, actor.user_id),
