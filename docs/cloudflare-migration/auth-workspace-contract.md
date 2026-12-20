@@ -12,14 +12,14 @@ Status: **PARTIAL**. This contract is the migration target; the frontend is not 
 - `POST /api/auth/password/change` — `{ currentPassword, newPassword }`; updates the password and revokes other sessions.
 - `POST /api/auth/password/recovery` — intentionally returns 503 until a verified email-delivery provider and recovery workflow are configured. No recovery token is disclosed.
 
-Bearer tokens are random 256-bit values; only SHA-256 token hashes are stored in D1. Passwords use PBKDF2-SHA-256 with per-password random salt. The existing iteration count remains subject to staging CPU benchmarking before wider rollout. Login and registration attempts use hashed IP/email keys in D1 with a 15-minute window.
+Bearer tokens are random 256-bit values; only SHA-256 token hashes are stored in D1. Passwords use PBKDF2-SHA-256 with per-password random salt and a bounded iteration count; derived digests are compared in constant time. The 120,000-iteration setting still requires production Worker CPU profiling against the 10 ms Free-plan invocation limit before wider rollout. Login and registration attempts use hashed IP/email keys in D1 with a 15-minute window.
 
 ## Workspace contract
 
 - `GET /api/workspaces` — returns only workspaces for which the authenticated user has a membership.
 - `POST /api/workspaces` — creates a workspace owned by the current user.
 - `POST /api/workspaces/select` — `{ businessId }`; validates membership and returns the selected workspace.
-- Subsequent requests send `X-Business-ID: <workspace-id>`. The Worker resolves that ID against the authenticated user's memberships; an unassigned ID is rejected.
+- Subsequent requests send `X-Business-ID: <workspace-id>`. The Worker resolves that ID against the authenticated user's active memberships (`is_active = 1`); inactive or unassigned IDs are rejected before tenant-scoped handlers run.
 
 Stored membership roles remain `owner`, `admin`, `manager`, `cashier`, and `staff`. The existing frontend's `KITCHEN_STAFF` role maps to the least-privileged `staff` membership until the complete role matrix is migrated and regression-tested. No client-supplied tenant ID is trusted for authorization.
 
@@ -27,6 +27,7 @@ Stored membership roles remain `owner`, `admin`, `manager`, `cashier`, and `staf
 
 - Public registration remains disabled.
 - Password recovery is blocked pending an email delivery provider.
+- Email verification and Google OAuth are not yet implemented in the Worker; settlement therefore fails closed for all currently unverified accounts.
 - Google sign-in remains in the existing Firebase frontend until OAuth migration is implemented and tested in Phase 7; it has not been silently removed.
 - Invitation records are provisioned in the schema, but issue/accept endpoints and email delivery are not yet implemented.
 - This phase does not migrate POS CRUD, bootstrap, orders, settlement, offline replay, or frontend auth.
