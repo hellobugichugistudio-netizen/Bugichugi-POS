@@ -43,7 +43,7 @@ export function RequirePosAuth({ children }: { children: React.ReactNode }) {
   if (!isAuthReady) {
     return <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center text-xs text-neutral-500">Verifying workspace session...</div>;
   }
-  if (workspaceError && !user) return <WorkspaceSyncRecoveryCard title="Unable to Load Workspace" />;
+  if (workspaceError && user) return <WorkspaceSyncRecoveryCard title="Unable to Load Workspace" />;
   if (!user) return <Navigate to="/auth/login" replace />;
   if (user.role === 'SUPER_ADMIN' && !user.tenantId) return <Navigate to="/admin" replace />;
   return <>{children}</>;
