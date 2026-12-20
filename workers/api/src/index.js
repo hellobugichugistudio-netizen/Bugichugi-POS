@@ -1344,8 +1344,8 @@ const handleRequest = async (request, env) => {
         }
 
         if (request.method === "POST" && path === "/api/payments/settle") {
-          if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) {
-            return respond(request, env, { error: "Only owner, manager or cashier roles may settle order payments." }, 403);
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Only owner, admin, manager or cashier roles may settle order payments." }, 403);
           }
           const body = await readJson(request);
           const tenantId = String(body?.tenantId || "").trim();
@@ -1379,8 +1379,8 @@ const handleRequest = async (request, env) => {
           }
           const membership = await env.DB.prepare("SELECT role,is_active FROM memberships WHERE business_id = ? AND user_id = ?")
             .bind(actor.business_id,actor.user_id).first();
-          if (!membership || Number(membership.is_active) !== 1 || !["owner","manager","cashier"].includes(String(membership.role || "").toLowerCase())) {
-            return respond(request, env, { error: "Active Owner, Manager or Cashier membership is required for payment settlement." }, 403);
+          if (!membership || Number(membership.is_active) !== 1 || !["owner","admin","manager","cashier"].includes(String(membership.role || "").toLowerCase())) {
+            return respond(request, env, { error: "Active Owner, Admin, Manager or Cashier membership is required for payment settlement." }, 403);
           }
           const business = await env.DB.prepare(
             "SELECT id,owner_user_id,subscription_status,trial_end_date,vat_rate_bps,service_charge_bps FROM businesses WHERE id = ?"
@@ -1493,7 +1493,7 @@ const handleRequest = async (request, env) => {
           const guards = [
             "EXISTS (SELECT 1 FROM businesses WHERE id = ? AND subscription_status = ? AND vat_rate_bps = ? AND service_charge_bps = ? AND trial_end_date IS ?)",
             "EXISTS (SELECT 1 FROM users WHERE id = ? AND email_verified_at IS NOT NULL)",
-            "EXISTS (SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ? AND role IN ('owner','manager','cashier') AND is_active = 1)",
+            "EXISTS (SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ? AND role IN ('owner','admin','manager','cashier') AND is_active = 1)",
           ];
           const guardParams = [actor.business_id,subscriptionStatus,business.vat_rate_bps,business.service_charge_bps,business.trial_end_date,actor.user_id,actor.business_id,actor.user_id];
           for (const product of pricing.productVersions) {
@@ -1570,7 +1570,7 @@ const handleRequest = async (request, env) => {
 
         const orderPaymentsMatch = path.match(/^\/api\/orders\/([^/]+)\/payments$/);
         if (request.method === "GET" && orderPaymentsMatch) {
-          if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const rows = await env.DB.prepare(
             "SELECT id,order_id,amount_minor,applied_minor,change_minor,currency,payment_method,status,reference,verification_status,recorded_by_name,created_at FROM payment_ledger WHERE business_id = ? AND order_id = ? ORDER BY created_at ASC,settlement_key ASC,payment_index ASC,id ASC"
           ).bind(actor.business_id,orderPaymentsMatch[1]).all();
@@ -1584,7 +1584,7 @@ const handleRequest = async (request, env) => {
 
         const paymentMatch = path.match(/^\/api\/payments\/([^/]+)$/);
         if (request.method === "GET" && paymentMatch) {
-          if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const row = await env.DB.prepare(
             "SELECT id,order_id,amount_minor,applied_minor,change_minor,currency,payment_method,status,reference,verification_status,recorded_by_name,created_at FROM payment_ledger WHERE business_id = ? AND id = ?"
           ).bind(actor.business_id,paymentMatch[1]).first();
