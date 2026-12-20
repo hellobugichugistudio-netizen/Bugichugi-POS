@@ -321,7 +321,7 @@ const handleRequest = async (request, env) => {
 
       if (request.method === "POST" && path === "/api/auth/google/nonce") {
         const clientIp=request.headers.get("CF-Connecting-IP") || "unknown";
-        if (!(await recordAuthAttempt(env,`google-nonce-ip:${clientIp}`,30)) return respond(request,env,{error:"Too many sign-in attempts. Try again later."},429);
+        if (!(await recordAuthAttempt(env,`google-nonce-ip:${clientIp}`,30))) return respond(request,env,{error:"Too many sign-in attempts. Try again later."},429);
         await env.DB.prepare("DELETE FROM oauth_nonces WHERE expires_at<CURRENT_TIMESTAMP OR used_at<datetime('now','-1 day')").run();
         const nonce=makeToken(),nonceHash=await sha256(nonce),expiresAt=new Date(Date.now()+5*60*1000).toISOString();
         await env.DB.prepare("INSERT INTO oauth_nonces (nonce_hash,expires_at) VALUES (?,?)").bind(nonceHash,expiresAt).run();
