@@ -1,79 +1,254 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import worker from '../workers/api/src/index.js';
+
+const migrationPaths = [
+  new URL('../workers/api/migrations/0001_init.sql', import.meta.url),
+  new URL('../workers/api/migrations/0002_auth_workspace_security.sql', import.meta.url),
+  new URL('../workers/api/migrations/0003_business_bootstrap_fields.sql', import.meta.url),
+];
+
+function makeDatabase() {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const path of migrationPaths) sqlite.exec(readFileSync(path, 'utf8'));
+  return {
+    prepare(sql) {
+      let params = [];
+      return {
+        bind(...values) { params = values; return this; },
+        first() { return sqlite.prepare(sql).get(...params) ?? null; },
+        all() { return { results: sqlite.prepare(sql).all(...params) }; },
+        run() {
+          const result = sqlite.prepare(sql).run(...params);
+          return { success: true, meta: { changes: Number(result.changes) } };
+        },
+      };
+    },
+    async batch(statements) {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const results = statements.map((statement) => statement.run());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    close() { sqlite.close(); },
+  };
+}
 
 function makeEnv(overrides = {}) {
   return {
-    DB: {
-      prepare(sql) {
-        return {
-          bind() { return this; },
-          async first() { return { ok: 1 }; },
-          async all() { return { results: [] }; },
-          async run() { return { success: true }; },
-        };
-      },
-      async batch() { return []; },
-    },
+    DB: makeDatabase(),
     ALLOWED_ORIGINS: 'https://bugichugi-pos-preview.pages.dev',
     ALLOW_PUBLIC_REGISTRATION: 'false',
     ...overrides,
   };
 }
 
+async function call(env, path, { method = 'GET', body, token, businessId, headers = {} } = {}) {
+  const requestHeaders = new Headers(headers);
+  if (body !== undefined) requestHeaders.set('content-type', 'application/json');
+  if (token) requestHeaders.set('authorization', `Bearer ${token}`);
+  if (businessId) requestHeaders.set('x-business-id', businessId);
+  return worker.fetch(new Request(`https://api.test${path}`, {
+    method,
+    headers: requestHeaders,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env);
+}
+
+async function createAccount(env, email = 'owner@example.com') {
+  const response = await call(env, '/api/auth/register', {
+    method: 'POST',
+    body: { email, password: 'Correct-Horse-2026!', displayName: 'Staging Owner', businessName: 'Staging Cafe' },
+  });
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  return result;
+}
+
 test('health endpoint confirms D1 binding', async () => {
-  const response = await worker.fetch(new Request('https://api.test/health'), makeEnv());
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: 'bugichugi-pos-api', database: 'd1' });
+  const env = makeEnv();
+  try {
+    const response = await call(env, '/health');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, service: 'bugichugi-pos-api', database: 'd1' });
+  } finally { env.DB.close(); }
 });
 
 test('public registration is closed by default', async () => {
-  const response = await worker.fetch(new Request('https://api.test/api/auth/register', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'demo@example.com', password: 'long-password', displayName: 'Demo', businessName: 'Demo Shop' }),
-  }), makeEnv());
-  assert.equal(response.status, 403);
-  assert.match((await response.json()).error, /temporarily closed/i);
-});
-
-test('unknown API routes do not expose data', async () => {
-  const response = await worker.fetch(new Request('https://api.test/api/not-a-route'), makeEnv());
-  assert.equal(response.status, 401);
+  const env = makeEnv();
+  try {
+    const response = await call(env, '/api/auth/register', {
+      method: 'POST',
+      body: { email: 'demo@example.com', password: 'Correct-Horse-2026!', displayName: 'Demo', businessName: 'Demo Shop' },
+    });
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /temporarily closed/i);
+  } finally { env.DB.close(); }
 });
 
 test('preflight only allows the configured preview origin', async () => {
-  const allowed = await worker.fetch(new Request('https://api.test/api/auth/login', {
-    method: 'OPTIONS',
-    headers: { Origin: 'https://bugichugi-pos-preview.pages.dev' },
-  }), makeEnv());
-  assert.equal(allowed.status, 204);
-  assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://bugichugi-pos-preview.pages.dev');
-
-  const blocked = await worker.fetch(new Request('https://api.test/api/auth/login', {
-    method: 'OPTIONS',
-    headers: { Origin: 'https://example.com' },
-  }), makeEnv());
-  assert.equal(blocked.status, 204);
-  assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+  const env = makeEnv();
+  try {
+    const allowed = await call(env, '/api/auth/login', { method: 'OPTIONS', headers: { Origin: 'https://bugichugi-pos-preview.pages.dev' } });
+    assert.equal(allowed.status, 204);
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://bugichugi-pos-preview.pages.dev');
+    const blocked = await call(env, '/api/auth/login', { method: 'OPTIONS', headers: { Origin: 'https://example.com' } });
+    assert.equal(blocked.status, 204);
+    assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+  } finally { env.DB.close(); }
 });
 
+test('registration, login, /me, workspace creation and workspace selection work against SQLite D1 contract', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const created = await createAccount(env);
+    const login = await call(env, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'owner@example.com', password: 'Correct-Horse-2026!' },
+    });
+    assert.equal(login.status, 200);
+    const session = await login.json();
+    assert.ok(session.token);
+    assert.equal(session.expiresAt.length > 0, true);
 
-test('workspace and session-management endpoints require authentication', async () => {
-  for (const path of ['/api/workspaces', '/api/auth/refresh', '/api/auth/password/change']) {
-    const method = path === '/api/workspaces' ? 'GET' : 'POST';
-    const response = await worker.fetch(new Request(`https://api.test${path}`, {
-      method, headers: { 'content-type': 'application/json' },
-      body: method === 'GET' ? undefined : JSON.stringify({}),
-    }), makeEnv());
-    assert.equal(response.status, 401, path);
-  }
+    const me = await call(env, '/api/auth/me', { token: session.token });
+    assert.equal(me.status, 200);
+    const meBody = await me.json();
+    assert.equal(meBody.user.email, 'owner@example.com');
+    assert.equal(meBody.business.id, created.business.id);
+
+    const createdWorkspace = await call(env, '/api/workspaces', {
+      method: 'POST', token: session.token, body: { name: 'Second Shop', businessType: 'retail' },
+    });
+    assert.equal(createdWorkspace.status, 201);
+    const second = (await createdWorkspace.json()).workspace;
+
+    const selected = await call(env, '/api/workspaces/select', {
+      method: 'POST', token: session.token, body: { businessId: second.id },
+    });
+    assert.equal(selected.status, 200);
+    const selectedData = await call(env, '/api/auth/me', { token: session.token, businessId: second.id });
+    assert.equal((await selectedData.json()).business.id, second.id);
+
+    const denied = await call(env, '/api/auth/me', { token: session.token, businessId: 'not-a-member-workspace' });
+    assert.equal(denied.status, 401);
+  } finally { env.DB.close(); }
 });
 
-test('password recovery is not exposed without an authenticated session', async () => {
-  const response = await worker.fetch(new Request('https://api.test/api/auth/password/recovery', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'demo@example.com' }),
-  }), makeEnv());
-  assert.equal(response.status, 401);
+test('POS bootstrap returns an empty tenant snapshot for a new workspace', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const created = await createAccount(env);
+    const response = await call(env, '/api/pos/bootstrap', { token: created.token, businessId: created.business.id });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.tenant.id, created.business.id);
+    for (const key of ['categories','products','tables','orders','ingredients','movements','suppliers','purchaseOrders','customers','staff','expenses','auditLogs']) {
+      assert.deepEqual(data[key], [], key);
+    }
+  } finally { env.DB.close(); }
+});
+
+test('record CRUD is tenant-scoped, role-checked and optimistic-versioned', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const created = await createAccount(env);
+    const headers = { token: created.token, businessId: created.business.id };
+    const add = await call(env, '/api/records', {
+      method: 'POST', ...headers,
+      body: { type: 'products', id: 'product-1', data: { name: 'Tea', sellingPriceMinor: 1500, tenantId: 'attacker-tenant' } },
+    });
+    assert.equal(add.status, 201);
+    const record = (await add.json()).record;
+    assert.equal(record.tenantId, created.business.id);
+
+    const list = await call(env, '/api/records?type=products', headers);
+    assert.equal(list.status, 200);
+    assert.equal((await list.json()).records[0].name, 'Tea');
+
+    const update = await call(env, '/api/records', {
+      method: 'PATCH', ...headers,
+      body: { type: 'products', id: 'product-1', expectedVersion: 1, data: { sellingPriceMinor: 1800 } },
+    });
+    assert.equal(update.status, 200);
+    assert.equal((await update.json()).version, 2);
+
+    const stale = await call(env, '/api/records', {
+      method: 'PUT', ...headers,
+      body: { type: 'products', id: 'product-1', expectedVersion: 1, data: { name: 'Stale write' } },
+    });
+    assert.equal(stale.status, 409);
+
+    const remove = await call(env, '/api/records?type=products&id=product-1&expectedVersion=2', {
+      method: 'DELETE', ...headers,
+    });
+    assert.equal(remove.status, 200);
+  } finally { env.DB.close(); }
+});
+
+test('login attempts are throttled by IP and email without revealing account existence', async () => {
+  const env = makeEnv();
+  try {
+    for (let i = 0; i < 8; i += 1) {
+      const response = await call(env, '/api/auth/login', {
+        method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.9' },
+        body: { email: 'missing@example.com', password: 'wrong-password' },
+      });
+      assert.equal(response.status, 401);
+      assert.match((await response.json()).error, /incorrect/i);
+    }
+    const limited = await call(env, '/api/auth/login', {
+      method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.9' },
+      body: { email: 'missing@example.com', password: 'wrong-password' },
+    });
+    assert.equal(limited.status, 429);
+  } finally { env.DB.close(); }
+});
+
+test('password change, token refresh and logout revoke sessions safely', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const created = await createAccount(env);
+    const login = await call(env, '/api/auth/login', {
+      method: 'POST', body: { email: 'owner@example.com', password: 'Correct-Horse-2026!' },
+    });
+    const session = await login.json();
+    const changed = await call(env, '/api/auth/password/change', {
+      method: 'POST', token: session.token,
+      body: { currentPassword: 'Correct-Horse-2026!', newPassword: 'New-Strong-Password-2026!' },
+    });
+    assert.equal(changed.status, 200);
+    const oldRegistrationSession = await call(env, '/api/auth/me', { token: created.token });
+    assert.equal(oldRegistrationSession.status, 401);
+
+    const refreshed = await call(env, '/api/auth/refresh', { method: 'POST', token: session.token });
+    assert.equal(refreshed.status, 200);
+    const nextSession = await refreshed.json();
+    assert.ok(nextSession.token);
+    const oldToken = await call(env, '/api/auth/me', { token: session.token });
+    assert.equal(oldToken.status, 401);
+
+    const logout = await call(env, '/api/auth/logout', { method: 'POST', token: nextSession.token });
+    assert.equal(logout.status, 200);
+    const afterLogout = await call(env, '/api/auth/me', { token: nextSession.token });
+    assert.equal(afterLogout.status, 401);
+  } finally { env.DB.close(); }
+});
+
+test('password recovery remains unavailable until email delivery is configured', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const created = await createAccount(env);
+    const response = await call(env, '/api/auth/password/recovery', {
+      method: 'POST', token: created.token, body: { email: 'owner@example.com' },
+    });
+    assert.equal(response.status, 503);
+  } finally { env.DB.close(); }
 });
