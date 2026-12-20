@@ -83,5 +83,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - GET `/api/orders/:id/payments`
 - GET `/api/payments/:id`
 - POST `/api/pos/orders`
+- POST `/api/sync` (CREATE_ORDER, UPDATE_KITCHEN_STATUS, SETTLE_ORDER)
+- POST `/api/pos/orders/:id/settle` (compatibility alias)
 
 **No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.
