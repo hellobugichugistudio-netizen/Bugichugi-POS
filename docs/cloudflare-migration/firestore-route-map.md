@@ -33,6 +33,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 | Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | PARTIAL | Create/update aliases exist; loyalty awards and settlement integration remain. |
 | Staff | POST `/pos/staff`; PATCH `/pos/staff/:id` | NOT IMPLEMENTED | Current product uses staff invitation/member records; role mapping must be preserved. |
 | Expenses | POST `/pos/expenses` | PARTIAL | Create alias implemented; report aggregation and date/currency regression tests remain. |
+| Business settings | PATCH `/pos/settings` | PARTIAL | Business name, contact, VAT, service charge, hours and receipt footer update; remaining settings schema and UI migration remain. |
 | Settings | PATCH `/pos/settings` | NOT IMPLEMENTED | Includes tax/service charge, receipt and business settings. |
 | Subscription request | POST `/pos/subscription/renewal-request` | NOT IMPLEMENTED | No billing automation should be added as part of this migration. |
 | Catalog restore | POST `/pos/restore-catalog` | NOT IMPLEMENTED | Needs validation and transactional replacement/restore semantics. |
@@ -74,5 +75,6 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - POST/PATCH `/api/pos/suppliers`
 - POST/PATCH `/api/pos/customers`
 - POST `/api/pos/expenses`
+- PATCH `/api/pos/settings`
 
 **No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.

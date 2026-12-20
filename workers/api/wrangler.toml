@@ -10,7 +10,7 @@ database_id = "3a7a84eb-caad-4dbb-912e-37b1a5cb68dc"
 migrations_dir = "migrations"
 
 [vars]
-ALLOWED_ORIGINS = "https://bugichugi-pos-preview.pages.dev"
+ALLOWED_ORIGINS = "https://bugichugi-pos-preview.pages.dev,https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev"
 ALLOW_PUBLIC_REGISTRATION = "false"
 
 [observability]
