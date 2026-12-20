@@ -836,7 +836,7 @@ export default {
             "EXISTS (SELECT 1 FROM users WHERE id = ? AND email_verified_at IS NOT NULL)",
             "EXISTS (SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ? AND role IN ('owner','manager','cashier') AND is_active = 1)",
           ];
-          const guardParams = [actor.business_id,subscriptionStatus,business.vat_rate_bps,business.service_charge_bps,business.trial_end_date,actor.user_id,actor.user_id,actor.business_id,actor.user_id];
+          const guardParams = [actor.business_id,subscriptionStatus,business.vat_rate_bps,business.service_charge_bps,business.trial_end_date,actor.user_id,actor.business_id,actor.user_id];
           for (const product of pricing.productVersions) {
             guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'products' AND id = ? AND version = ?)");
             guardParams.push(actor.business_id,product.id,product.version);
