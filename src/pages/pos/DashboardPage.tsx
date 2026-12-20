@@ -295,7 +295,7 @@ export function DashboardPage() {
                 Prepare {tenant?.name || 'Your Restaurant'} for Live Service
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Your Cloud Firestore workspace starts clean with zero preloaded revenue or customer records. Add your own dishes or optionally load a Bangladeshi starter menu below.
+                Your Cloudflare D1 workspace starts clean with zero preloaded revenue or customer records. Add your own dishes or optionally load a Bangladeshi starter menu below.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">

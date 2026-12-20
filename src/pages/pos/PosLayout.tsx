@@ -100,7 +100,7 @@ export function PosLayout() {
   ).length;
   const lowStockCount = ingredients.filter((i) => i.currentStock <= i.minStockLevel).length;
 
-  let syncStatusLabel = 'Online • Synced to Cloud Firestore';
+  let syncStatusLabel = 'Online • Synced to Cloudflare D1';
   let syncTone =
     'text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40';
 

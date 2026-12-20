@@ -40,7 +40,7 @@ export function OfflineSyncPage() {
         text:
           res.failed > 0
             ? `Synchronization finished with ${res.synced} synced and ${res.failed} failed item(s). Review errors below.`
-            : `Synchronization pass completed (${res.synced} item(s) synced to Cloud Firestore).`,
+            : `Synchronization pass completed (${res.synced} item(s) synced to Cloudflare D1).`,
       });
     } catch (err) {
       setSyncFeedback({
@@ -71,7 +71,7 @@ export function OfflineSyncPage() {
           <p className="text-xs text-neutral-500 mt-0.5">
             Persistent browser storage with UUID idempotency keys · Active sync target:{' '}
             <strong className="text-neutral-800 dark:text-neutral-200">
-              Cloud Firestore
+              Cloudflare D1
             </strong>
           </p>
         </div>
@@ -145,7 +145,7 @@ export function OfflineSyncPage() {
 
       {!backendConnected && (
         <div className="p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200">
-          Cloud Firestore is currently unreachable, so transactions stay safely queued as local-only records in IndexedDB without simulating fake cloud sync.
+          Cloudflare D1 is currently unreachable, so transactions stay safely queued as local-only records in IndexedDB without simulating fake cloud sync.
         </div>
       )}
 
@@ -199,7 +199,7 @@ export function OfflineSyncPage() {
           <div className={`font-display font-bold text-xl font-mono tabular-nums mt-1 ${failedCount > 0 ? 'text-red-600' : ''}`}>
             {failedCount}
           </div>
-          <div className="text-[11px] text-neutral-500 mt-1">Protected by Firestore idempotency</div>
+          <div className="text-[11px] text-neutral-500 mt-1">Protected by Worker idempotency</div>
         </div>
       </div>
 
@@ -210,7 +210,7 @@ export function OfflineSyncPage() {
         {syncQueue.length === 0 ? (
           <div className="p-10 text-center text-xs text-neutral-500 space-y-2">
             <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" />
-            <div>All offline transactions have been confirmed and synchronized with Cloud Firestore.</div>
+            <div>All offline transactions have been confirmed and synchronized with Cloudflare D1.</div>
           </div>
         ) : (
           <div className="divide-y divide-neutral-200 dark:divide-neutral-800">

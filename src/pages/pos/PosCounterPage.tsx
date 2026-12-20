@@ -528,7 +528,7 @@ export function PosCounterPage() {
         ],
         settleIdempotencyKey
       );
-      const syncLabel = res.syncState === 'SYNCED' ? 'Synced to Cloud Firestore' : 'Queued Offline in IndexedDB';
+      const syncLabel = res.syncState === 'SYNCED' ? 'Synced to Cloudflare D1' : 'Queued Offline in IndexedDB';
       setFeedback({
         type: 'success',
         text: `Order ${settleTarget.orderNumber} recorded ${formatBDT(amountMinor)} via ${settleMethod} (${res.paymentStatus.replace('_', ' ')} · ${syncLabel}).`,
