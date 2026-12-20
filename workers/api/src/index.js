@@ -319,6 +319,15 @@ const handleRequest = async (request, env) => {
         return respond(request, env, { ok: check?.ok === 1, service: "bugichugi-pos-api", database: "d1" });
       }
 
+      if (request.method === "POST" && path === "/api/auth/google/nonce") {
+        const clientIp=request.headers.get("CF-Connecting-IP") || "unknown";
+        if (!(await recordAuthAttempt(env,`google-nonce-ip:${clientIp}`,30)) return respond(request,env,{error:"Too many sign-in attempts. Try again later."},429);
+        await env.DB.prepare("DELETE FROM oauth_nonces WHERE expires_at<CURRENT_TIMESTAMP OR used_at<datetime('now','-1 day')").run();
+        const nonce=makeToken(),nonceHash=await sha256(nonce),expiresAt=new Date(Date.now()+5*60*1000).toISOString();
+        await env.DB.prepare("INSERT INTO oauth_nonces (nonce_hash,expires_at) VALUES (?,?)").bind(nonceHash,expiresAt).run();
+        return respond(request,env,{nonce,expiresAt});
+      }
+
       if (request.method === "POST" && path === "/api/auth/google") {
         const body=await readJson(request);
         const emailHint=String(body?.emailHint || "").trim().toLowerCase().slice(0,254);
@@ -343,6 +352,10 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{error:"No account or active workspace invitation is assigned to this verified Google account."},403);
         }
         const nowIso=new Date().toISOString();
+        const nonceHash=await sha256(String(body?.nonce || ""));
+        const nonceUse=await env.DB.prepare("UPDATE oauth_nonces SET used_at=? WHERE nonce_hash=? AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
+          .bind(nowIso,nonceHash).run();
+        if (Number(nonceUse.meta?.changes || 0)!==1) return respond(request,env,{error:"Google sign-in challenge expired or has already been used. Try again."},401);
         const userId=user?.id || makeId();
         const displayName=String(claims.name || claims.given_name || email.split("@")[0]).trim().slice(0,100);
         const token=makeToken(),tokenHash=await sha256(token),expiresAt=new Date(Date.now()+7*86400000).toISOString();
