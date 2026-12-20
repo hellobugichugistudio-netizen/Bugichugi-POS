@@ -770,3 +770,52 @@ test('refund/void enforces manager permissions, reverses frozen stock once and r
     assert.equal(duplicate.status, 409);
   } finally { env.DB.close(); }
 });
+
+
+test('staff invitations are tenant-scoped, email-bound and require verified identity before acceptance', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'staff-owner@example.com');
+    const member = await createAccount(env, 'kitchen-member@example.com');
+    const ownerAuth = { token: owner.token, businessId: owner.business.id };
+    const invited = await call(env, '/api/pos/staff', {
+      method: 'POST', ...ownerAuth,
+      body: { name: 'Kitchen Teammate', email: 'kitchen-member@example.com', role: 'KITCHEN_STAFF', shift: 'Evening' },
+    });
+    assert.equal(invited.status, 201, await invited.clone().text());
+    const invite = await invited.json();
+    assert.ok(invite.inviteToken);
+    const storedInvite = await env.DB.prepare("SELECT token_hash,email,role FROM workspace_invitations WHERE business_id=?")
+      .bind(owner.business.id).first();
+    assert.notEqual(storedInvite.token_hash, invite.inviteToken);
+    assert.equal(storedInvite.role, 'staff');
+
+    const unverified = await call(env, '/api/workspaces/invitations/accept', {
+      method: 'POST', token: member.token, businessId: member.business.id, body: { inviteToken: invite.inviteToken },
+    });
+    assert.equal(unverified.status, 403);
+    env.DB.exec("UPDATE users SET email_verified_at=? WHERE id=?", '2026-12-20T00:00:00.000Z', member.user.id);
+
+    const accepted = await call(env, '/api/workspaces/invitations/accept', {
+      method: 'POST', token: member.token, businessId: member.business.id, body: { inviteToken: invite.inviteToken },
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    assert.equal((await accepted.json()).role, 'STAFF');
+
+    const selected = await call(env, '/api/workspaces/select', {
+      method: 'POST', token: member.token, body: { businessId: owner.business.id },
+    });
+    assert.equal(selected.status, 200);
+    const me = await call(env, '/api/auth/me', { token: member.token, businessId: owner.business.id });
+    assert.equal((await me.json()).business.role, 'KITCHEN_STAFF');
+
+    const roster = await call(env, '/api/pos/bootstrap', ownerAuth);
+    const staff = (await roster.json()).staff;
+    assert.equal(staff.some(person => person.email === 'kitchen-member@example.com' && person.role === 'KITCHEN_STAFF'), true);
+
+    const duplicate = await call(env, '/api/workspaces/invitations/accept', {
+      method: 'POST', token: member.token, businessId: member.business.id, body: { inviteToken: invite.inviteToken },
+    });
+    assert.equal(duplicate.status, 404);
+  } finally { env.DB.close(); }
+});
