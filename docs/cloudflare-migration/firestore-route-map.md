@@ -38,13 +38,13 @@ Status meanings:
 | Expenses | POST `/api/pos/expenses` | IMPLEMENTED | Tenant-scoped create; report aggregation still requires broader regression. |
 | Business settings | PATCH `/api/pos/settings` | IMPLEMENTED | Name/contact/VAT/service-charge/hours/receipt fields. |
 | Catalog backup/restore | GET `/api/pos/backup-catalog`, POST `/api/pos/restore-catalog` | IMPLEMENTED | Restore upserts categories/ingredients/products and inserts only new tables; orders and payment ledger are untouched. Owner/admin/manager only. |
-| Reports | Derived from bootstrap/orders/records | PARTIAL | No dedicated report aggregation API has been proven equivalent to every existing Firebase report query. |
+| Reports | GET `/api/pos/orders?from=&to=&limit=&cursor=` plus tenant bootstrap/records | IMPLEMENTED (PAGINATED SOURCE) | Owner/admin/manager-only, date-bounded cursor pagination, max 500/page; finance reports fetch complete order history rather than relying on the 500-order bootstrap snapshot. Expenses/catalog remain bounded bootstrap collections. |
 
 ## Orders, kitchen and synchronization
 
 | Workflow | Cloudflare route(s) | Status | Notes |
 |---|---|---|---|
-| Order create | POST `/api/pos/orders` | IMPLEMENTED | Server-priced from catalog, recipe costing, discounts/tax/service charge, stock deduction, table occupancy, audit and client UUID idempotency. |
+| Order create | POST `/api/pos/orders` | IMPLEMENTED | Server-priced from catalog, recipe costing, discounts/tax/service charge, stock deduction, table occupancy, audit and client UUID idempotency. Uses JSON-backed version guards and a single bulk stock-deduction insert to avoid D1 bind/batch limits. |
 | Offline replay | POST `/api/sync` | PARTIAL | Supports `CREATE_ORDER`, `UPDATE_KITCHEN_STATUS`, `SETTLE_ORDER`; server-side idempotency exists. Browser retry/conflict recovery acceptance remains incomplete. |
 | Kitchen queue/status | GET `/api/pos/kitchen/orders`, PATCH `/api/pos/orders/:id/kitchen-status` | IMPLEMENTED | Tenant-filtered queue and validated status transitions; duplicate sync replay is safe. |
 | Order payment history | GET `/api/orders/:id/payments`, GET `/api/payments/:id` | IMPLEMENTED | Tenant-scoped ledger reads. |

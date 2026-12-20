@@ -6,4 +6,4 @@ The endpoint returns the active workspace profile and the POS snapshot shape: ca
 
 Orders from the dedicated D1 `orders` table are merged with compatible `business_records` order rows by ID. The bootstrap does not return payment secrets or private session fields.
 
-Status: **PARTIAL**. The endpoint is implemented but the frontend remains Firebase-backed, and D1 integration tests plus full onboarding initialization remain outstanding. Apply migrations `0001`–`0007` to the clean staging database before deploying this Worker revision.
+Status: **PARTIAL**. The endpoint is implemented but the frontend remains Firebase-backed, and D1 integration tests plus full onboarding initialization remain outstanding. Apply migrations `0001`–`0010` to the clean staging database before deploying this Worker revision.

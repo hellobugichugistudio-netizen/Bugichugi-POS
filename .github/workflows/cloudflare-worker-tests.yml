@@ -85,7 +85,7 @@ jobs:
       - name: Verify unauthenticated access is rejected
         run: |
           set -euo pipefail
-          for endpoint in /api/auth/me /api/pos/bootstrap /api/pos/kitchen/orders /api/sync; do
+          for endpoint in /api/auth/me /api/pos/bootstrap /api/pos/kitchen/orders /api/pos/orders /api/sync; do
             status="$(curl --silent --show-error -o /tmp/response.json -w "%{http_code}" "$API_URL$endpoint")"
             test "$status" = "401"
             echo "$endpoint unauthenticated: HTTP $status"
