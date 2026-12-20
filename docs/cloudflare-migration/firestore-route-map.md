@@ -22,14 +22,14 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 | Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | PARTIAL | `POST /api/pos/orders` now server-prices, uses the existing recipe-costing engine, idempotency, transactional stock deductions, table occupancy and audit; edit/hold/cancel/delivery workflows and sync replay remain. |
 | Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | PARTIAL | Worker queue and validated `PENDING → PREPARING → READY → SERVED` transitions are implemented; order creation/replay and browser synchronization remain. |
 | Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | PARTIAL | Worker `/api/payments/settle` implements verified-identity, partial/full settlement, manual tender ledger, cash change, idempotency and audit. OAuth/email verification is not configured; refunds/reversals and frontend cutover remain blocked. |
-| Refund / void | POST `/pos/orders/:id/refund-void` | NOT IMPLEMENTED | Includes conditional inventory reversal and table release. |
+| Refund / void | POST `/pos/orders/:id/refund-void` | PARTIAL | Worker supports manager-only VOIDED/REFUNDED, optional reversal from frozen D1 stock deductions, table release, idempotent status guard and audit. Payment ledger reversal is not implemented because the legacy refund flow did not mutate the authoritative ledger; reconciliation policy still needs review. |
 | Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | PARTIAL | Create/update plus atomic two-table transfer are implemented with optimistic versions and audit. More table-management regression coverage remains. |
 | Category create | POST `/pos/categories` | PARTIAL | Create alias implemented; uniqueness and category editing still need domain tests. |
 | Menu create/update | POST `/pos/menu`; PATCH `/pos/menu/:id/toggle` | PARTIAL | Create/update/toggle aliases exist; full catalog/recipe validation and archive semantics remain. |
 | Ingredient create/update | POST `/pos/inventory/ingredients`; PATCH `/pos/inventory/ingredients/:id` | PARTIAL | Create/update aliases exist; unit conversion, stock adjustments and recipe-linked concurrency remain. |
 | Inventory adjustment | POST `/pos/inventory/adjust` | PARTIAL | Worker now updates ingredient stock, creates a movement and audit event in one D1 batch with version checking; kitchen-role parity and broader regression remain. |
-| Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | PARTIAL | Create/update aliases exist; supplier payment and balance ledger remain unimplemented. |
-| Purchase orders | POST `/pos/purchase-orders`; POST `/:id/receive`; POST `/:id/return` | NOT IMPLEMENTED | Must update ingredient stock and supplier balances transactionally. |
+| Supplier create/update/payment | POST `/pos/suppliers`; PATCH `/pos/suppliers/:id`; POST `/pos/suppliers/:id/pay` | PARTIAL | Create/update and balance payment adjustment are implemented with optimistic versioning/audit; a separate supplier payment ledger is not part of the legacy behavior. |
+| Purchase orders | POST `/pos/purchase-orders`; POST `/:id/receive`; POST `/:id/return` | PARTIAL | Create, receive and return are implemented. Receive/return update ingredients, supplier balance, PO state, movement records and audit atomically; more UI and concurrency regression remains. |
 | Customers | POST `/pos/customers`; PATCH `/pos/customers/:id` | PARTIAL | Create/update aliases exist; loyalty awards and settlement integration remain. |
 | Staff | POST `/pos/staff`; PATCH `/pos/staff/:id` | NOT IMPLEMENTED | Current product uses staff invitation/member records; role mapping must be preserved. |
 | Expenses | POST `/pos/expenses` | PARTIAL | Create alias implemented; report aggregation and date/currency regression tests remain. |
@@ -75,6 +75,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - POST/PATCH `/api/pos/inventory/ingredients`; POST `/api/pos/inventory/adjust`
 - POST/PATCH `/api/pos/suppliers`
 - POST/PATCH `/api/pos/customers`
+- POST `/api/pos/purchase-orders`; POST `/api/pos/purchase-orders/:id/receive`; POST `/api/pos/purchase-orders/:id/return`
 - POST `/api/pos/expenses`
 - PATCH `/api/pos/settings`
 - GET `/api/pos/kitchen/orders`
@@ -83,6 +84,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - GET `/api/orders/:id/payments`
 - GET `/api/payments/:id`
 - POST `/api/pos/orders`
+- POST `/api/pos/orders/:id/refund-void`
 - POST `/api/sync` (CREATE_ORDER, UPDATE_KITCHEN_STATUS, SETTLE_ORDER)
 - POST `/api/pos/orders/:id/settle` (compatibility alias)
 
