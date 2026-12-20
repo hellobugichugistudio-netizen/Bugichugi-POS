@@ -48,7 +48,7 @@ Status meanings:
 | Offline replay | POST `/api/sync` | PARTIAL | Supports `CREATE_ORDER`, `UPDATE_KITCHEN_STATUS`, `SETTLE_ORDER`; server-side idempotency exists. Browser retry/conflict recovery acceptance remains incomplete. |
 | Kitchen queue/status | GET `/api/pos/kitchen/orders`, PATCH `/api/pos/orders/:id/kitchen-status` | IMPLEMENTED | Tenant-filtered queue and validated status transitions; duplicate sync replay is safe. |
 | Order payment history | GET `/api/orders/:id/payments`, GET `/api/payments/:id` | IMPLEMENTED | Tenant-scoped ledger reads. |
-| Refund/void | POST `/api/pos/orders/:id/refund-void` | PARTIAL | Manager-only state transition, idempotency, optional reversal of frozen stock deductions, table release and audit. It does not reverse payment ledger entries; financial reversal policy needs separate review. |
+| Refund/void | POST `/api/pos/orders/:id/refund-void` | PARTIAL | Owner/manager operational state transition (Cloudflare additionally permits workspace admins), optional reversal of the exact frozen stock deductions, table release, kitchen cancellation and audit. The legacy Firestore implementation did not create a payment-ledger reversal or initiate money movement; this route preserves that behavior and must not be represented as an automatic cash refund. |
 
 ## Payment settlement
 
@@ -66,7 +66,7 @@ The active frontend now uses Cloudflare for:
 - `universalBusiness.ts` generic D1 records
 - `settlementClient.ts`
 - `PosContext.tsx` API transport and IndexedDB queue
-- Pages Function `functions/api/[[path]].ts` as a same-origin proxy to the staging Worker.
+- Pages Function `functions/api/[[path]].ts` as a same-origin proxy to the staging Worker; `cloudflareTransport.ts` falls back to relative `/api/*` requests if a Vite API URL is not injected at build time.
 
 Legacy files are deliberately retained and are not imported by the active frontend:
 - `AuthContext.firebase.tsx`

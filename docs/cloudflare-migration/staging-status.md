@@ -1,6 +1,6 @@
 # Cloudflare staging migration status
 
-Last updated: 2026-12-20
+Last updated: 2026-12-20 (post-version-15 preview verification)
 
 ## Scope and safety
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-20
 - Preview Pages project: `bugichugi-pos-preview`. Its preview branch filter is restricted to this migration branch and its own production deployments are disabled. The preview project's production environment values were preserved unchanged.
 - Clean staging D1: `bugichugi-pos-clean-staging` (`3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`).
 - Staging Worker: `bugichugi-pos-clean-staging-api`, version 15, deployment ID `2bf19b4b65ca4a2489883bd4a0919f56` (latest source commit `e8b5da57519234806064127039bcdc7aa4b534b2`).
-- Pages preview alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
+- Pages preview alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev` (latest deployment `5a6c4ec1-06c3-4937-84bb-8d29f4de06cb`, commit `959a7e2fe225702e7118128314e64e62593359f0`).
 - Preview build variables: `VITE_CLOUDFLARE_API_URL` points to the same-origin preview alias; Pages Function runtime variable `CLOUDFLARE_API_URL` points to the staging Worker. The old `VITE_FIREBASE_ENV` preview variable was removed.
 - `ALLOW_PUBLIC_REGISTRATION=false` remains set on the Worker.
 - `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID`, and `STAGING_BOOTSTRAP_TOKEN` are not configured yet.
@@ -34,12 +34,12 @@ Last updated: 2026-12-20
 
 ## Verification
 
-- Worker API + SQLite integration tests: **28 passed, 0 failed** on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48` (run [50574101100](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574101100)).
-- Staging smoke and Pages Proxy Smoke passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48` before Worker version 15 was deployed. A post-version-15 smoke run is triggered by this status update and must pass before staging release acceptance.
-- Latest Pages preview deployment `463b8809-011a-4397-b2ca-e466db6f5793` is `preview` for branch `migration/cloudflare-clean-staging`, commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`. Stable alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
+- Worker API + SQLite integration tests: **28 passed, 0 failed** on commit `959a7e2fe225702e7118128314e64e62593359f0` (run [50574458197](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574458197)).
+- Post-version-15 staging smoke and Pages Proxy Smoke passed on commit `959a7e2fe225702e7118128314e64e62593359f0`: Worker health/D1 binding, Pages same-origin proxy, protected endpoint 401s, payment endpoint 401, registration 403, and preview CORS passed. Runs [staging smoke](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574458156) and [Pages proxy smoke](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574458226).
+- Latest Pages preview deployment `5a6c4ec1-06c3-4937-84bb-8d29f4de06cb` is `preview` for branch `migration/cloudflare-clean-staging`, commit `959a7e2fe225702e7118128314e64e62593359f0`. Stable alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
 - Pages Proxy Smoke passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
-- Full CI passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`: runtime import scan found 55 reachable modules with no Firebase imports; TypeScript/ESLint, legacy regression suites, 3 Vitest files (26/26 tests), and Vite production build passed. Cloud Functions TypeScript check also passed. [CI run](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574101043).
-- Worker version 15 was deployed to the staging Worker after the above pre-deployment smoke run; the post-deployment smoke run is pending.
+- Full CI passed on commit `959a7e2fe225702e7118128314e64e62593359f0`: runtime import scan found 55 reachable modules with no Firebase imports; TypeScript/ESLint, 48 unit tests, 16 Firestore emulator/rules tests, 4 Vitest files (27/27 tests), and Vite production build passed. Cloud Functions TypeScript check also passed as legacy regression. [CI run](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574458198).
+- Worker version 15 is live on the staging Worker; its post-deployment smoke run passed.
 - Authenticated browser E2E is blocked until staging Google OAuth and first-owner bootstrap configuration are supplied.
 
 ## Phase status
@@ -52,8 +52,8 @@ Last updated: 2026-12-20
 | 4. Orders & kitchen | PARTIAL | Server-priced order creation, idempotency, stock/table transaction, kitchen status state machine and sync replay tests pass. Some held/edit/cancel/delivery workflows and browser synchronization need parity QA. |
 | 5. Payment settlement | PARTIAL | Server-authoritative partial/full settlement, ledger, cash change, duplicate retry and audit tests pass. Settlement remains fail-closed until verified Google identity is configured; refund ledger reversal policy and frontend payment E2E remain. |
 | 6. Offline replay | PARTIAL | IndexedDB stores retained; Worker replay supports create-order, kitchen status and settlement; exponential retry and pending offline tender implemented. Browser reload/reconnect/conflict recovery acceptance remains. |
-| 7. Frontend migration | PARTIAL | Cloudflare AuthContext/AuthPages/guards, API transport, Pages proxy, universal business records and settlement client migrated. Legacy Firebase files remain isolated for rollback; full frontend CI/runtime import scan and all journey parity still pending. |
-| 8. Pages preview & QA | PARTIAL | Preview deployment and direct Worker/Pages proxy smoke pass. Authenticated browser E2E and final full CI are blocked by missing OAuth/bootstrap configuration and in-progress CI. |
+| 7. Frontend migration | PARTIAL | Cloudflare AuthContext/AuthPages/guards, API transport, same-origin Pages fallback/proxy, universal business records and settlement client migrated. Runtime import scan passed (55 modules, zero Firebase imports). Legacy Firebase files remain isolated for rollback; authenticated journey parity is not yet browser-verified. |
+| 8. Pages preview & QA | PARTIAL | Latest preview deployed; Worker v15 health, D1 binding, protected endpoints, registration-off, CORS and Pages proxy smoke pass; full CI passes. Authenticated browser E2E remains blocked by missing staging OAuth/bootstrap configuration. |
 
 ## Free-tier and security review
 
