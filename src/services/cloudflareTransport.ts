@@ -70,7 +70,7 @@ export async function cloudflareRegister(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  setAuthToken(result.token);
+  if (result.token) setAuthToken(result.token);
   return result;
 }
 
@@ -91,7 +91,7 @@ export async function cloudflareGoogleLogin(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  setAuthToken(result.token);
+  if (result.token) setAuthToken(result.token);
   return result;
 }
 
