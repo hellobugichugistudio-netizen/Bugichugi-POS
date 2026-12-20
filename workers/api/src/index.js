@@ -105,6 +105,9 @@ export default {
       }
 
       if (request.method === "POST" && path === "/api/auth/register") {
+        if (env.ALLOW_PUBLIC_REGISTRATION !== "true") {
+          return respond(request, env, { error: "Registration is temporarily closed while staging setup is in progress." }, 403);
+        }
         const body = await readJson(request);
         const email = String(body?.email || "").trim().toLowerCase();
         const password = String(body?.password || "");
