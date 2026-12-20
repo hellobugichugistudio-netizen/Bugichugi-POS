@@ -1235,7 +1235,7 @@ test('order creation stays within D1 bind and batch limits with many distinct pr
     });
     assert.equal(created.status,201,await created.clone().text());
     const data=await created.json();
-    assert.equal(data.totalMinor,40000);
+    assert.equal(data.totalMinor,42000); // 40,000 subtotal plus the 5% workspace VAT.
     const deductions=await env.DB.prepare("SELECT COUNT(*) AS count FROM order_inventory_deductions WHERE business_id=? AND order_id=?")
       .bind(owner.business.id,data.orderId).first();
     assert.equal(Number(deductions.count),40);
