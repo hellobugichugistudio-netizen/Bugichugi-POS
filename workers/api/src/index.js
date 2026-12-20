@@ -259,8 +259,8 @@ const verifyOrderPricing = async (env, businessId, business, order) => {
   const productIds = Array.from(new Set(items.map((item) => String(item?.productId || "")).filter(Boolean)));
   if (items.some((item) => !String(item?.productId || ""))) return { status: 409, error: "Order contains an invalid product reference." };
   const rows = await env.DB.prepare(
-    `SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'products' AND id IN (${productIds.map(() => "?").join(",")})`
-  ).bind(businessId, ...productIds).all();
+    "SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'products' AND id IN (SELECT value FROM json_each(?))"
+  ).bind(businessId, JSON.stringify(productIds)).all();
   const products = new Map();
   for (const row of rows.results || []) {
     try {
@@ -1495,11 +1495,12 @@ const handleRequest = async (request, env) => {
             "EXISTS (SELECT 1 FROM users WHERE id = ? AND email_verified_at IS NOT NULL)",
             "EXISTS (SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ? AND role IN ('owner','admin','manager','cashier') AND is_active = 1)",
           ];
-          const guardParams = [actor.business_id,subscriptionStatus,business.vat_rate_bps,business.service_charge_bps,business.trial_end_date,actor.user_id,actor.business_id,actor.user_id];
-          for (const product of pricing.productVersions) {
-            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'products' AND id = ? AND version = ?)");
-            guardParams.push(actor.business_id,product.id,product.version);
-          }
+          const productVersionSnapshot = JSON.stringify(pricing.productVersions);
+          guards.push("NOT EXISTS (SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS (SELECT 1 FROM business_records current WHERE current.business_id = ? AND current.record_type = 'products' AND current.id = json_extract(expected.value,'$.id') AND current.version = CAST(json_extract(expected.value,'$.version') AS INTEGER)))");
+          const guardParams = [
+            actor.business_id,subscriptionStatus,business.vat_rate_bps,business.service_charge_bps,business.trial_end_date,
+            actor.user_id,actor.business_id,actor.user_id,productVersionSnapshot,actor.business_id,
+          ];
           if (table) {
             guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ? AND version = ? AND coalesce(json_extract(data_json,'$.activeOrderId'),'') IN ('',?))");
             guardParams.push(actor.business_id,table.id,table.version,orderId);

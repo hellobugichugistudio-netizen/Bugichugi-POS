@@ -1242,5 +1242,18 @@ test('order creation stays within D1 bind and batch limits with many distinct pr
     const stock=await env.DB.prepare("SELECT CAST(json_extract(data_json,'$.currentStock') AS REAL) AS quantity FROM business_records WHERE business_id=? AND record_type='ingredients' AND id='bulk-ingredient-0'")
       .bind(owner.business.id).first();
     assert.equal(Number(stock.quantity),99);
+
+    await env.DB.prepare("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?").bind(owner.user.id).run();
+    const settled = await call(env, '/api/payments/settle', {
+      method:'POST', ...auth,
+      body:{
+        tenantId:owner.business.id,orderId:data.orderId,idempotencyKey:'bulk-settle-001',
+        payments:[{method:'CASH',amountMinor:42000}],
+      },
+    });
+    assert.equal(settled.status,200,await settled.clone().text());
+    const settlement=await settled.json();
+    assert.equal(settlement.paidMinor,42000);
+    assert.equal(settlement.paymentStatus,'PAID');
   } finally { env.DB.close(); }
 });
