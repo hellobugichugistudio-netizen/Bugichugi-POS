@@ -203,6 +203,8 @@ export default {
 
         const userId = makeId();
         const businessId = makeId();
+        const trialStart = new Date();
+        const trialEnd = new Date(trialStart.getTime() + 14 * 86400000);
         const token = makeToken();
         const tokenHash = await sha256(token);
         const encodedPassword = await passwordHash(password);
@@ -211,8 +213,8 @@ export default {
         await env.DB.batch([
           env.DB.prepare("INSERT INTO users (id,email,password_hash,display_name) VALUES (?,?,?,?)")
             .bind(userId, email, encodedPassword, displayName),
-          env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id) VALUES (?,?,?,?)")
-            .bind(businessId, businessName, businessType, userId),
+          env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id,owner_name,email,phone,industry_id,address,currency,plan_id,billing_cycle,subscription_status,trial_start_date,trial_end_date,renewal_date,vat_rate_bps,service_charge_bps) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(businessId,businessName,businessType,userId,displayName,email,String(body.phone || "").slice(0,40),String(body.industryId || businessType).slice(0,64),String(body.address || "").slice(0,240),"BDT","starter","MONTHLY","TRIAL",trialStart.toISOString(),trialEnd.toISOString(),trialEnd.toISOString(),500,500),
           env.DB.prepare("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?, 'owner')")
             .bind(businessId, userId),
           env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)")
@@ -338,8 +340,16 @@ export default {
             return respond(request, env, { error: "Only workspace owners or administrators can create another workspace." }, 403);
           }
           const businessId = makeId();
+          const trialStart = new Date();
+          const trialEnd = new Date(trialStart.getTime() + 14 * 86400000);
+          const phone = String(body.phone || "").slice(0,40);
+          const industryId = String(body.industryId || businessType).slice(0,64);
+          const address = String(body.address || "").slice(0,240);
+          const vatRateBps = Math.max(0,Math.min(3000,Math.round(Number(body.vatRateBps ?? 500))));
+          const serviceChargeBps = Math.max(0,Math.min(2500,Math.round(Number(body.serviceChargeBps ?? 500))));
           await env.DB.batch([
-            env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id) VALUES (?,?,?,?)").bind(businessId, name, businessType, actor.user_id),
+            env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id,owner_name,email,phone,industry_id,address,currency,plan_id,billing_cycle,subscription_status,trial_start_date,trial_end_date,renewal_date,vat_rate_bps,service_charge_bps) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+              .bind(businessId,name,businessType,actor.user_id,String(body.ownerName || actor.display_name || "").slice(0,120),actor.email,phone,industryId,address,"BDT","starter","MONTHLY","TRIAL",trialStart.toISOString(),trialEnd.toISOString(),trialEnd.toISOString(),vatRateBps,serviceChargeBps),
             env.DB.prepare("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?,'owner')").bind(businessId, actor.user_id),
             env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'workspace.created','business',?)").bind(makeId(), businessId, actor.user_id, businessId),
           ]);

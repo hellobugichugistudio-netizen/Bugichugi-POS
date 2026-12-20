@@ -11,6 +11,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0003_business_bootstrap_fields.sql', import.meta.url),
   new URL('../workers/api/migrations/0004_business_record_indexes.sql', import.meta.url),
   new URL('../workers/api/migrations/0005_order_kitchen_status.sql', import.meta.url),
+  new URL('../workers/api/migrations/0006_order_creation.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -385,4 +386,70 @@ test('Worker recipe costing reuses the existing unit conversion and rounding eng
   assert.equal(roundHalfUpMinor(1.5), 2);
   assert.equal(roundHalfUpMinor(1.4), 1);
   assert.match(computeRecipeVersion([{ ingredientId: 'flour-1', quantity: 1, unit: 'kg' }]), /^rv_/);
+});
+
+
+test('order creation is server-priced, idempotent and atomic across stock and table occupancy', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'order-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const categoryResponse = await call(env, '/api/pos/categories', {
+      method: 'POST', ...auth, body: { name: 'Beverages' },
+    });
+    const category = await categoryResponse.json();
+    const ingredientResponse = await call(env, '/api/pos/inventory/ingredients', {
+      method: 'POST', ...auth,
+      body: { name: 'Milk', unit: 'ml', currentStock: 1000, minStockLevel: 100, costPerUnitMinor: 2 },
+    });
+    const ingredient = await ingredientResponse.json();
+    const productResponse = await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth,
+      body: {
+        name: 'Milk Tea', categoryId: category.id, sellingPriceMinor: 2500, sku: 'TEA-01',
+        recipe: [{ ingredientId: ingredient.id, ingredientName: 'Milk', unit: 'ml', quantity: 100 }],
+      },
+    });
+    const product = await productResponse.json();
+    const tableResponse = await call(env, '/api/pos/tables', {
+      method: 'POST', ...auth, body: { tableNumber: 'T-01', capacity: 4 },
+    });
+    const table = await tableResponse.json();
+
+    const orderBody = {
+      clientUuid: 'offline-order-001', orderType: 'DINE_IN', tableId: table.id, guestCount: 2,
+      items: [{ productId: product.id, quantity: 2, addonNames: [], itemDiscountMinor: 0 }],
+      payments: [{ method: 'CASH', amountMinor: 5000 }],
+    };
+    const created = await call(env, '/api/pos/orders', { method: 'POST', ...auth, body: orderBody });
+    assert.equal(created.status, 201);
+    const result = await created.json();
+    assert.equal(result.paymentStatus, 'UNPAID');
+    assert.equal(result.totalMinor, 5500);
+    assert.equal(result.deduplicated, false);
+
+    const stock = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id, ingredient.id).first();
+    assert.equal(JSON.parse(stock.data_json).currentStock, 800);
+    const tableRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='tables' AND id=?")
+      .bind(owner.business.id, table.id).first();
+    assert.equal(JSON.parse(tableRow.data_json).status, 'OCCUPIED');
+    assert.equal(JSON.parse(tableRow.data_json).activeOrderId, result.orderId);
+
+    const repeated = await call(env, '/api/pos/orders', { method: 'POST', ...auth, body: orderBody });
+    assert.equal(repeated.status, 200);
+    assert.equal((await repeated.json()).deduplicated, true);
+    const stockAfterRetry = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id, ingredient.id).first();
+    assert.equal(JSON.parse(stockAfterRetry.data_json).currentStock, 800);
+
+    const conflictingTable = await call(env, '/api/pos/orders', {
+      method: 'POST', ...auth,
+      body: { ...orderBody, clientUuid: 'offline-order-002' },
+    });
+    assert.equal(conflictingTable.status, 409);
+    const orderCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM orders WHERE business_id=?")
+      .bind(owner.business.id).first();
+    assert.equal(Number(orderCount.count), 1);
+  } finally { env.DB.close(); }
 });
