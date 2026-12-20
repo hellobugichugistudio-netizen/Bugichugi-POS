@@ -274,3 +274,36 @@ test('password recovery remains unavailable until email delivery is configured',
     assert.equal(response.status, 503);
   } finally { env.DB.close(); }
 });
+
+
+test('domain CRUD aliases preserve role gates and tenant ownership', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'domain-owner@example.com');
+    const cashier = await createAccount(env, 'domain-cashier@example.com');
+    env.DB.exec("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?, 'cashier')", owner.business.id, cashier.user.id);
+    const category = await call(env, '/api/pos/categories', {
+      method: 'POST', token: owner.token, businessId: owner.business.id, body: { name: 'Hot Drinks', sortOrder: 1 },
+    });
+    assert.equal(category.status, 201);
+    const product = await call(env, '/api/pos/menu', {
+      method: 'POST', token: owner.token, businessId: owner.business.id,
+      body: { name: 'Milk Tea', categoryId: (await category.json()).id, sellingPriceMinor: 1800, recipe: [] },
+    });
+    assert.equal(product.status, 200);
+    const productId = (await product.json()).id;
+    const toggle = await call(env, `/api/pos/menu/${productId}/toggle`, {
+      method: 'PATCH', token: owner.token, businessId: owner.business.id, body: { isAvailable: false },
+    });
+    assert.equal(toggle.status, 200);
+    const forbidden = await call(env, '/api/pos/menu', {
+      method: 'POST', token: cashier.token, businessId: owner.business.id,
+      body: { name: 'Blocked', categoryId: 'x', sellingPriceMinor: 100 },
+    });
+    assert.equal(forbidden.status, 403);
+    const customer = await call(env, '/api/pos/customers', {
+      method: 'POST', token: cashier.token, businessId: owner.business.id, body: { name: 'Walk-in', phone: '0123' },
+    });
+    assert.equal(customer.status, 201);
+  } finally { env.DB.close(); }
+});

@@ -113,6 +113,45 @@ const authenticate = async (request, env) => {
   return { ...session, ...membership, memberships: memberships.results || [], tokenHash };
 };
 
+const readBusinessRecord = async (env, businessId, type, id) =>
+  env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = ? AND id = ?")
+    .bind(businessId, type, id).first();
+
+const writeBusinessRecord = async (env, actor, type, id, incoming, mode = "merge") => {
+  if (!RECORD_TYPES.has(type) || !isPlainRecord(incoming)) return { error: "invalid" };
+  const existing = await readBusinessRecord(env, actor.business_id, type, id);
+  if (mode === "create" && existing) return { error: "conflict" };
+  if (mode === "update" && !existing) return { error: "not_found" };
+  let previous = {};
+  if (existing) {
+    try { previous = JSON.parse(existing.data_json); } catch { return { error: "corrupt" }; }
+  }
+  const data = mode === "replace" ? { ...incoming } : { ...previous, ...incoming };
+  data.id = id;
+  data.tenantId = actor.business_id;
+  const dataJson = JSON.stringify(data);
+  if (dataJson.length > 65536) return { error: "too_large" };
+  const auditId = makeId();
+  let results;
+  if (mode === "create") {
+    results = await env.DB.batch([
+      env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
+        .bind(id, actor.business_id, type, dataJson),
+      env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE changes() > 0")
+        .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
+    ]);
+  } else {
+    results = await env.DB.batch([
+      env.DB.prepare("UPDATE business_records SET data_json = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
+        .bind(dataJson, actor.business_id, type, id, Number(existing.version)),
+      env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.updated',?,?,? WHERE changes() > 0")
+        .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
+    ]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1) return { error: "conflict" };
+  }
+  return { record: data, version: existing ? Number(existing.version) + 1 : 1 };
+};
+
 const requireAuth = async (request, env) => {
   const actor = await authenticate(request, env);
   return actor;
@@ -311,6 +350,171 @@ export default {
           await env.DB.prepare("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ?")
             .bind(actor.tokenHash).run();
           return respond(request, env, { ok: true });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/categories") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const name = String(body?.name || "").trim();
+          if (!name || name.length > 100) return respond(request, env, { error: "Category name must be between 1 and 100 characters." }, 400);
+          const id = makeId();
+          const saved = await writeBusinessRecord(env, actor, "categories", id, { name, sortOrder: Math.max(0, Math.floor(Number(body.sortOrder) || 0)), isActive: true }, "create");
+          if (saved.error) return respond(request, env, { error: "Category could not be created." }, saved.error === "too_large" ? 413 : 409);
+          return respond(request, env, { ok: true, id, version: saved.version }, 201);
+        }
+
+        if (request.method === "POST" && path === "/api/pos/menu") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const id = typeof body?.id === "string" && body.id ? body.id : makeId();
+          const name = String(body?.name || "").trim();
+          const categoryId = String(body?.categoryId || "").trim();
+          const sellingPriceMinor = Number(body?.sellingPriceMinor);
+          if (!name || name.length > 160 || !categoryId || !Number.isSafeInteger(sellingPriceMinor) || sellingPriceMinor < 0) {
+            return respond(request, env, { error: "Product name, category and a non-negative integer selling price are required." }, 400);
+          }
+          const data = {
+            ...body, id, name, categoryId, sellingPriceMinor,
+            regularPriceMinor: Number.isSafeInteger(Number(body.regularPriceMinor)) ? Number(body.regularPriceMinor) : sellingPriceMinor,
+            costPriceMinor: Number.isSafeInteger(Number(body.costPriceMinor)) ? Number(body.costPriceMinor) : 0,
+            variations: Array.isArray(body.variations) ? body.variations.slice(0, 50) : [],
+            addons: Array.isArray(body.addons) ? body.addons.slice(0, 50) : [],
+            recipe: Array.isArray(body.recipe) ? body.recipe.slice(0, 100) : [],
+            isAvailable: body.isAvailable !== false,
+            isArchived: body.isArchived === true,
+          };
+          const saved = await writeBusinessRecord(env, actor, "products", id, data, "upsert");
+          if (saved.error) return respond(request, env, { error: "Product could not be saved." }, saved.error === "too_large" ? 413 : 409);
+          return respond(request, env, { ok: true, id, version: saved.version });
+        }
+
+        const menuToggleMatch = path.match(/^\/api\/pos\/menu\/([^/]+)\/toggle$/);
+        if (menuToggleMatch && request.method === "PATCH") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          if (typeof body?.isAvailable !== "boolean") return respond(request, env, { error: "isAvailable boolean is required." }, 400);
+          const saved = await writeBusinessRecord(env, actor, "products", menuToggleMatch[1], { isAvailable: body.isAvailable }, "update");
+          if (saved.error) return respond(request, env, { error: "Product not found or changed concurrently." }, saved.error === "not_found" ? 404 : 409);
+          return respond(request, env, { ok: true, isAvailable: body.isAvailable, version: saved.version });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/tables") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const tableNumber = String(body?.tableNumber || "").trim();
+          if (!tableNumber || tableNumber.length > 32) return respond(request, env, { error: "A table number is required." }, 400);
+          const id = makeId();
+          const capacity = Math.max(1, Math.min(40, Math.round(Number(body.capacity) || 4)));
+          const saved = await writeBusinessRecord(env, actor, "tables", id, {
+            tableNumber, section: String(body.section || "Main Dining").slice(0,80), capacity,
+            status: "AVAILABLE", guestCount: 0, activeOrderId: null, reservationName: null, reservationTime: null,
+          }, "create");
+          if (saved.error) return respond(request, env, { error: "Table could not be created." }, 409);
+          return respond(request, env, { ok: true, id, version: saved.version }, 201);
+        }
+
+        const tableMatch = path.match(/^\/api\/pos\/tables\/([^/]+)$/);
+        if (tableMatch && request.method === "PATCH") {
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const patch = {};
+          if (typeof body?.status === "string") {
+            if (!["AVAILABLE","OCCUPIED","RESERVED"].includes(body.status)) return respond(request, env, { error: "Invalid table status." }, 400);
+            patch.status = body.status;
+          }
+          if (typeof body?.guestCount === "number") patch.guestCount = Math.max(0, Math.min(50, Math.round(body.guestCount)));
+          if (body?.reservationName !== undefined) patch.reservationName = body.reservationName ? String(body.reservationName).slice(0,120) : null;
+          if (body?.reservationTime !== undefined) patch.reservationTime = body.reservationTime ? String(body.reservationTime).slice(0,64) : null;
+          const saved = await writeBusinessRecord(env, actor, "tables", tableMatch[1], patch, "update");
+          if (saved.error) return respond(request, env, { error: "Table not found or changed concurrently." }, saved.error === "not_found" ? 404 : 409);
+          return respond(request, env, { ok: true, version: saved.version });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/inventory/ingredients") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request);
+          const name = String(body?.name || "").trim(), unit = String(body?.unit || "").trim();
+          if (!name || name.length > 120 || !unit || unit.length > 24) return respond(request, env, { error: "Ingredient name and unit are required." }, 400);
+          const id = makeId();
+          const saved = await writeBusinessRecord(env, actor, "ingredients", id, {
+            name, unit, currentStock: Math.max(0, Number(body.currentStock) || 0),
+            minStockLevel: Math.max(0, Number(body.minStockLevel) || 0),
+            costPerUnitMinor: Math.max(0, Math.round(Number(body.costPerUnitMinor) || 0)),
+          }, "create");
+          if (saved.error) return respond(request, env, { error: "Ingredient could not be created." }, 409);
+          return respond(request, env, { ok: true, id, version: saved.version }, 201);
+        }
+
+        const ingredientMatch = path.match(/^\/api\/pos\/inventory\/ingredients\/([^/]+)$/);
+        if (ingredientMatch && request.method === "PATCH") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request), patch = {};
+          for (const key of ["name","unit"]) if (typeof body?.[key] === "string") patch[key] = body[key].trim().slice(0,120);
+          for (const key of ["minStockLevel","costPerUnitMinor"]) if (Number.isFinite(Number(body?.[key])) && Number(body[key]) >= 0) patch[key] = Number(body[key]);
+          const saved = await writeBusinessRecord(env, actor, "ingredients", ingredientMatch[1], patch, "update");
+          if (saved.error) return respond(request, env, { error: "Ingredient not found or changed concurrently." }, saved.error === "not_found" ? 404 : 409);
+          return respond(request, env, { ok: true, version: saved.version });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/suppliers") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request), name = String(body?.name || "").trim();
+          if (!name || name.length > 120) return respond(request, env, { error: "Supplier name is required." }, 400);
+          const id = makeId();
+          const saved = await writeBusinessRecord(env, actor, "suppliers", id, {
+            name, contactPerson: String(body.contactPerson || "").slice(0,120), phone: String(body.phone || "").slice(0,40),
+            email: String(body.email || "").slice(0,254), address: String(body.address || "").slice(0,300),
+            outstandingBalanceMinor: 0,
+          }, "create");
+          if (saved.error) return respond(request, env, { error: "Supplier could not be created." }, 409);
+          return respond(request, env, { ok: true, id, version: saved.version }, 201);
+        }
+
+        const supplierMatch = path.match(/^\/api\/pos\/suppliers\/([^/]+)$/);
+        if (supplierMatch && request.method === "PATCH") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request), patch = {};
+          for (const key of ["name","contactPerson","phone","email","address"]) if (typeof body?.[key] === "string") patch[key] = body[key].trim().slice(0,300);
+          const saved = await writeBusinessRecord(env, actor, "suppliers", supplierMatch[1], patch, "update");
+          if (saved.error) return respond(request, env, { error: "Supplier not found or changed concurrently." }, saved.error === "not_found" ? 404 : 409);
+          return respond(request, env, { ok: true, version: saved.version });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/customers") {
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request), name = String(body?.name || "").trim();
+          if (!name || name.length > 120) return respond(request, env, { error: "Customer name is required." }, 400);
+          const id = makeId();
+          const saved = await writeBusinessRecord(env, actor, "customers", id, {
+            name, phone: String(body.phone || "").slice(0,40), email: String(body.email || "").slice(0,254),
+            notes: String(body.notes || "").slice(0,500), loyaltyPoints: 0, segment: "NEW",
+          }, "create");
+          if (saved.error) return respond(request, env, { error: "Customer could not be created." }, 409);
+          return respond(request, env, { ok: true, id, version: saved.version }, 201);
+        }
+
+        const customerMatch = path.match(/^\/api\/pos\/customers\/([^/]+)$/);
+        if (customerMatch && request.method === "PATCH") {
+          if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request), patch = {};
+          for (const key of ["name","phone","email","notes"]) if (typeof body?.[key] === "string") patch[key] = body[key].trim().slice(0,500);
+          const saved = await writeBusinessRecord(env, actor, "customers", customerMatch[1], patch, "update");
+          if (saved.error) return respond(request, env, { error: "Customer not found or changed concurrently." }, saved.error === "not_found" ? 404 : 409);
+          return respond(request, env, { ok: true, version: saved.version });
+        }
+
+        if (request.method === "POST" && path === "/api/pos/expenses") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const body = await readJson(request), title = String(body?.title || "").trim(), amountMinor = Number(body?.amountMinor);
+          if (!title || title.length > 160 || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) return respond(request, env, { error: "Expense title and positive integer amountMinor are required." }, 400);
+          const id = makeId();
+          const saved = await writeBusinessRecord(env, actor, "expenses", id, {
+            title, category: String(body.category || "OTHER").slice(0,40), amountMinor,
+            notes: String(body.notes || "").slice(0,500), recordedBy: actor.display_name || actor.email,
+            incurredAt: String(body.incurredAt || new Date().toISOString()),
+          }, "create");
+          if (saved.error) return respond(request, env, { error: "Expense could not be recorded." }, 409);
+          return respond(request, env, { ok: true, id, version: saved.version }, 201);
         }
 
         if (request.method === "GET" && path === "/api/pos/bootstrap") {
