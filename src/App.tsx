@@ -24,6 +24,7 @@ const LoginPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ def
 const RegisterBusinessPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.RegisterBusinessPage })));
 const ForgotResetPasswordPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ForgotResetPasswordPage })));
 const AccountProfilePage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.AccountProfilePage })));
+const StagingBootstrapPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.StagingBootstrapPage })));
 const ClaimAdminPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ClaimAdminPage })));
 const WorkspaceSelectPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.WorkspaceSelectPage })));
 
@@ -88,6 +89,7 @@ export default function App() {
               <Route path="/walkthrough" element={<GuidedWalkthroughPage />} />
 
               <Route path="/auth/login" element={<LoginPage />} />
+          <Route path="/auth/bootstrap" element={<StagingBootstrapPage />} />
               <Route path="/auth/claim-admin" element={<ClaimAdminPage />} />
               <Route path="/auth/register" element={<RegisterBusinessPage />} />
               <Route path="/auth/forgot-password" element={<ForgotResetPasswordPage mode="forgot" />} />
