@@ -6,4 +6,4 @@ The endpoint returns the active workspace profile and the POS snapshot shape: ca
 
 Orders from the dedicated D1 `orders` table are merged with compatible `business_records` order rows by ID. The bootstrap does not return payment secrets or private session fields.
 
-Status: **PARTIAL**. The endpoint is implemented but the frontend remains Firebase-backed, and D1 integration tests plus full onboarding initialization remain outstanding. Apply migrations `0001`–`0010` to the clean staging database before deploying this Worker revision.
+Status: **COMPLETE (API)**. The Cloudflare frontend calls this endpoint through the same-origin Pages proxy; CI confirms the active import graph contains no Firebase runtime imports. Empty-workspace and tenant-isolation behavior are covered by Worker integration tests. First-owner creation and authenticated browser onboarding remain blocked until the staging OAuth client ID and one-time bootstrap secret are configured. Apply migrations `0001`–`0010` to the clean staging database before deploying this Worker revision.
