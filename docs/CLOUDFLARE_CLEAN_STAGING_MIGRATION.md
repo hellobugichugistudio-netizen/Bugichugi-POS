@@ -18,11 +18,16 @@ The initial schema keeps common tenant records in `business_records` to avoid cr
 
 Financial amounts are stored as integer minor units (poisha for BDT). Client-supplied payment status must never be treated as verified.
 
+## Worker endpoint
+- `https://bugichugi-pos-clean-staging-api.hello-bugichugistudio.workers.dev`
+- Public registration is disabled by default until the staging onboarding flow and abuse controls are ready. Set `ALLOW_PUBLIC_REGISTRATION=true` only after those controls are verified.
+- The current Worker is an initial API slice, not a complete POS backend. Orders, authoritative settlement, sync replay, public catalog, platform administration, and Firebase removal are not implemented yet.
+
 ## Status
 - [x] Clean migration branch created
 - [x] Empty D1 database created
-- [ ] Schema applied and verified
-- [ ] Worker API implemented and tested
+- [x] Schema applied and verified
+- [x] Initial Worker API deployed (health, email/password auth endpoints, tenant-scoped records API); runtime smoke test and security hardening still pending
 - [ ] Frontend transport switched on staging branch
 - [ ] Existing POS feature regression tests pass
 - [ ] Preview deployed and smoke-tested
