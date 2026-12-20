@@ -21,6 +21,7 @@ import {
   cloudflareLogout,
   cloudflareMe,
   cloudflareRegister,
+  cloudflareRefreshSession,
   cloudflareSelectWorkspace,
   registerCloudflareTransport,
 } from '../services/cloudflareTransport';
@@ -175,6 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshMe = useCallback(async () => {
     try {
       const response = await cloudflareMe<CloudflareMeResponse>();
+      await cloudflareRefreshSession();
       const account = mapAccount(response);
       setActiveSessionUser(account);
       const snapshot = await apiRequest<PosBootstrapResponse>('/pos/bootstrap');
