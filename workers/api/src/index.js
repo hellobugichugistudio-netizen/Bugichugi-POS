@@ -406,6 +406,74 @@ const handleRequest = async (request, env) => {
           });
         }
 
+        const refundVoidMatch=path.match(/^\/api\/pos\/orders\/([^/]+)\/refund-void$/);
+        if (refundVoidMatch && request.method === "POST") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only owners, admins or managers may refund or void orders."},403);
+          const body=await readJson(request),orderId=refundVoidMatch[1];
+          const orderRow=await env.DB.prepare("SELECT id,status,payload_json,updated_at FROM orders WHERE business_id=? AND id=?")
+            .bind(actor.business_id,orderId).first();
+          if (!orderRow) return respond(request,env,{error:"Order not found."},404);
+          let order={};try{order=JSON.parse(orderRow.payload_json);}catch{return respond(request,env,{error:"Order data is invalid."},500);}
+          const currentStatus=String(order.status || orderRow.status || "OPEN").toUpperCase();
+          if (["REFUNDED","VOIDED"].includes(currentStatus)) return respond(request,env,{error:`Order is already ${currentStatus}.`},409);
+          const action=body?.action==="REFUNDED"?"REFUNDED":"VOIDED";
+          const shouldReverse=Boolean(body?.reverseStock) && Boolean(order.stockDeducted) && !Boolean(order.stockReversed);
+          const updates=[],movementRows=[];
+          if (shouldReverse) {
+            const deductions=await env.DB.prepare("SELECT ingredient_id,SUM(quantity) AS quantity FROM order_inventory_deductions WHERE business_id=? AND order_id=? GROUP BY ingredient_id")
+              .bind(actor.business_id,orderId).all();
+            for (const deduction of deductions.results || []) {
+              const ingredientId=String(deduction.ingredient_id),quantity=Number(deduction.quantity);
+              if (!ingredientId || !Number.isFinite(quantity) || quantity<=0) return respond(request,env,{error:"Stored order stock deductions are invalid."},409);
+              const ingredientRow=await readBusinessRecord(env,actor.business_id,"ingredients",ingredientId);
+              if (!ingredientRow) return respond(request,env,{error:"A stock ingredient required for reversal is missing."},409);
+              let ingredient={};try{ingredient=JSON.parse(ingredientRow.data_json);}catch{return respond(request,env,{error:"Ingredient data is invalid."},500);}
+              const currentStock=Number(ingredient.currentStock || 0);
+              if (!Number.isFinite(currentStock) || currentStock<0) return respond(request,env,{error:"Stored ingredient stock is invalid."},409);
+              updates.push({type:"ingredients",id:ingredientId,version:Number(ingredientRow.version),data:{...ingredient,currentStock:roundIngredientQuantity(currentStock+quantity)}});
+              movementRows.push({
+                id:makeId(),tenantId:actor.business_id,ingredientId,ingredientName:String(ingredient.name || ingredientId),
+                type:"REFUND_REVERSAL",quantityDelta:roundIngredientQuantity(quantity),unit:String(ingredient.unit || ""),
+                referenceId:String(order.orderNumber || orderId),reason:`Stock reversal on ${action}: ${String(body?.reason || "Policy approved").slice(0,180)}`,
+                createdBy:String(actor.display_name || actor.email).slice(0,120),createdAt:new Date().toISOString(),
+              });
+            }
+          }
+          if (order.tableId) {
+            const tableId=String(order.tableId);
+            const tableRow=await readBusinessRecord(env,actor.business_id,"tables",tableId);
+            if (!tableRow) return respond(request,env,{error:"The order table no longer exists; order was not changed."},409);
+            let table={};try{table=JSON.parse(tableRow.data_json);}catch{return respond(request,env,{error:"Table data is invalid."},500);}
+            updates.push({type:"tables",id:tableId,version:Number(tableRow.version),data:{...table,status:"AVAILABLE",guestCount:0,activeOrderId:null}});
+          }
+          const nowIso=new Date().toISOString();
+          const nextOrder={...order,status:action,kitchenStatus:"CANCELLED",stockReversed:shouldReverse?true:Boolean(order.stockReversed),updatedAt:nowIso};
+          const auditId=makeId();
+          const statements=[];
+          if (updates.length) {
+            const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
+            const whereSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
+            const bindValues=updates.flatMap(update=>[`${update.type}:${update.id}`,JSON.stringify({...update.data,id:update.id,tenantId:actor.business_id})]);
+            const whereValues=updates.flatMap(update=>[update.type,update.id,update.version]);
+            statements.push(env.DB.prepare(`UPDATE business_records SET data_json=CASE record_type || ':' || id ${caseSql} END,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND (${whereSql}) AND (SELECT COUNT(*) FROM business_records WHERE business_id=? AND (${whereSql}))=? AND EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=? AND status=? AND updated_at=?)`)
+              .bind(...bindValues,actor.business_id,...whereValues,actor.business_id,...whereValues,updates.length,actor.business_id,orderId,orderRow.status,orderRow.updated_at));
+          }
+          const orderUpdate=env.DB.prepare("UPDATE orders SET status=?,kitchen_status='CANCELLED',payload_json=?,updated_at=? WHERE business_id=? AND id=? AND status=? AND updated_at=?"+(updates.length?" AND changes()=?":""));
+          statements.push(orderUpdate.bind(orderRow.status===null?action.toLowerCase():action.toLowerCase(),JSON.stringify(nextOrder),nowIso,actor.business_id,orderId,orderRow.status,orderRow.updated_at,...(updates.length?[updates.length]:[])));
+          if (movementRows.length) {
+            statements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT json_extract(value,'$.id'),?,'movements',value FROM json_each(?) WHERE EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=? AND updated_at=? AND status=?)")
+              .bind(actor.business_id,JSON.stringify(movementRows),actor.business_id,orderId,nowIso,action.toLowerCase()));
+          }
+          statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, ?, 'order', ?, ? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=? AND updated_at=? AND status=?)")
+            .bind(auditId,actor.business_id,actor.user_id,`order.${action.toLowerCase()}`,orderId,JSON.stringify({reason:String(body?.reason || "").slice(0,240),stockReversed:shouldReverse}),actor.business_id,orderId,nowIso,action.toLowerCase()));
+          const results=await env.DB.batch(statements);
+          const updateIndex=updates.length?1:0;
+          if (updates.length && Number(results[0]?.meta?.changes || 0)!==updates.length) return respond(request,env,{error:"Order stock or table records changed concurrently. Refresh and retry."},409);
+          if (Number(results[updateIndex]?.meta?.changes || 0)!==1) return respond(request,env,{error:"Order changed concurrently. Refresh and retry."},409);
+          if (movementRows.length && Number(results[updateIndex+1]?.meta?.changes || 0)!==movementRows.length) return respond(request,env,{error:"Stock reversal could not be recorded."},409);
+          return respond(request,env,{ok:true,status:action,stockReversed:shouldReverse});
+        }
+
         if (request.method === "POST" && path === "/api/auth/refresh") {
           const token = makeToken();
           const tokenHash = await sha256(token);
