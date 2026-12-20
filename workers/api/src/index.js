@@ -479,12 +479,12 @@ const handleRequest = async (request, env) => {
           if (String(error?.message || error).includes("UNIQUE constraint failed")) return respond(request,env,{error:"The staging bootstrap has already been consumed."},409);
           throw error;
         }
-        return respond(request,env,{
+        return respondSession(request,env,{
           token,expiresAt,
           user:{id:userId,email,displayName},
           business:{id:businessId,name:businessName,role:"owner",currency:"BDT",timezone:"Asia/Dhaka"},
           emailVerified:false,
-        },201);
+        },201,token,expiresAt);
       }
 
       if (request.method === "POST" && path === "/api/auth/register") {
@@ -699,7 +699,7 @@ const handleRequest = async (request, env) => {
             "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = CURRENT_TIMESTAMP WHERE token_hash = ? AND revoked_at IS NULL"
           ).bind(tokenHash, expiresAt, actor.tokenHash).run();
           if (!result.success || Number(result.meta?.changes || 0) !== 1) return respond(request, env, { error: "Session refresh failed." }, 401);
-          return respond(request, env, { token, expiresAt });
+          return respondSession(request, env, { token, expiresAt }, 200, token, expiresAt);
         }
 
                 if (request.method === "PATCH" && path === "/api/auth/profile") {
