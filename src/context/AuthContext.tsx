@@ -221,6 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user: { id: string; email: string; displayName: string; emailVerified?: boolean };
     business: { id: string; name: string; role: string; currency: string; timezone?: string };
     businesses?: Array<{ id: string; name: string; role: string; currency?: string; timezone?: string }>;
+    emailVerified?: boolean;
   }): Promise<SignInOutcome> => {
     const businesses = response.businesses || [response.business];
     const meResponse: CloudflareMeResponse = {
