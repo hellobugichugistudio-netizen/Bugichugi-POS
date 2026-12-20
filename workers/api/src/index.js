@@ -298,6 +298,70 @@ export default {
           return respond(request, env, { ok: true });
         }
 
+        if (request.method === "GET" && path === "/api/pos/bootstrap") {
+          const business = await env.DB.prepare(
+            `SELECT id,name,business_type,owner_user_id,owner_name,email,phone,industry_id,address,currency,
+                    plan_id,billing_cycle,subscription_status,trial_start_date,trial_end_date,renewal_date,
+                    vat_rate_bps,service_charge_bps,business_hours,receipt_footer,created_at
+             FROM businesses WHERE id = ?`
+          ).bind(actor.business_id).first();
+          if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
+
+          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","customers","staff","expenses","auditLogs"];
+          const placeholders = recordTypes.map(() => "?").join(",");
+          const result = await env.DB.prepare(
+            `SELECT id,record_type,data_json,updated_at FROM business_records
+             WHERE business_id = ? AND record_type IN (${placeholders})
+             ORDER BY updated_at DESC LIMIT 5000`
+          ).bind(actor.business_id, ...recordTypes).all();
+
+          const grouped = Object.fromEntries(recordTypes.map((type) => [type, []]));
+          const truncated = {};
+          for (const row of result.results || []) {
+            const bucket = grouped[row.record_type];
+            if (!bucket) continue;
+            if (bucket.length >= 500) { truncated[row.record_type] = true; continue; }
+            let data = {};
+            try { data = JSON.parse(row.data_json); } catch { continue; }
+            bucket.push({ ...data, id: row.id, tenantId: actor.business_id });
+          }
+
+          const ordersResult = await env.DB.prepare(
+            `SELECT id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,payload_json,created_at,updated_at
+             FROM orders WHERE business_id = ? ORDER BY created_at DESC LIMIT 500`
+          ).bind(actor.business_id).all();
+          const orderMap = new Map(grouped.orders.map((order) => [order.id, order]));
+          for (const row of ordersResult.results || []) {
+            let payload = {};
+            try { payload = JSON.parse(row.payload_json); } catch { continue; }
+            orderMap.set(row.id, {
+              ...payload, id: row.id, tenantId: actor.business_id, orderNumber: row.order_number,
+              status: row.status, currency: row.currency, subtotalMinor: row.subtotal_minor,
+              billDiscountMinor: row.discount_minor, taxMinor: row.tax_minor, totalMinor: row.total_minor,
+              createdAt: row.created_at, updatedAt: row.updated_at,
+            });
+          }
+
+          const tenant = {
+            id: business.id, name: business.name, ownerName: business.owner_name || "",
+            email: business.email || actor.email, phone: business.phone || "", industryId: business.industry_id || business.business_type,
+            address: business.address || "", currency: business.currency, planId: business.plan_id,
+            billingCycle: business.billing_cycle, subscriptionStatus: business.subscription_status,
+            trialStartDate: business.trial_start_date || "", trialEndDate: business.trial_end_date || "",
+            renewalDate: business.renewal_date || "", vatRateBps: Number(business.vat_rate_bps || 0),
+            serviceChargeBps: Number(business.service_charge_bps || 0), businessHours: business.business_hours || "",
+            receiptFooter: business.receipt_footer || "", createdAt: business.created_at,
+          };
+          return respond(request, env, {
+            tenant, categories: grouped.categories, products: grouped.products, tables: grouped.tables,
+            orders: Array.from(orderMap.values()), ingredients: grouped.ingredients, movements: grouped.movements,
+            suppliers: grouped.suppliers, purchaseOrders: grouped.purchaseOrders, customers: grouped.customers,
+            staff: grouped.staff, expenses: grouped.expenses,
+            auditLogs: ["owner","admin"].includes(String(actor.role).toLowerCase()) ? grouped.auditLogs.slice(0,60) : [],
+            truncated,
+          });
+        }
+
         if (path === "/api/records" && request.method === "GET") {
           const type = String(url.searchParams.get("type") || "").trim();
           if (!type) return respond(request, env, { error: "Record type is required." }, 400);
