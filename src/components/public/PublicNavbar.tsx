@@ -15,10 +15,10 @@ const PRIMARY_NAV_LINKS = [
 export function PublicNavbar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { firebaseUser, user, workspaces, isSuperAdmin } = useAuth();
+  const { user, workspaces, isSuperAdmin } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const isSignedIn = Boolean(firebaseUser);
+  const isSignedIn = Boolean(user);
 
   const handleOpenWorkspace = () => {
     setMobileMenuOpen(false);
