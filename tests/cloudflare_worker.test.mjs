@@ -840,6 +840,31 @@ test('staff invitations are tenant-scoped, email-bound and require verified iden
       body: { name: 'Third Owner', email: 'third-owner@example.com', role: 'OWNER' },
     });
     assert.equal(managerCannotInviteOwner.status, 403);
+
+    const adminInvite = await call(env, '/api/pos/staff', {
+      method: 'POST', ...ownerAuth,
+      body: { name: 'Workspace Admin', email: 'workspace-admin@example.com', role: 'ADMIN' },
+    });
+    assert.equal(adminInvite.status, 201, await adminInvite.clone().text());
+    const adminUser = await createAccount(env, 'workspace-admin@example.com');
+    env.DB.exec("UPDATE users SET email_verified_at=? WHERE id=?", '2026-12-20T00:00:00.000Z', adminUser.user.id);
+    const adminAccepted = await call(env, '/api/workspaces/invitations/accept', {
+      method: 'POST', token: adminUser.token, businessId: adminUser.business.id,
+      body: { inviteToken: (await adminInvite.json()).inviteToken },
+    });
+    assert.equal(adminAccepted.status, 200);
+    const adminSelected = await call(env, '/api/workspaces/select', {
+      method: 'POST', token: adminUser.token, body: { businessId: owner.business.id },
+    });
+    assert.equal(adminSelected.status, 200);
+    const adminMe = await call(env, '/api/auth/me', { token: adminUser.token, businessId: owner.business.id });
+    assert.equal((await adminMe.json()).business.role, 'ADMIN');
+
+    const adminCannotInviteManager = await call(env, '/api/pos/staff', {
+      method: 'POST', token: adminUser.token, businessId: owner.business.id,
+      body: { name: 'Another Manager', email: 'another-manager@example.com', role: 'MANAGER' },
+    });
+    assert.equal(adminCannotInviteManager.status, 403);
   } finally { env.DB.close(); }
 });
 
