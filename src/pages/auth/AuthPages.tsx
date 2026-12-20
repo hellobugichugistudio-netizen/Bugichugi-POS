@@ -134,8 +134,72 @@ export function LoginPage() {
             <Link to="/demo#book-demo" className="block text-center px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800">
               Contact Sales
             </Link>
+            <Link to="/auth/bootstrap" className="block text-center text-[10px] text-neutral-400 hover:text-violet-600">Private staging owner setup</Link>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+export function StagingBootstrapPage() {
+  const navigate = useNavigate();
+  const { bootstrapStagingOwner, isAuthLoading } = useAuth();
+  const [bootstrapToken, setBootstrapToken] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [businessType, setBusinessType] = useState('RESTAURANT');
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    try {
+      const result = await bootstrapStagingOwner({
+        bootstrapToken,
+        email: email.trim(),
+        password,
+        displayName: displayName.trim(),
+        businessName: businessName.trim(),
+        businessType,
+      });
+      setBootstrapToken('');
+      if (result.user) navigate('/pos', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Staging owner bootstrap failed.');
+    } finally {
+      setBootstrapToken('');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center p-4">
+      <div className="max-w-lg w-full p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
+        <div className="flex items-center justify-between"><Link to="/"><BrandLogo compact /></Link><Link to="/auth/login" className="text-xs text-violet-700 dark:text-violet-400">Back to sign in</Link></div>
+        <div>
+          <div className="text-[10px] font-semibold tracking-[0.18em] uppercase text-amber-700 dark:text-amber-400">Private staging setup</div>
+          <h1 className="font-display text-2xl font-bold mt-1">Create the first owner</h1>
+          <p className="text-xs text-neutral-500 mt-2 leading-relaxed">This one-time setup works only while the clean staging D1 database has no users or businesses and the Worker bootstrap secret is configured. The token is used only for this request and is never saved in browser storage.</p>
+        </div>
+        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-medium">One-time bootstrap token</label>
+            <input type="password" autoComplete="off" required minLength={32} value={bootstrapToken} onChange={(event) => setBootstrapToken(event.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-1"><label className="text-xs font-medium">Owner name</label><input required value={displayName} onChange={(event) => setDisplayName(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Business name</label><input required value={businessName} onChange={(event) => setBusinessName(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Owner email</label><input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Business type</label><select value={businessType} onChange={(event) => setBusinessType(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"><option value="RESTAURANT">Restaurant</option><option value="RETAIL">Retail</option><option value="SERVICE">Service</option><option value="OTHER">Other</option></select></div>
+          </div>
+          <div className="space-y-1"><label className="text-xs font-medium">Password (12+ characters)</label><input type="password" required minLength={12} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+          {error && <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-600 dark:text-red-400">{error}</div>}
+          <button type="submit" disabled={isAuthLoading} className="w-full py-3 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-60">{isAuthLoading ? 'Creating staging owner…' : 'Create first owner'}</button>
+        </form>
+        <p className="text-[10px] text-neutral-500 leading-relaxed">After the first owner is created, remove <code>STAGING_BOOTSTRAP_TOKEN</code> from Worker secrets. Public registration remains disabled.</p>
       </div>
     </div>
   );
