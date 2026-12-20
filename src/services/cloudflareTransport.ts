@@ -1,5 +1,5 @@
 import type { UserAccount } from '../types/domain';
-import { ApiError, getAuthToken, registerApiTransport, setAuthToken } from './api';
+import { ApiError, getActiveSessionUser, getAuthToken, registerApiTransport, setAuthToken } from './api';
 
 interface CloudflareAuthResponse {
   token: string;
@@ -25,6 +25,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   const token = getAuthToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  const activeUser = getActiveSessionUser();
+  if (activeUser?.tenantId && !headers.has('X-Business-ID')) headers.set('X-Business-ID', activeUser.tenantId);
 
   let response: Response;
   try {
