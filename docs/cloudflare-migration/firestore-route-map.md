@@ -20,7 +20,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 |---|---|---|
 | POS snapshot | GET `/pos/bootstrap` | IMPLEMENTED (partial) — `/api/pos/bootstrap`; D1 migration 0003 required; no D1 integration tests yet. |
 | Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | NOT IMPLEMENTED | Must port server-side catalog pricing, recipe cost snapshots, inventory deduction, table occupancy, audit and idempotency. |
-| Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | NOT IMPLEMENTED | Needs valid state transitions and tenant/role checks. |
+| Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | PARTIAL | Worker queue and validated `PENDING → PREPARING → READY → SERVED` transitions are implemented; order creation/replay and browser synchronization remain. |
 | Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | NOT IMPLEMENTED | Must port `settleOrderPayment` business rules exactly; financial gate. |
 | Refund / void | POST `/pos/orders/:id/refund-void` | NOT IMPLEMENTED | Includes conditional inventory reversal and table release. |
 | Table transfer/create/update | POST `/pos/tables/transfer`, POST `/pos/tables`, PATCH `/pos/tables/:id` | PARTIAL | Create/update aliases exist for table records; transfer and transactional occupancy are not implemented. |
@@ -34,6 +34,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 | Staff | POST `/pos/staff`; PATCH `/pos/staff/:id` | NOT IMPLEMENTED | Current product uses staff invitation/member records; role mapping must be preserved. |
 | Expenses | POST `/pos/expenses` | PARTIAL | Create alias implemented; report aggregation and date/currency regression tests remain. |
 | Business settings | PATCH `/pos/settings` | PARTIAL | Business name, contact, VAT, service charge, hours and receipt footer update; remaining settings schema and UI migration remain. |
+| Kitchen queue | GET `/pos/kitchen/orders` | PARTIAL | Tenant-scoped queue with a 200-order cap; frontend still uses Firebase. |
 | Settings | PATCH `/pos/settings` | NOT IMPLEMENTED | Includes tax/service charge, receipt and business settings. |
 | Subscription request | POST `/pos/subscription/renewal-request` | NOT IMPLEMENTED | No billing automation should be added as part of this migration. |
 | Catalog restore | POST `/pos/restore-catalog` | NOT IMPLEMENTED | Needs validation and transactional replacement/restore semantics. |
@@ -76,5 +77,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - POST/PATCH `/api/pos/customers`
 - POST `/api/pos/expenses`
 - PATCH `/api/pos/settings`
+- GET `/api/pos/kitchen/orders`
+- PATCH `/api/pos/orders/:id/kitchen-status`
 
 **No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.
