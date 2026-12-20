@@ -25,6 +25,7 @@ export interface UserAccount {
   role: UserRole;
   tenantId: string | null;
   isActive: boolean;
+  emailVerified?: boolean;
   createdAt: string;
 }
 

@@ -753,7 +753,7 @@ const handleRequest = async (request, env) => {
 
         if (request.method === "GET" && path === "/api/auth/me") {
           return respond(request, env, {
-            user: { id: actor.user_id, email: actor.email, displayName: actor.display_name, phone: actor.phone || "", createdAt: actor.created_at },
+            user: { id: actor.user_id, email: actor.email, displayName: actor.display_name, phone: actor.phone || "", emailVerified: Boolean(actor.email_verified_at), createdAt: actor.created_at },
             business: { id: actor.business_id, name: actor.business_name, role: apiRole(actor.role), currency: actor.currency, timezone: actor.timezone },
             businesses: actor.memberships.map((item) => ({ id: item.business_id, name: item.business_name, role: apiRole(item.role) })),
           });
