@@ -34,11 +34,11 @@ Last updated: 2026-12-20
 
 ## Verification
 
-- Worker API + SQLite integration tests: **27 passed, 0 failed** on commit `3f21f8600e36e19adc0acce02edd4d3799784249`.
-- Staging smoke passed on the same commit: Worker health/D1 binding, same-origin Pages proxy, unauthenticated access rejection, settlement auth gate, public-registration disabled, preview CORS.
-- Pages Proxy Smoke passed on the same commit: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
+- Worker API + SQLite integration tests: **28 passed, 0 failed** on commit `16e60f3e2f9722b7f201e6589d053f7e3b244b23`.
+- Staging smoke passed on commit `67d8f531b28f40b459c12e14b69c0d14007fc043` before Worker version 14 was deployed. A post-deployment smoke run is pending.
+- Pages Proxy Smoke passed on commit `67d8f531b28f40b459c12e14b69c0d14007fc043`: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
 - Pages preview deployment `6f003e64-9834-42e0-9bf0-797413a7dc27` completed successfully for commit `81fc7b6ca97ec461540294d31809e53b4965f8c0`.
-- Cloud Functions TypeScript check passed on the latest CI run. Full frontend lint/test/build and the new runtime dependency scan are still running; do not treat the full CI gate as passed yet.
+- Cloud Functions TypeScript check passed on the latest CI run. Full frontend lint/test/build and the runtime dependency scan are still running in the latest CI run; do not treat the full CI gate as passed yet.
 - Authenticated browser E2E is blocked until staging Google OAuth and first-owner bootstrap configuration are supplied.
 
 ## Phase status

@@ -27,8 +27,8 @@ Status meanings:
 
 | Existing entity/workflow | Cloudflare route(s) | Status | Notes |
 |---|---|---|---|
-| POS bootstrap | GET `/api/pos/bootstrap` | IMPLEMENTED | Tenant-filtered user/business/settings/catalog/customers/suppliers/inventory/tables/staff/discount/tax/config snapshot with bounded collections. |
-| Generic tenant records | GET/POST/PUT/PATCH/DELETE `/api/records` | IMPLEMENTED | Allowlisted record types include categories, products, tables, ingredients, movements, suppliers, purchase orders, customers, staff, expenses, business profiles/categories, catalog categories/items, custom fields, user preferences, discounts and taxes. Version checks and tenant filters apply. |
+| POS bootstrap | GET `/api/pos/bootstrap` | IMPLEMENTED | Tenant-filtered user/business/settings/catalog/customers/suppliers/inventory/tables/staff/discount/tax/business-profile/custom-field snapshot with bounded collections; user preferences are filtered to the authenticated user. |
+| Generic tenant records | GET/POST/PUT/PATCH/DELETE `/api/records` | IMPLEMENTED | Allowlisted record types include categories, products, tables, ingredients, movements, suppliers, purchase orders, customers, staff, expenses, business profiles/categories, catalog categories/items, custom fields, user preferences, discounts and taxes. Version checks and tenant filters apply; userPreferences records are owner-scoped by user ID. |
 | Category/menu | POST `/api/pos/categories`, POST `/api/pos/menu`, PATCH `/api/pos/menu/:id/toggle` | IMPLEMENTED | Create/toggle plus generic record CRUD; full UI parity still needs browser QA. |
 | Tables | POST `/api/pos/tables`, PATCH `/api/pos/tables/:id`, POST `/api/pos/tables/transfer` | IMPLEMENTED | Tenant-scoped and version-checked; two-table transfer is atomic. |
 | Ingredients/inventory | POST/PATCH `/api/pos/inventory/ingredients`, POST `/api/pos/inventory/adjust` | IMPLEMENTED | Ingredient CRUD, stock movement and audit event; recipe-linked concurrency covered by Worker tests. |
