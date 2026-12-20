@@ -483,13 +483,13 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
     assert.equal(unverified.status, 403);
     env.DB.exec("UPDATE users SET email_verified_at = ? WHERE id = ?", '2026-12-20T00:00:00.000Z', owner.user.id);
 
-    const partial = await call(env, '/api/payments/settle', { method: 'POST', ...auth, body: requestBody });
+    const partial = await call(env, `/api/pos/orders/${order.orderId}/settle`, { method: 'POST', ...auth, body: { idempotencyKey: requestBody.idempotencyKey, payments: requestBody.payments } });
     assert.equal(partial.status, 200, await partial.clone().text());
     const partialData = await partial.json();
     assert.equal(partialData.paymentStatus, 'PARTIALLY_PAID');
     assert.equal(partialData.paidMinor, 1000);
 
-    const duplicate = await call(env, '/api/payments/settle', { method: 'POST', ...auth, body: requestBody });
+    const duplicate = await call(env, `/api/pos/orders/${order.orderId}/settle`, { method: 'POST', ...auth, body: { idempotencyKey: requestBody.idempotencyKey, payments: requestBody.payments } });
     assert.equal((await duplicate.json()).deduplicated, true);
     const conflict = await call(env, '/api/payments/settle', {
       method: 'POST', ...auth, body: { ...requestBody, payments: [{ method: 'BKASH', amountMinor: 2000, reference: 'TX-002' }] },
@@ -502,9 +502,9 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
     });
     assert.equal(overDigital.status, 400);
 
-    const finalPayment = await call(env, '/api/payments/settle', {
+    const finalPayment = await call(env, '/api/sync', {
       method: 'POST', ...auth,
-      body: { tenantId: owner.business.id, orderId: order.orderId, idempotencyKey: 'settle-key-003', payments: [{ method: 'CASH', amountMinor: 5000 }] },
+      body: { type: 'SETTLE_ORDER', clientUuid: 'settle-queue-003', payload: { orderId: order.orderId, idempotencyKey: 'settle-key-003', payments: [{ method: 'CASH', amountMinor: 5000 }] } },
     });
     assert.equal(finalPayment.status, 200, await finalPayment.clone().text());
     const finalData = await finalPayment.json();
@@ -527,5 +527,47 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
     assert.equal(orderRow.paid_minor, 6000);
     assert.equal(orderRow.change_minor, 500);
     assert.equal(orderRow.payment_status, 'PAID');
+  } finally { env.DB.close(); }
+});
+
+
+test('offline sync replay idempotently creates orders and advances kitchen status', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'sync-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const category = await (await call(env, '/api/pos/categories', { method: 'POST', ...auth, body: { name: 'Snacks' } })).json();
+    const product = await (await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth, body: { name: 'Samosa', categoryId: category.id, sellingPriceMinor: 1200, recipe: [] },
+    })).json();
+    const createPayload = {
+      tenantId: owner.business.id, orderType: 'TAKEAWAY', billDiscountMinor: 0,
+      items: [{ productId: product.id, quantity: 1, addonNames: [], itemDiscountMinor: 0 }],
+    };
+    const created = await call(env, '/api/sync', {
+      method: 'POST', ...auth,
+      body: { type: 'CREATE_ORDER', clientUuid: 'sync-order-001', payload: createPayload },
+    });
+    assert.equal(created.status, 201, await created.clone().text());
+    const createdData = await created.json();
+    const repeatedCreate = await call(env, '/api/sync', {
+      method: 'POST', ...auth,
+      body: { type: 'CREATE_ORDER', clientUuid: 'sync-order-001', payload: createPayload },
+    });
+    const repeatedData = await repeatedCreate.json();
+    assert.equal(repeatedData.orderId, createdData.orderId);
+    assert.equal(repeatedData.deduplicated, true);
+
+    const kitchen = await call(env, '/api/sync', {
+      method: 'POST', ...auth,
+      body: { type: 'UPDATE_KITCHEN_STATUS', clientUuid: 'kds-sync-001', payload: { orderId: createdData.orderId, kitchenStatus: 'PREPARING' } },
+    });
+    assert.equal(kitchen.status, 200);
+    assert.equal((await kitchen.json()).kitchenStatus, 'PREPARING');
+    const repeatedKitchen = await call(env, '/api/sync', {
+      method: 'POST', ...auth,
+      body: { type: 'UPDATE_KITCHEN_STATUS', clientUuid: 'kds-sync-001', payload: { orderId: createdData.orderId, kitchenStatus: 'PREPARING' } },
+    });
+    assert.equal((await repeatedKitchen.json()).deduplicated, true);
   } finally { env.DB.close(); }
 });
