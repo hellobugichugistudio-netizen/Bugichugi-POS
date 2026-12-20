@@ -318,7 +318,9 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       try {
         const queue = await getSyncQueueByTenant(user.tenantId);
         const candidates = queue.filter((q) =>
-          targetClientUuid ? q.clientUuid === targetClientUuid : q.status === 'PENDING' || q.status === 'FAILED'
+          targetClientUuid
+            ? q.clientUuid === targetClientUuid
+            : q.status === 'PENDING' || (q.status === 'FAILED' && (!q.nextRetryAt || Date.parse(q.nextRetryAt) <= Date.now()))
         );
 
         const resolvedOrderIds = new Map<string, string>();
@@ -366,6 +368,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
               ...item,
               status: 'SYNCED',
               lastError: undefined,
+              nextRetryAt: undefined,
               updatedAt: new Date().toISOString(),
             };
             await updateSyncQueueItem(doneItem);
@@ -378,11 +381,14 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
               type: item.type,
               retryCount: item.retryCount + 1,
             });
+            const retryCount = item.retryCount + 1;
+            const retryDelayMs = Math.min(5 * 60 * 1000, 1000 * (2 ** Math.min(retryCount - 1, 8)));
             const failedItem: SyncQueueItem = {
               ...item,
               status: 'FAILED',
-              retryCount: item.retryCount + 1,
+              retryCount,
               lastError: errMsg,
+              nextRetryAt: new Date(Date.now() + retryDelayMs).toISOString(),
               updatedAt: new Date().toISOString(),
             };
             await updateSyncQueueItem(failedItem);
@@ -412,9 +418,24 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
   // Automatically retry pending synchronization when connectivity returns
   useEffect(() => {
-    if (isEffectivelyOnline && syncQueue.some((q) => q.status === 'PENDING')) {
+    if (!isEffectivelyOnline) return;
+    const now = Date.now();
+    const hasDueItems = syncQueue.some((item) =>
+      item.status === 'PENDING' ||
+      (item.status === 'FAILED' && (!item.nextRetryAt || Date.parse(item.nextRetryAt) <= now))
+    );
+    if (hasDueItems) {
       void processSyncQueue();
+      return;
     }
+    const nextRetryAt = syncQueue
+      .filter((item) => item.status === 'FAILED' && item.nextRetryAt)
+      .map((item) => Date.parse(item.nextRetryAt as string))
+      .filter((value) => Number.isFinite(value) && value > now)
+      .sort((a,b) => a-b)[0];
+    if (!nextRetryAt) return;
+    const timer = window.setTimeout(() => { void processSyncQueue(); }, Math.max(0,nextRetryAt-Date.now()));
+    return () => window.clearTimeout(timer);
   }, [isEffectivelyOnline, syncQueue, processSyncQueue]);
 
   const createOrder = useCallback(

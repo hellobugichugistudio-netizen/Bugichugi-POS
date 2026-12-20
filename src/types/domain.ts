@@ -411,6 +411,7 @@ export interface SyncQueueItem {
   status: 'PENDING' | 'SYNCING' | 'FAILED' | 'SYNCED';
   retryCount: number;
   lastError?: string;
+  nextRetryAt?: string;
   createdAt: string;
   updatedAt: string;
 }
