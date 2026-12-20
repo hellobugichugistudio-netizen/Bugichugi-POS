@@ -218,7 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshMe]);
 
   const applyLogin = useCallback(async (response: {
-    user: { id: string; email: string; displayName: string };
+    user: { id: string; email: string; displayName: string; emailVerified?: boolean };
     business: { id: string; name: string; role: string; currency: string; timezone?: string };
     businesses?: Array<{ id: string; name: string; role: string; currency?: string; timezone?: string }>;
   }): Promise<SignInOutcome> => {
@@ -226,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const meResponse: CloudflareMeResponse = {
       user: { ...response.user },
       business: response.business,
+      emailVerified: response.emailVerified,
       businesses,
     };
     const account = mapAccount(meResponse);
