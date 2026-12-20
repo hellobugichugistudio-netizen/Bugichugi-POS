@@ -57,13 +57,31 @@ const readJson = async (request) => {
   try { return await request.json(); } catch { return null; }
 };
 
+const recordAuthAttempt = async (env, key, maximum = 8) => {
+  const keyHash = await sha256(key);
+  const row = await env.DB.prepare(
+    `INSERT INTO auth_rate_limits (key_hash, window_started_at, attempts)
+     VALUES (?, CURRENT_TIMESTAMP, 1)
+     ON CONFLICT(key_hash) DO UPDATE SET
+       attempts = CASE WHEN datetime(auth_rate_limits.window_started_at, '+15 minutes') <= CURRENT_TIMESTAMP THEN 1 ELSE auth_rate_limits.attempts + 1 END,
+       window_started_at = CASE WHEN datetime(auth_rate_limits.window_started_at, '+15 minutes') <= CURRENT_TIMESTAMP THEN CURRENT_TIMESTAMP ELSE auth_rate_limits.window_started_at END
+     RETURNING attempts`
+  ).bind(keyHash).first();
+  return Number(row?.attempts || 0) <= maximum;
+};
+
+const clearAuthAttempts = async (env, key) => {
+  const keyHash = await sha256(key);
+  await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash = ?").bind(keyHash).run();
+};
+
 const authenticate = async (request, env) => {
   const authorization = request.headers.get("Authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   if (!token) return null;
   const tokenHash = await sha256(token);
   const session = await env.DB.prepare(
-    `SELECT s.user_id, s.expires_at, u.email, u.display_name
+    `SELECT s.user_id, s.expires_at, u.email, u.display_name, u.phone, u.created_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND u.status = 'active'`
   ).bind(tokenHash).first();
@@ -114,8 +132,12 @@ export default {
         const displayName = String(body?.displayName || "").trim();
         const businessName = String(body?.businessName || "").trim();
         const businessType = String(body?.businessType || "general").trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 10 || !displayName || !businessName) {
-          return respond(request, env, { error: "Valid email, 10-character password, name and business name are required." }, 400);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12 || password.length > 128 || !displayName || displayName.length > 100 || !businessName || businessName.length > 120) {
+          return respond(request, env, { error: "Valid email, 12-character password, name and business name are required." }, 400);
+        }
+        const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+        if (!(await recordAuthAttempt(env, `register:${clientIp}`, 3))) {
+          return respond(request, env, { error: "Registration is temporarily rate limited." }, 429);
         }
         const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
         if (existing) return respond(request, env, { error: "An account with this email already exists." }, 409);
@@ -125,7 +147,7 @@ export default {
         const token = makeToken();
         const tokenHash = await sha256(token);
         const encodedPassword = await passwordHash(password);
-        const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
         await env.DB.batch([
           env.DB.prepare("INSERT INTO users (id,email,password_hash,display_name) VALUES (?,?,?,?)")
@@ -150,6 +172,11 @@ export default {
         const body = await readJson(request);
         const email = String(body?.email || "").trim().toLowerCase();
         const password = String(body?.password || "");
+        const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+        const attemptKey = `login:${clientIp}:${email.slice(0, 254)}`;
+        if (!(await recordAuthAttempt(env, attemptKey, 8))) {
+          return respond(request, env, { error: "Too many sign-in attempts. Try again later." }, 429);
+        }
         const user = await env.DB.prepare(
           "SELECT id,email,password_hash,display_name,status FROM users WHERE email = ?"
         ).bind(email).first();
@@ -164,9 +191,10 @@ export default {
         ).bind(user.id).all();
         if (!memberships.results?.length) return respond(request, env, { error: "No business workspace is assigned." }, 403);
 
+        await clearAuthAttempts(env, attemptKey);
         const token = makeToken();
         const tokenHash = await sha256(token);
-        const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
         await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)")
           .bind(tokenHash, user.id, expiresAt).run();
         const business = memberships.results[0];
@@ -182,9 +210,68 @@ export default {
         const actor = await requireAuth(request, env);
         if (!actor) return respond(request, env, { error: "Authentication required." }, 401);
 
+        if (request.method === "POST" && path === "/api/auth/refresh") {
+          const token = makeToken();
+          const tokenHash = await sha256(token);
+          const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+          const result = await env.DB.prepare(
+            "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = CURRENT_TIMESTAMP WHERE token_hash = ? AND revoked_at IS NULL"
+          ).bind(tokenHash, expiresAt, actor.tokenHash).run();
+          if (!result.success) return respond(request, env, { error: "Session refresh failed." }, 401);
+          return respond(request, env, { token, expiresAt });
+        }
+
+        if (request.method === "POST" && path === "/api/auth/password/change") {
+          const body = await readJson(request);
+          const currentPassword = String(body?.currentPassword || "");
+          const newPassword = String(body?.newPassword || "");
+          if (newPassword.length < 12 || newPassword.length > 128) return respond(request, env, { error: "New password must be between 12 and 128 characters." }, 400);
+          const current = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ? AND status = 'active'").bind(actor.user_id).first();
+          if (!current || !(await verifyPassword(currentPassword, current.password_hash))) return respond(request, env, { error: "Current password is incorrect." }, 401);
+          const nextHash = await passwordHash(newPassword);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE users SET password_hash = ?, password_changed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(nextHash, actor.user_id),
+            env.DB.prepare("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND token_hash != ? AND revoked_at IS NULL").bind(actor.user_id, actor.tokenHash),
+          ]);
+          return respond(request, env, { ok: true, message: "Password updated. Other sessions have been revoked." });
+        }
+
+        if (request.method === "POST" && path === "/api/auth/password/recovery") {
+          return respond(request, env, { error: "Password recovery delivery is not configured. Contact the workspace administrator." }, 503);
+        }
+
+        if (request.method === "GET" && path === "/api/workspaces") {
+          return respond(request, env, {
+            workspaces: actor.memberships.map((item) => ({ id: item.business_id, name: item.business_name, role: item.role, currency: item.currency, timezone: item.timezone })),
+            activeWorkspaceId: actor.business_id,
+          });
+        }
+
+        if (request.method === "POST" && path === "/api/workspaces/select") {
+          const body = await readJson(request);
+          const businessId = String(body?.businessId || "").trim();
+          const selected = actor.memberships.find((item) => item.business_id === businessId);
+          if (!selected) return respond(request, env, { error: "Workspace not found or access denied." }, 403);
+          return respond(request, env, { workspace: { id: selected.business_id, name: selected.business_name, role: selected.role, currency: selected.currency, timezone: selected.timezone } });
+        }
+
+        if (request.method === "POST" && path === "/api/workspaces") {
+          const body = await readJson(request);
+          const name = String(body?.name || "").trim();
+          const businessType = String(body?.businessType || "general").trim().slice(0, 60);
+          if (!name || name.length > 120) return respond(request, env, { error: "Workspace name must be between 1 and 120 characters." }, 400);
+          const businessId = makeId();
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id) VALUES (?,?,?,?)").bind(businessId, name, businessType, actor.user_id),
+            env.DB.prepare("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?,'owner')").bind(businessId, actor.user_id),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'workspace.created','business',?)").bind(makeId(), businessId, actor.user_id, businessId),
+          ]);
+          return respond(request, env, { workspace: { id: businessId, name, role: "owner", currency: "BDT", timezone: "Asia/Dhaka" } }, 201);
+        }
+
         if (request.method === "GET" && path === "/api/auth/me") {
           return respond(request, env, {
-            user: { id: actor.user_id, email: actor.email, displayName: actor.display_name },
+            user: { id: actor.user_id, email: actor.email, displayName: actor.display_name, phone: actor.phone || "", createdAt: actor.created_at },
             business: { id: actor.business_id, name: actor.business_name, role: actor.role, currency: actor.currency, timezone: actor.timezone },
             businesses: actor.memberships.map((item) => ({ id: item.business_id, name: item.business_name, role: item.role })),
           });

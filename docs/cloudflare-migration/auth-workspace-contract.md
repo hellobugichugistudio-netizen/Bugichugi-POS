@@ -1,0 +1,33 @@
+# Cloudflare Authentication & Workspace Contract (Phase 1)
+
+Status: **PARTIAL**. This contract is the migration target; the frontend is not yet switched from Firebase.
+
+## Authentication
+
+- `POST /api/auth/login` — `{ email, password }`; returns a 7-day bearer token, user, primary workspace and workspace list.
+- `POST /api/auth/register` — closed unless `ALLOW_PUBLIC_REGISTRATION=true`. It remains disabled in staging. Passwords must be 12–128 characters.
+- `GET /api/auth/me` — current user and current workspace membership.
+- `POST /api/auth/refresh` — rotates the bearer token and extends its 7-day expiry. Clients must replace the in-memory token immediately.
+- `POST /api/auth/logout` — revokes the current session.
+- `POST /api/auth/password/change` — `{ currentPassword, newPassword }`; updates the password and revokes other sessions.
+- `POST /api/auth/password/recovery` — intentionally returns 503 until a verified email-delivery provider and recovery workflow are configured. No recovery token is disclosed.
+
+Bearer tokens are random 256-bit values; only SHA-256 token hashes are stored in D1. Passwords use PBKDF2-SHA-256 with per-password random salt. The existing iteration count remains subject to staging CPU benchmarking before wider rollout. Login and registration attempts use hashed IP/email keys in D1 with a 15-minute window.
+
+## Workspace contract
+
+- `GET /api/workspaces` — returns only workspaces for which the authenticated user has a membership.
+- `POST /api/workspaces` — creates a workspace owned by the current user.
+- `POST /api/workspaces/select` — `{ businessId }`; validates membership and returns the selected workspace.
+- Subsequent requests send `X-Business-ID: <workspace-id>`. The Worker resolves that ID against the authenticated user's memberships; an unassigned ID is rejected.
+
+Stored membership roles remain `owner`, `admin`, `manager`, `cashier`, and `staff`. The existing frontend's `KITCHEN_STAFF` role maps to the least-privileged `staff` membership until the complete role matrix is migrated and regression-tested. No client-supplied tenant ID is trusted for authorization.
+
+## Security and rollout limitations
+
+- Public registration remains disabled.
+- Password recovery is blocked pending an email delivery provider.
+- Google sign-in remains in the existing Firebase frontend until OAuth migration is implemented and tested in Phase 7; it has not been silently removed.
+- Invitation records are provisioned in the schema, but issue/accept endpoints and email delivery are not yet implemented.
+- This phase does not migrate POS CRUD, bootstrap, orders, settlement, offline replay, or frontend auth.
+- Do not deploy until D1 migration and Worker tests pass in isolated staging.

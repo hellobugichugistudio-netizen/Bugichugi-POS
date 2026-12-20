@@ -57,3 +57,23 @@ test('preflight only allows the configured preview origin', async () => {
   assert.equal(blocked.status, 204);
   assert.equal(blocked.headers.get('access-control-allow-origin'), null);
 });
+
+
+test('workspace and session-management endpoints require authentication', async () => {
+  for (const path of ['/api/workspaces', '/api/auth/refresh', '/api/auth/password/change']) {
+    const method = path === '/api/workspaces' ? 'GET' : 'POST';
+    const response = await worker.fetch(new Request(`https://api.test${path}`, {
+      method, headers: { 'content-type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify({}),
+    }), makeEnv());
+    assert.equal(response.status, 401, path);
+  }
+});
+
+test('password recovery is not exposed without an authenticated session', async () => {
+  const response = await worker.fetch(new Request('https://api.test/api/auth/password/recovery', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'demo@example.com' }),
+  }), makeEnv());
+  assert.equal(response.status, 401);
+});
