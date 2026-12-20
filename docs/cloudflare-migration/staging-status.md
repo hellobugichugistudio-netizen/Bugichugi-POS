@@ -14,30 +14,30 @@ Last updated: 2026-12-20
 
 ## Deployed backend
 
-- Latest Worker deployment ID: `cde60e03912a44248cef069c179c007b`.
+- Latest Worker deployment ID: `7e0123e439774dfdb015eb793c8b0255`.
 - Deployment uses the existing D1 binding and preview CORS allowlist.
-- Deployed routes include auth/workspaces, bootstrap, generic tenant-scoped records, menu/categories/tables, atomic table transfer, ingredient CRUD/adjustment, suppliers and supplier payments, purchase order create/receive/return, order creation, kitchen status, sync replay, manual settlement, payment history, and refund/void.
+- Deployed routes include auth/workspaces, bootstrap, generic tenant-scoped records, menu/categories/tables, atomic table transfer, ingredient CRUD/adjustment, suppliers and supplier payments, purchase order create/receive/return, staff invitations and membership management, order creation, kitchen status, sync replay, manual settlement, payment history, and refund/void.
 - Password hashes use salted PBKDF2-SHA-256; digest comparison is constant-time and iteration parsing is bounded.
 - Inactive memberships are excluded from login workspace lists and request authentication.
 - Refund/void reverses frozen order stock deductions when requested and releases the dining table; it does not mutate the payment ledger, matching the existing Firebase refund flow.
 
 ## D1 state
 
-- Migrations `0001` through `0007` are applied.
+- Migrations `0001` through `0008` are applied.
 - The database contains no imported Firebase records.
 - The last verified counts before synthetic test setup were: users 0, businesses 0, orders 0, payment ledger 0, sessions 0.
 - Automated Worker integration tests use isolated in-memory SQLite databases, not the staging D1.
 
 ## Verification
 
-- Worker API + SQLite integration tests: 21 passed, 0 failed in the run for commit `2212f23eafb61bc7dc807c2a39f0f82563461860`.
+- Worker API + SQLite integration tests: 22 passed, 0 failed in the run for commit `4b9b36567900b77ff5bf1dac8616d24cd525b9b1`.
 - Staging smoke workflow passed on the same commit, but that smoke run preceded deployment `cde60e03912a44248cef069c179c007b`; a post-deployment smoke run is required.
 - Existing POS Quality Checks and Bugichugi POS CI passed on commit `382a2b6de1a319ba2fd0fa58dbc03ddc5ee5db58`. Newer changes require their own CI completion.
 - Pages preview builds from the migration branch, but its current frontend still uses Firebase Auth. It is not an accepted Cloudflare-native POS preview.
 
 ## Remaining blockers
 
-- Google OAuth / email verification, email recovery delivery and invitation endpoints.
+- Google OAuth / email verification and email recovery delivery. Staff invitation create/revoke/accept APIs exist; invitations require manually sharing a one-time token because no email delivery provider is configured.
 - PBKDF2 CPU profiling on a real Workers Free invocation (10 ms CPU limit).
 - Remaining POS domain workflows and full route-equivalence regression coverage.
 - Frontend AuthContext/PosContext/service cutover from Firebase to Cloudflare.

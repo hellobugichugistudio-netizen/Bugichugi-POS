@@ -32,3 +32,13 @@ Stored membership roles remain `owner`, `admin`, `manager`, `cashier`, and `staf
 - Invitation records are provisioned in the schema, but issue/accept endpoints and email delivery are not yet implemented.
 - This phase does not migrate POS CRUD, bootstrap, orders, settlement, offline replay, or frontend auth.
 - Do not deploy until D1 migration and Worker tests pass in isolated staging.
+
+
+## Staff invitations
+
+- `POST /api/pos/staff` creates a seven-day, tenant-scoped invitation for manager, cashier, kitchen staff, or (primary owner only) another owner.
+- The D1 table stores only a SHA-256 token hash. The raw one-time invitation token is returned once for the owner/admin to share manually.
+- `POST /api/workspaces/invitations/accept` requires an authenticated account with a verified email matching the invitation. The membership insert and invitation acceptance are performed in a D1 batch.
+- `PATCH /api/pos/staff/:id` can revoke a pending invitation or update an existing membership role/active state. The primary owner cannot be deactivated.
+- Kitchen staff maps to the least-privileged D1 role `staff`; the API serializes it back as `KITCHEN_STAFF`.
+- No invitation email is sent automatically. Email verification is currently blocked until the staging Google OAuth / verification flow is configured.
