@@ -636,3 +636,20 @@ test('inventory adjustments and table transfers are tenant-scoped, audited and a
     assert.equal(unavailable.status, 409);
   } finally { env.DB.close(); }
 });
+
+
+test('inactive workspace memberships are rejected before tenant-scoped handlers run', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'active-owner@example.com');
+    const other = await createAccount(env, 'inactive-member@example.com');
+    env.DB.exec(
+      "INSERT INTO memberships (business_id,user_id,role,is_active) VALUES (?,?,?,0)",
+      owner.business.id, other.user.id, 'cashier',
+    );
+    const response = await call(env, '/api/pos/bootstrap', {
+      token: other.token, businessId: owner.business.id,
+    });
+    assert.equal(response.status, 401);
+  } finally { env.DB.close(); }
+});
