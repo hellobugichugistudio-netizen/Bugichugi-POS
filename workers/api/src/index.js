@@ -902,11 +902,11 @@ const handleRequest = async (request, env) => {
           ];
           for (const ledger of ledgerWrites) {
             statements.push(env.DB.prepare(
-              "INSERT INTO payment_ledger (id,business_id,order_id,amount_minor,currency,payment_method,status,idempotency_key,reference,created_by,applied_minor,change_minor,verification_status,recorded_by_name,source,settlement_key,payment_index) SELECT ?,?,?,?,?,?,'manual_recorded',?,?,?,?,?,?,?,'CLOUDFLARE_WORKER',?,? WHERE EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
+              "INSERT INTO payment_ledger (id,business_id,order_id,amount_minor,currency,payment_method,status,idempotency_key,reference,created_by,applied_minor,change_minor,verification_status,recorded_by_name,source,settlement_key,payment_index,created_at) SELECT ?,?,?,?,?,?,'manual_recorded',?,?,?,?,?,?,?,'CLOUDFLARE_WORKER',?,?,? WHERE EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key = ? AND batch_id = ?)"
             ).bind(
               ledger.id,actor.business_id,orderId,ledger.amountMinor,String(orderRow.currency || "BDT"),ledger.method,
               ledger.ledgerIdempotencyKey,ledger.reference,actor.user_id,ledger.appliedMinor,ledger.changeMinor,"MANUAL_RECORDED",actorName,
-              idempotencyKey,ledger.paymentIndex,idempotencyKey,batchId
+              idempotencyKey,ledger.paymentIndex,nowIso,idempotencyKey,batchId
             ));
           }
           if (shouldAwardLoyalty && customerId) {
@@ -958,7 +958,7 @@ const handleRequest = async (request, env) => {
         if (request.method === "GET" && orderPaymentsMatch) {
           if (!["owner","manager","cashier"].includes(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const rows = await env.DB.prepare(
-            "SELECT id,order_id,amount_minor,applied_minor,change_minor,currency,payment_method,status,reference,verification_status,recorded_by_name,created_at FROM payment_ledger WHERE business_id = ? AND order_id = ? ORDER BY created_at ASC,id ASC"
+            "SELECT id,order_id,amount_minor,applied_minor,change_minor,currency,payment_method,status,reference,verification_status,recorded_by_name,created_at FROM payment_ledger WHERE business_id = ? AND order_id = ? ORDER BY created_at ASC,settlement_key ASC,payment_index ASC,id ASC"
           ).bind(actor.business_id,orderPaymentsMatch[1]).all();
           return respond(request, env, { payments: (rows.results || []).map((row) => ({
             id: row.id, orderId: row.order_id, amountMinor: row.amount_minor, appliedMinor: row.applied_minor,
