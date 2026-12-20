@@ -1075,3 +1075,42 @@ test('catalog backup and restore remain tenant-scoped and never modify orders or
     assert.equal(Number(paymentCount.count), 0);
   } finally { env.DB.close(); }
 });
+
+
+test('POS bootstrap includes tenant settings, discounts, taxes and only the current user preferences', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'bootstrap-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const records = [
+      ['businessProfiles', 'primary', { displayName: 'Workspace Profile' }],
+      ['businessCategories', 'business_cat_1', { name: 'Dine In' }],
+      ['catalogCategories', 'catalog_cat_1', { name: 'Hot Drinks' }],
+      ['catalogItems', 'catalog_item_1', { name: 'Tea' }],
+      ['customFieldDefinitions', 'custom_field_1', { label: 'Table Reference' }],
+      ['discounts', 'discount_1', { name: 'Lunch Discount', amountMinor: 100 }],
+      ['taxes', 'tax_1', { name: 'VAT', rateBps: 500 }],
+      ['userPreferences', 'prefs_owner', { userId: owner.user.id, density: 'compact' }],
+      ['userPreferences', 'prefs_other', { userId: 'another-user', density: 'comfortable' }],
+    ];
+    for (const [type, id, data] of records) {
+      const response = await call(env, '/api/records', {
+        method: 'POST', ...auth, body: { type, id, data },
+      });
+      assert.equal(response.status, 201, `${type}: ${await response.clone().text()}`);
+    }
+
+    const response = await call(env, '/api/pos/bootstrap', auth);
+    assert.equal(response.status, 200);
+    const snapshot = await response.json();
+    assert.equal(snapshot.businessProfiles.some(item => item.id === 'primary'), true);
+    assert.equal(snapshot.businessCategories.some(item => item.id === 'business_cat_1'), true);
+    assert.equal(snapshot.catalogCategories.some(item => item.id === 'catalog_cat_1'), true);
+    assert.equal(snapshot.catalogItems.some(item => item.id === 'catalog_item_1'), true);
+    assert.equal(snapshot.customFieldDefinitions.some(item => item.id === 'custom_field_1'), true);
+    assert.equal(snapshot.discounts.some(item => item.id === 'discount_1'), true);
+    assert.equal(snapshot.taxes.some(item => item.id === 'tax_1'), true);
+    assert.equal(snapshot.userPreferences.some(item => item.id === 'prefs_owner'), true);
+    assert.equal(snapshot.userPreferences.some(item => item.id === 'prefs_other'), false);
+  } finally { env.DB.close(); }
+});
