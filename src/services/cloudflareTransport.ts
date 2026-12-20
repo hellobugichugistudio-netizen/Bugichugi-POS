@@ -40,8 +40,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export function registerCloudflareTransport(): void {
-  registerApiTransport(async <T,>(path: string, options: RequestInit, _sessionUser: UserAccount | null) => {
-    return request<T>(`/api${path.startsWith('/') ? path : `/${path}`}`, options);
+  registerApiTransport(async <T,>(path: string, options: RequestInit, sessionUser: UserAccount | null) => {
+    const headers = new Headers(options.headers);
+    if (sessionUser?.tenantId) headers.set('X-Business-ID', sessionUser.tenantId);
+    return request<T>(`/api${path.startsWith('/') ? path : `/${path}`}`, { ...options, headers });
   });
 }
 
@@ -72,6 +74,31 @@ export async function cloudflareRegister(input: {
 export async function cloudflareMe<T>(): Promise<T> {
   return request<T>('/api/auth/me');
 }
+
+export async function cloudflareGoogleLogin(input: {
+  credential: string;
+  nonce: string;
+  emailHint?: string;
+}): Promise<CloudflareAuthResponse> {
+  const result = await request<CloudflareAuthResponse>('/api/auth/google', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  setAuthToken(result.token);
+  return result;
+}
+
+export async function cloudflareHealth(): Promise<{ ok: boolean; service?: string }> {
+  return request<{ ok: boolean; service?: string }>('/health');
+}
+
+export async function cloudflareSelectWorkspace(businessId: string): Promise<void> {
+  await request('/api/workspaces/select', {
+    method: 'POST',
+    body: JSON.stringify({ businessId }),
+  });
+}
+
 
 export async function cloudflareLogout(): Promise<void> {
   try {
