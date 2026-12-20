@@ -653,3 +653,60 @@ test('inactive workspace memberships are rejected before tenant-scoped handlers 
     assert.equal(response.status, 401);
   } finally { env.DB.close(); }
 });
+
+
+test('supplier payment and purchase order receive/return update stock, balances and audit atomically', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'purchase-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const ingredient = await (await call(env, '/api/pos/inventory/ingredients', {
+      method: 'POST', ...auth, body: { name: 'Rice', unit: 'kg', currentStock: 5, minStockLevel: 1, costPerUnitMinor: 10000 },
+    })).json();
+    const supplier = await (await call(env, '/api/pos/suppliers', {
+      method: 'POST', ...auth, body: { name: 'Rice Supplier' },
+    })).json();
+    const purchase = await call(env, '/api/pos/purchase-orders', {
+      method: 'POST', ...auth,
+      body: { supplierId: supplier.id, items: [{ ingredientId: ingredient.id, quantity: 2, unitCostMinor: 500 }] },
+    });
+    assert.equal(purchase.status, 201, await purchase.clone().text());
+    const po = await purchase.json();
+    assert.equal(po.totalMinor, 1000);
+
+    const received = await call(env, `/api/pos/purchase-orders/${po.id}/receive`, { method: 'POST', ...auth });
+    assert.equal(received.status, 200, await received.clone().text());
+    assert.equal((await received.json()).status, 'RECEIVED');
+    const duplicateReceive = await call(env, `/api/pos/purchase-orders/${po.id}/receive`, { method: 'POST', ...auth });
+    assert.equal(duplicateReceive.status, 409);
+
+    let ingredientRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id,ingredient.id).first();
+    assert.equal(JSON.parse(ingredientRow.data_json).currentStock, 7);
+    let supplierRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?")
+      .bind(owner.business.id,supplier.id).first();
+    assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor, 1000);
+
+    const supplierPayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
+      method: 'POST', ...auth, body: { amountMinor: 400 },
+    });
+    assert.equal(supplierPayment.status, 200);
+    assert.equal((await supplierPayment.json()).outstandingBalanceMinor, 600);
+
+    const returned = await call(env, `/api/pos/purchase-orders/${po.id}/return`, { method: 'POST', ...auth });
+    assert.equal(returned.status, 200, await returned.clone().text());
+    assert.equal((await returned.json()).status, 'RETURNED');
+    const duplicateReturn = await call(env, `/api/pos/purchase-orders/${po.id}/return`, { method: 'POST', ...auth });
+    assert.equal(duplicateReturn.status, 409);
+
+    ingredientRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id,ingredient.id).first();
+    assert.equal(JSON.parse(ingredientRow.data_json).currentStock, 5);
+    supplierRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?")
+      .bind(owner.business.id,supplier.id).first();
+    assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor, 0);
+    const movements = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='movements'")
+      .bind(owner.business.id).first();
+    assert.equal(Number(movements.count), 2);
+  } finally { env.DB.close(); }
+});
