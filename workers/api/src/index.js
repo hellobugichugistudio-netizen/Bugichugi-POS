@@ -247,8 +247,7 @@ const requireAuth = async (request, env) => {
   return actor;
 };
 
-export default {
-  async fetch(request, env) {
+const handleRequest = async (request, env) => {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const cors = getCorsHeaders(request, env);
@@ -352,6 +351,52 @@ export default {
       if (path.startsWith("/api/")) {
         const actor = await requireAuth(request, env);
         if (!actor) return respond(request, env, { error: "Authentication required." }, 401);
+
+        const forwardInternal = async (targetPath, method, payload) => {
+          const headers = new Headers(request.headers);
+          headers.delete("content-length");
+          headers.set("content-type","application/json");
+          const internalRequest = new Request(new URL(targetPath,request.url),{
+            method,headers,body:JSON.stringify(payload),
+          });
+          return handleRequest(internalRequest,env);
+        };
+
+        if (request.method === "POST" && path === "/api/sync") {
+          const body = await readJson(request);
+          const payload = body?.payload && typeof body.payload === "object" ? body.payload : {};
+          const clientUuid = String(body?.clientUuid || "").trim();
+          if (!/^[A-Za-z0-9_-]{3,128}$/.test(clientUuid)) return respond(request, env, { error: "A valid sync clientUuid is required." }, 400);
+          if (payload.tenantId && String(payload.tenantId) !== actor.business_id) return respond(request, env, { error: "Sync payload tenant does not match the active workspace." }, 403);
+          if (body.type === "CREATE_ORDER") {
+            return forwardInternal("/api/pos/orders","POST",{ ...payload, clientUuid });
+          }
+          if (body.type === "UPDATE_KITCHEN_STATUS") {
+            const orderId = String(payload.orderId || "").trim();
+            if (!orderId) return respond(request, env, { error: "Kitchen sync orderId is required." }, 400);
+            return forwardInternal(`/api/pos/orders/${encodeURIComponent(orderId)}/kitchen-status`,"PATCH",{
+              kitchenStatus: payload.kitchenStatus, clientUuid,
+            });
+          }
+          if (body.type === "SETTLE_ORDER") {
+            const orderId = String(payload.orderId || "").trim();
+            const idempotencyKey = String(payload.idempotencyKey || clientUuid).trim();
+            return forwardInternal("/api/payments/settle","POST",{
+              tenantId: actor.business_id, orderId, idempotencyKey,
+              payments: payload.payments, holdOpen: Boolean(payload.holdOpen),
+            });
+          }
+          return respond(request, env, { error: "Unsupported offline sync operation." }, 400);
+        }
+
+        const settleAlias = path.match(/^\/api\/pos\/orders\/([^/]+)\/settle$/);
+        if (settleAlias && request.method === "POST") {
+          const body = await readJson(request);
+          return forwardInternal("/api/payments/settle","POST",{
+            tenantId: actor.business_id, orderId: settleAlias[1],
+            idempotencyKey: body?.idempotencyKey, payments: body?.payments, holdOpen: Boolean(body?.holdOpen),
+          });
+        }
 
         if (request.method === "POST" && path === "/api/auth/refresh") {
           const token = makeToken();
@@ -1244,6 +1289,16 @@ export default {
             return respond(request, env, { error: "Only managers and kitchen staff can update kitchen status." }, 403);
           }
           const body = await readJson(request);
+          const idempotencyKey = typeof body?.clientUuid === "string" ? body.clientUuid.trim() : "";
+          if (idempotencyKey && !/^[A-Za-z0-9_-]{3,128}$/.test(idempotencyKey)) return respond(request, env, { error: "Invalid kitchen sync idempotency key." }, 400);
+          if (idempotencyKey) {
+            const prior = await env.DB.prepare("SELECT business_id,operation_type,result_json FROM sync_operations WHERE idempotency_key = ?").bind(idempotencyKey).first();
+            if (prior) {
+              if (prior.business_id !== actor.business_id || prior.operation_type !== "UPDATE_KITCHEN_STATUS") return respond(request, env, { error: "Kitchen sync idempotency key is already used." }, 409);
+              let saved = {}; try { saved = JSON.parse(prior.result_json); } catch { saved = {}; }
+              return respond(request, env, { ...saved, deduplicated: true });
+            }
+          }
           const nextStatus = String(body?.kitchenStatus || "").toUpperCase();
           if (!["PENDING","PREPARING","READY","SERVED","CANCELLED"].includes(nextStatus)) {
             return respond(request, env, { error: "Invalid kitchen status." }, 400);
@@ -1267,12 +1322,17 @@ export default {
           if (String(current.status).toLowerCase() === "cancelled" && nextStatus !== "CANCELLED") {
             return respond(request, env, { error: "Cancelled orders cannot return to the kitchen queue." }, 409);
           }
-          const results = await env.DB.batch([
+          const statements = [
             env.DB.prepare("UPDATE orders SET kitchen_status = ?, payload_json = json_set(payload_json, '$.kitchenStatus', ?), updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND id = ? AND kitchen_status = ?")
               .bind(nextStatus,nextStatus,actor.business_id,orderId,currentStatus),
-            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'order.kitchen_status.updated','order',?,? WHERE changes() > 0")
-              .bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({ from: currentStatus, to: nextStatus })),
-          ]);
+          ];
+          if (idempotencyKey) {
+            statements.push(env.DB.prepare("INSERT INTO sync_operations (idempotency_key,business_id,operation_type,result_json) SELECT ?,?,'UPDATE_KITCHEN_STATUS',? WHERE changes() > 0")
+              .bind(idempotencyKey,actor.business_id,JSON.stringify({ ok: true, kitchenStatus: nextStatus })));
+          }
+          statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'order.kitchen_status.updated','order',?,? WHERE changes() > 0")
+            .bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({ from: currentStatus, to: nextStatus })));
+          const results = await env.DB.batch(statements);
           if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Order kitchen status changed concurrently. Refresh and retry." }, 409);
           return respond(request, env, { ok: true, deduplicated: false, kitchenStatus: nextStatus });
         }
@@ -1464,5 +1524,6 @@ export default {
     } catch (error) {
       return respond(request, env, { error: env.DEBUG_ERRORS === "true" ? String(error?.message || error) : "Internal server error.", requestId: crypto.randomUUID() }, 500);
     }
-  },
 };
+
+export default { fetch: handleRequest };
