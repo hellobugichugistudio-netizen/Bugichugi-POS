@@ -4,42 +4,71 @@ Last updated: 2026-12-20
 
 ## Scope and safety
 
-- Work branch: `migration/cloudflare-clean-staging`.
-- Production branch, production Worker, production Firebase project and production data were not changed.
+- Active branch: `migration/cloudflare-clean-staging`.
+- Production Worker `bugchugipos`, production Firebase project `gen-lang-client-0999744249`, production Pages project/configuration and production data were not modified.
+- Preview Pages project: `bugichugi-pos-preview`. Its preview branch filter is restricted to this migration branch and its own production deployments are disabled. The preview project's production environment values were preserved unchanged.
 - Clean staging D1: `bugichugi-pos-clean-staging` (`3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`).
-- Staging Worker: `bugichugi-pos-clean-staging-api`.
-- Public registration remains disabled (`ALLOW_PUBLIC_REGISTRATION=false`). A separate one-time staging bootstrap is available only when the `STAGING_BOOTSTRAP_TOKEN` Worker secret is configured.
-- Workers Traces remain disabled; existing observability/log settings were preserved.
+- Staging Worker: `bugichugi-pos-clean-staging-api`, version 13, deployment ID `b7a6d220-7003-4050-9cf8-b1bd372b7f95`.
+- Pages preview alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
+- Preview build variables: `VITE_CLOUDFLARE_API_URL` points to the same-origin preview alias; Pages Function runtime variable `CLOUDFLARE_API_URL` points to the staging Worker. The old `VITE_FIREBASE_ENV` preview variable was removed.
+- `ALLOW_PUBLIC_REGISTRATION=false` remains set on the Worker.
+- `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID`, and `STAGING_BOOTSTRAP_TOKEN` are not configured yet.
+- Workers Traces remain disabled; previous logs/observability settings were preserved.
 - No R2, paid upgrade, Firebase Blaze upgrade or billing activation.
 
-## Deployed backend
+## Staging architecture
 
-- Latest Worker deployment ID: `4648dff923f2457da772b367c8db91de`.
-- Deployment uses the existing D1 binding and preview CORS allowlist.
-- Deployed routes include auth/workspaces, bootstrap, generic tenant-scoped records, menu/categories/tables, atomic table transfer, ingredient CRUD/adjustment, suppliers and supplier payments, purchase order create/receive/return, staff invitations, membership management, one-time private staging bootstrap, order creation, kitchen status, sync replay, manual settlement, payment history, and refund/void.
-- Password hashes use salted PBKDF2-SHA-256; digest comparison is constant-time and iteration parsing is bounded.
-- Inactive memberships are excluded from login workspace lists and request authentication.
-- Refund/void reverses frozen order stock deductions when requested and releases the dining table; it does not mutate the payment ledger, matching the existing Firebase refund flow.
+- Cloudflare Pages hosts the frontend.
+- Pages Function `functions/api/[[path]].ts` proxies `/api/*` to the staging Worker, keeping browser cookies same-origin.
+- Worker uses the existing D1 binding.
+- Browser sessions use Secure, HttpOnly, SameSite=Lax cookies; raw tokens are not returned to browser-origin requests.
+- IndexedDB stores remain intact: `catalog_snapshots`, `local_orders`, `sync_queue`.
+- No Firebase data was imported.
 
 ## D1 state
 
-- Migrations `0001` through `0009` are applied. The invitation-role migration was applied to staging D1 without creating user, business or invitation rows.
-- The database contains no imported Firebase records.
-- The last verified counts before synthetic test setup were: users 0, businesses 0, orders 0, payment ledger 0, sessions 0.
+- Migrations `0001` through `0009` are applied.
+- Last live query: users 0, businesses 0, orders 0, payment ledger 0, sessions 0, invitations 0, OIDC nonces 5.
+- The five OIDC nonce rows were created by read-only preview smoke tests; they contain only short-lived challenge hashes and expire after five minutes. No customer, business, order or payment data exists in staging.
 - Automated Worker integration tests use isolated in-memory SQLite databases, not the staging D1.
 
 ## Verification
 
-- Worker API + SQLite integration tests: 25 passed, 0 failed in the run for commit `ad396404108dd856c8071d8a88c3f68c546f3bec`.
-- Staging smoke workflow passed on the same commit, but that smoke run preceded deployment `cde60e03912a44248cef069c179c007b`; the latest smoke run preceded Worker deployment `4648dff923f2457da772b367c8db91de`; a post-deployment smoke run is required.
-- Existing POS Quality Checks and Bugichugi POS CI passed on commit `382a2b6de1a319ba2fd0fa58dbc03ddc5ee5db58`. Newer changes require their own CI completion.
-- Pages preview builds from the migration branch, but its current frontend still uses Firebase Auth. It is not an accepted Cloudflare-native POS preview.
+- Worker API + SQLite integration tests: **27 passed, 0 failed** on commit `3f21f8600e36e19adc0acce02edd4d3799784249`.
+- Staging smoke passed on the same commit: Worker health/D1 binding, same-origin Pages proxy, unauthenticated access rejection, settlement auth gate, public-registration disabled, preview CORS.
+- Pages Proxy Smoke passed on the same commit: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
+- Pages preview deployment `6f003e64-9834-42e0-9bf0-797413a7dc27` completed successfully for commit `81fc7b6ca97ec461540294d31809e53b4965f8c0`.
+- Cloud Functions TypeScript check passed on the latest CI run. Full frontend lint/test/build and the new runtime dependency scan are still running; do not treat the full CI gate as passed yet.
+- Authenticated browser E2E is blocked until staging Google OAuth and first-owner bootstrap configuration are supplied.
 
-## Remaining blockers
+## Phase status
 
-- Google OAuth verification code is implemented and tested, but the staging OAuth client ID is not configured yet; email recovery delivery is also unavailable. Staff invitation create/revoke/accept APIs exist; invitations require manually sharing a one-time token because no email delivery provider is configured.
-- PBKDF2 CPU profiling on a real Workers Free invocation (10 ms CPU limit).
-- Remaining POS domain workflows and full route-equivalence regression coverage.
-- Frontend AuthContext/PosContext/service cutover from Firebase to Cloudflare.
-- Pages preview API environment variable and end-to-end authenticated browser QA.
-- Settlement identity gate: the Worker requires verified email; no Cloudflare-native verification flow is configured yet.
+| Phase | Status | Evidence / remaining work |
+|---|---|---|
+| 1. Auth & workspace | PARTIAL | Worker email/password, Google OIDC verifier, nonce, HttpOnly cookie sessions, workspace RBAC/invitations and private bootstrap exist. Missing staging OAuth client ID and bootstrap secret; recovery email delivery and real Workers Free CPU profiling remain. |
+| 2. POS bootstrap | COMPLETE (API) | Tenant-filtered `GET /api/pos/bootstrap`, empty-workspace response and membership isolation are covered by Worker tests. Browser initialization still awaits Phase 7/8 acceptance. |
+| 3. CRUD APIs | PARTIAL | Generic versioned tenant records plus route-specific products, categories, inventory, customers, suppliers, purchases, staff, tables, settings, expenses, backup/restore. Dedicated reports and full parity/regression for every old Firestore operation remain. |
+| 4. Orders & kitchen | PARTIAL | Server-priced order creation, idempotency, stock/table transaction, kitchen status state machine and sync replay tests pass. Some held/edit/cancel/delivery workflows and browser synchronization need parity QA. |
+| 5. Payment settlement | PARTIAL | Server-authoritative partial/full settlement, ledger, cash change, duplicate retry and audit tests pass. Settlement remains fail-closed until verified Google identity is configured; refund ledger reversal policy and frontend payment E2E remain. |
+| 6. Offline replay | PARTIAL | IndexedDB stores retained; Worker replay supports create-order, kitchen status and settlement; exponential retry and pending offline tender implemented. Browser reload/reconnect/conflict recovery acceptance remains. |
+| 7. Frontend migration | PARTIAL | Cloudflare AuthContext/AuthPages/guards, API transport, Pages proxy, universal business records and settlement client migrated. Legacy Firebase files remain isolated for rollback; full frontend CI/runtime import scan and all journey parity still pending. |
+| 8. Pages preview & QA | PARTIAL | Preview deployment and direct Worker/Pages proxy smoke pass. Authenticated browser E2E and final full CI are blocked by missing OAuth/bootstrap configuration and in-progress CI. |
+
+## Free-tier and security review
+
+- No paid service or billing setting was enabled.
+- Worker PBKDF2 uses 120,000 iterations; the actual 10 ms Workers Free CPU ceiling has not been benchmarked in a live request. This must be measured before public rollout.
+- D1 query volume and Worker subrequests have not been load-tested. Free-tier quotas are finite; no unlimited-usage claim is made.
+- Passwords and session tokens are never stored in plaintext in D1. Browser sessions use HttpOnly cookies; mutating cookie-authenticated requests require an allowlisted Origin.
+- Tenant membership is checked server-side for each protected request.
+- Payment endpoints fail closed for unverified identity and never accept client-authoritative paid totals.
+- The active runtime import-graph scan is being added to CI; legacy Firebase source and package dependency remain intentionally retained until preview acceptance and separate removal approval.
+
+## Manual staging actions still required
+
+1. Create a staging-only Google OAuth Web client (not in the production Firebase project). Set Worker variable `GOOGLE_CLIENT_ID` and Pages preview build variable `VITE_GOOGLE_CLIENT_ID`; authorized JS origin must be the stable Pages preview alias above.
+2. Set a strong one-time Worker Secret `STAGING_BOOTSTRAP_TOKEN`, create the first owner through `POST /api/auth/bootstrap`, then remove the secret.
+3. Run authenticated browser journeys for Google/password login, workspace selection, staff invitation, POS bootstrap, CRUD, order/kitchen, settlement, offline reload/replay and logout.
+4. Complete full CI, live Workers Free CPU profiling and report the final acceptance results.
+
+No production merge or deployment has occurred.
