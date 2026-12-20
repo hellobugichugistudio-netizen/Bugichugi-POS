@@ -291,14 +291,15 @@ test('domain CRUD aliases preserve role gates and tenant ownership', async () =>
       method: 'POST', token: owner.token, businessId: owner.business.id, body: { name: 'hot drinks' },
     });
     assert.equal(duplicateCategory.status, 409);
+    const categoryData = await category.json();
     const product = await call(env, '/api/pos/menu', {
       method: 'POST', token: owner.token, businessId: owner.business.id,
-      body: { name: 'Milk Tea', categoryId: (await category.json()).id, sellingPriceMinor: 1800, sku: 'MT001', recipe: [] },
+      body: { name: 'Milk Tea', categoryId: categoryData.id, sellingPriceMinor: 1800, sku: 'MT001', recipe: [] },
     });
     assert.equal(product.status, 200);
     const duplicateSku = await call(env, '/api/pos/menu', {
       method: 'POST', token: owner.token, businessId: owner.business.id,
-      body: { name: 'Milk Tea Copy', categoryId: (await category.json()).id, sellingPriceMinor: 1800, sku: 'mt001' },
+      body: { name: 'Milk Tea Copy', categoryId: categoryData.id, sellingPriceMinor: 1800, sku: 'mt001' },
     });
     assert.equal(duplicateSku.status, 409);
     const productId = (await product.json()).id;
