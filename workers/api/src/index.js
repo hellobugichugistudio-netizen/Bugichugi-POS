@@ -374,13 +374,41 @@ export default {
           if (!name || name.length > 160 || !categoryId || !Number.isSafeInteger(sellingPriceMinor) || sellingPriceMinor < 0) {
             return respond(request, env, { error: "Product name, category and a non-negative integer selling price are required." }, 400);
           }
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return respond(request, env, { error: "Invalid product ID." }, 400);
+          const category = await readBusinessRecord(env, actor.business_id, "categories", categoryId);
+          if (!category) return respond(request, env, { error: "Product category does not exist in this workspace." }, 400);
+          const regularPriceMinor = body.regularPriceMinor === undefined ? sellingPriceMinor : Number(body.regularPriceMinor);
+          const costPriceMinor = body.costPriceMinor === undefined ? 0 : Number(body.costPriceMinor);
+          if (!Number.isSafeInteger(regularPriceMinor) || regularPriceMinor < 0 || !Number.isSafeInteger(costPriceMinor) || costPriceMinor < 0) {
+            return respond(request, env, { error: "Regular and cost prices must be non-negative integer minor units." }, 400);
+          }
+          const variations = Array.isArray(body.variations) ? body.variations.slice(0, 50) : [];
+          const addons = Array.isArray(body.addons) ? body.addons.slice(0, 50) : [];
+          const recipe = Array.isArray(body.recipe) ? body.recipe.slice(0, 100) : [];
+          if (variations.some((item) => !item || typeof item.name !== "string" || !item.name.trim() || !Number.isSafeInteger(Number(item.priceDeltaMinor)))) {
+            return respond(request, env, { error: "Each variation needs a name and integer priceDeltaMinor." }, 400);
+          }
+          if (addons.some((item) => !item || typeof item.name !== "string" || !item.name.trim() || !Number.isSafeInteger(Number(item.priceMinor)) || Number(item.priceMinor) < 0)) {
+            return respond(request, env, { error: "Each add-on needs a name and non-negative integer priceMinor." }, 400);
+          }
+          if (recipe.some((item) => !item || typeof item.ingredientId !== "string" || !item.ingredientId.trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || typeof item.unit !== "string" || !item.unit.trim())) {
+            return respond(request, env, { error: "Each recipe row needs an ingredient, positive quantity and unit." }, 400);
+          }
+          if (recipe.length) {
+            const ingredientIds = Array.from(new Set(recipe.map((item) => item.ingredientId.trim())));
+            const placeholders = ingredientIds.map(() => "?").join(",");
+            const found = await env.DB.prepare(
+              `SELECT id FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id IN (${placeholders})`
+            ).bind(actor.business_id, ...ingredientIds).all();
+            if ((found.results || []).length !== ingredientIds.length) {
+              return respond(request, env, { error: "A recipe ingredient does not exist in this workspace." }, 400);
+            }
+          }
           const data = {
-            ...body, id, name, categoryId, sellingPriceMinor,
-            regularPriceMinor: Number.isSafeInteger(Number(body.regularPriceMinor)) ? Number(body.regularPriceMinor) : sellingPriceMinor,
-            costPriceMinor: Number.isSafeInteger(Number(body.costPriceMinor)) ? Number(body.costPriceMinor) : 0,
-            variations: Array.isArray(body.variations) ? body.variations.slice(0, 50) : [],
-            addons: Array.isArray(body.addons) ? body.addons.slice(0, 50) : [],
-            recipe: Array.isArray(body.recipe) ? body.recipe.slice(0, 100) : [],
+            ...body, id, name, categoryId, sellingPriceMinor, regularPriceMinor, costPriceMinor,
+            sku: String(body.sku || "").trim().slice(0,64),
+            description: String(body.description || "").slice(0,500),
+            variations, addons, recipe,
             isAvailable: body.isAvailable !== false,
             isArchived: body.isArchived === true,
           };
@@ -436,11 +464,15 @@ export default {
           const body = await readJson(request);
           const name = String(body?.name || "").trim(), unit = String(body?.unit || "").trim();
           if (!name || name.length > 120 || !unit || unit.length > 24) return respond(request, env, { error: "Ingredient name and unit are required." }, 400);
+          const currentStock = body.currentStock === undefined ? 0 : Number(body.currentStock);
+          const minStockLevel = body.minStockLevel === undefined ? 0 : Number(body.minStockLevel);
+          const costPerUnitMinor = body.costPerUnitMinor === undefined ? 0 : Number(body.costPerUnitMinor);
+          if (![currentStock,minStockLevel,costPerUnitMinor].every((value) => Number.isFinite(value) && value >= 0)) {
+            return respond(request, env, { error: "Stock, minimum level and unit cost must be finite non-negative numbers." }, 400);
+          }
           const id = makeId();
           const saved = await writeBusinessRecord(env, actor, "ingredients", id, {
-            name, unit, currentStock: Math.max(0, Number(body.currentStock) || 0),
-            minStockLevel: Math.max(0, Number(body.minStockLevel) || 0),
-            costPerUnitMinor: Math.max(0, Math.round(Number(body.costPerUnitMinor) || 0)),
+            name, unit, currentStock, minStockLevel, costPerUnitMinor,
           }, "create");
           if (saved.error) return respond(request, env, { error: "Ingredient could not be created." }, 409);
           return respond(request, env, { ok: true, id, version: saved.version }, 201);
@@ -551,7 +583,7 @@ export default {
           ).bind(actor.business_id).first();
           if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
 
-          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","customers","staff","expenses","auditLogs"];
+          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","customers","staff","expenses"];
           const placeholders = recordTypes.map(() => "?").join(",");
           const result = await env.DB.prepare(
             `SELECT id,record_type,data_json,updated_at FROM business_records
@@ -587,6 +619,27 @@ export default {
             });
           }
 
+          const auditRows = String(actor.role).toLowerCase() === "owner"
+            ? await env.DB.prepare(
+                `SELECT a.id,a.actor_user_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,
+                        u.display_name,m.role
+                 FROM audit_logs a
+                 LEFT JOIN users u ON u.id = a.actor_user_id
+                 LEFT JOIN memberships m ON m.business_id = a.business_id AND m.user_id = a.actor_user_id
+                 WHERE a.business_id = ? ORDER BY a.created_at DESC LIMIT 60`
+              ).bind(actor.business_id).all()
+            : { results: [] };
+          const auditLogs = (auditRows.results || []).map((row) => {
+            let details = {};
+            try { details = JSON.parse(row.details_json || "{}"); } catch { details = {}; }
+            return {
+              id: row.id, tenantId: actor.business_id, actorId: row.actor_user_id || "",
+              actorName: row.display_name || actor.email, actorRole: String(row.role || "").toUpperCase(),
+              action: row.action, entityType: row.entity_type || "", entityId: row.entity_id || "",
+              details: JSON.stringify(details), createdAt: row.created_at,
+            };
+          });
+
           const tenant = {
             id: business.id, name: business.name, ownerName: business.owner_name || "",
             email: business.email || actor.email, phone: business.phone || "", industryId: business.industry_id || business.business_type,
@@ -602,7 +655,7 @@ export default {
             orders: Array.from(orderMap.values()), ingredients: grouped.ingredients, movements: grouped.movements,
             suppliers: grouped.suppliers, purchaseOrders: grouped.purchaseOrders, customers: grouped.customers,
             staff: grouped.staff, expenses: grouped.expenses,
-            auditLogs: ["owner","admin"].includes(String(actor.role).toLowerCase()) ? grouped.auditLogs.slice(0,60) : [],
+            auditLogs,
             truncated,
           });
         }

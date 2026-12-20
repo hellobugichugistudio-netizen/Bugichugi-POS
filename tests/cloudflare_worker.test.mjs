@@ -324,5 +324,6 @@ test('business settings update preserves bounded tax and service charge rules', 
     assert.equal(tenant.vatRateBps, 3000);
     assert.equal(tenant.serviceChargeBps, 0);
     assert.equal(tenant.phone, '01700000000');
+    assert.ok((await bootstrap.json()).auditLogs?.some((entry) => entry.action === 'business.settings.updated'));
   } finally { env.DB.close(); }
 });
