@@ -337,7 +337,7 @@ const handleRequest = async (request, env) => {
         const memberships = await env.DB.prepare(
           `SELECT m.business_id, m.role, b.name AS business_name, b.currency, b.timezone
            FROM memberships m JOIN businesses b ON b.id = m.business_id
-           WHERE m.user_id = ? ORDER BY m.created_at ASC`
+           WHERE m.user_id = ? AND m.is_active = 1 ORDER BY m.created_at ASC`
         ).bind(user.id).all();
         if (!memberships.results?.length) return respond(request, env, { error: "No business workspace is assigned." }, 403);
 
