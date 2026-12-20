@@ -74,4 +74,4 @@ Legacy files are deliberately retained and are not imported by the active fronte
 - `firebase.ts` / `firebaseEnvironment.ts`
 - `settlementClient.firebase.ts`
 
-The active runtime dependency scanner `npm run check:cloudflare-runtime` is being added to CI to verify that the entrypoint's reachable import graph has no Firebase package imports. Do not delete the legacy files or Firebase package until preview acceptance and a separate removal approval.
+The active runtime dependency scanner `npm run check:cloudflare-runtime` is enforced in CI and passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`: 55 reachable source modules and no Firebase package imports. The regular CI still runs the legacy Firestore emulator/rules tests as regression coverage; this does not connect the active frontend runtime to a Firebase project. Do not delete the legacy files or Firebase package until preview acceptance and a separate removal approval.

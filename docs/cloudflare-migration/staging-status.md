@@ -8,7 +8,7 @@ Last updated: 2026-12-20
 - Production Worker `bugchugipos`, production Firebase project `gen-lang-client-0999744249`, production Pages project/configuration and production data were not modified.
 - Preview Pages project: `bugichugi-pos-preview`. Its preview branch filter is restricted to this migration branch and its own production deployments are disabled. The preview project's production environment values were preserved unchanged.
 - Clean staging D1: `bugichugi-pos-clean-staging` (`3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`).
-- Staging Worker: `bugichugi-pos-clean-staging-api`, version 13, deployment ID `b7a6d220-7003-4050-9cf8-b1bd372b7f95`.
+- Staging Worker: `bugichugi-pos-clean-staging-api`, version 15, deployment ID `2bf19b4b65ca4a2489883bd4a0919f56` (latest source commit `e8b5da57519234806064127039bcdc7aa4b534b2`).
 - Pages preview alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
 - Preview build variables: `VITE_CLOUDFLARE_API_URL` points to the same-origin preview alias; Pages Function runtime variable `CLOUDFLARE_API_URL` points to the staging Worker. The old `VITE_FIREBASE_ENV` preview variable was removed.
 - `ALLOW_PUBLIC_REGISTRATION=false` remains set on the Worker.
@@ -27,18 +27,19 @@ Last updated: 2026-12-20
 
 ## D1 state
 
-- Migrations `0001` through `0009` are applied.
-- Last live query: users 0, businesses 0, orders 0, payment ledger 0, sessions 0, invitations 0, OIDC nonces 5.
+- Migrations `0001` through `0009` are applied and now recorded consistently in `d1_migrations`. The existing `0008`/`0009` DDL was verified against the checked-in SQL before reconciling its migration-history rows; no customer/business/order data was changed.
+- Last live query after migration-history reconciliation: users 0, businesses 0, memberships 0, business records 0, orders 0, payment ledger 0, sessions 0, invitations 0, sync operations 0, audit logs 0. Only short-lived OIDC nonce hashes and one auth-rate-limit bucket remain from preview smoke checks; nonce endpoint removes expired challenges.
 - The five OIDC nonce rows were created by read-only preview smoke tests; they contain only short-lived challenge hashes and expire after five minutes. No customer, business, order or payment data exists in staging.
 - Automated Worker integration tests use isolated in-memory SQLite databases, not the staging D1.
 
 ## Verification
 
-- Worker API + SQLite integration tests: **28 passed, 0 failed** on commit `16e60f3e2f9722b7f201e6589d053f7e3b244b23`.
-- Staging smoke passed on commit `67d8f531b28f40b459c12e14b69c0d14007fc043` before Worker version 14 was deployed. A post-deployment smoke run is pending.
-- Pages Proxy Smoke passed on commit `67d8f531b28f40b459c12e14b69c0d14007fc043`: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
-- Pages preview deployment `6f003e64-9834-42e0-9bf0-797413a7dc27` completed successfully for commit `81fc7b6ca97ec461540294d31809e53b4965f8c0`.
-- Cloud Functions TypeScript check passed on the latest CI run. Full frontend lint/test/build and the runtime dependency scan are still running in the latest CI run; do not treat the full CI gate as passed yet.
+- Worker API + SQLite integration tests: **28 passed, 0 failed** on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48` (run [50574101100](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574101100)).
+- Staging smoke and Pages Proxy Smoke passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48` before Worker version 15 was deployed. A post-version-15 smoke run is triggered by this status update and must pass before staging release acceptance.
+- Latest Pages preview deployment `463b8809-011a-4397-b2ca-e466db6f5793` is `preview` for branch `migration/cloudflare-clean-staging`, commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`. Stable alias: `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`.
+- Pages Proxy Smoke passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`: `/api/health` and D1-backed Google nonce endpoint through the Pages Function.
+- Full CI passed on commit `106cc6b2bc3e1a8c8d43b151e3dce25e741e0b48`: runtime import scan found 55 reachable modules with no Firebase imports; TypeScript/ESLint, legacy regression suites, 3 Vitest files (26/26 tests), and Vite production build passed. Cloud Functions TypeScript check also passed. [CI run](https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/actions/runs/50574101043).
+- Worker version 15 was deployed to the staging Worker after the above pre-deployment smoke run; the post-deployment smoke run is pending.
 - Authenticated browser E2E is blocked until staging Google OAuth and first-owner bootstrap configuration are supplied.
 
 ## Phase status
@@ -62,13 +63,14 @@ Last updated: 2026-12-20
 - Passwords and session tokens are never stored in plaintext in D1. Browser sessions use HttpOnly cookies; mutating cookie-authenticated requests require an allowlisted Origin.
 - Tenant membership is checked server-side for each protected request.
 - Payment endpoints fail closed for unverified identity and never accept client-authoritative paid totals.
-- The active runtime import-graph scan is being added to CI; legacy Firebase source and package dependency remain intentionally retained until preview acceptance and separate removal approval.
+- The active runtime import-graph scan is enforced in CI and passed: 55 reachable frontend modules, zero Firebase package imports. Legacy Firebase source and dependency remain intentionally retained for rollback/regression until preview acceptance and a separate removal decision.
 
 ## Manual staging actions still required
 
 1. Create a staging-only Google OAuth Web client (not in the production Firebase project). Set Worker variable `GOOGLE_CLIENT_ID` and Pages preview build variable `VITE_GOOGLE_CLIENT_ID`; authorized JS origin must be the stable Pages preview alias above.
 2. Set a strong one-time Worker Secret `STAGING_BOOTSTRAP_TOKEN`, create the first owner through `POST /api/auth/bootstrap`, then remove the secret.
 3. Run authenticated browser journeys for Google/password login, workspace selection, staff invitation, POS bootstrap, CRUD, order/kitchen, settlement, offline reload/replay and logout.
-4. Complete full CI, live Workers Free CPU profiling and report the final acceptance results.
+4. Configure the staging Google OAuth client ID and one-time bootstrap secret, create the first owner, then remove the bootstrap secret.
+5. Complete authenticated browser E2E and measure live Workers Free CPU time for password login before any public rollout.
 
 No production merge or deployment has occurred.
