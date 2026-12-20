@@ -107,20 +107,17 @@ describe('Public BUGICHUGI POS Website', () => {
     expect(screen.queryByText(/fully operational now/i)).not.toBeInTheDocument();
   });
 
-  it('renders registration as a 14-day trial without exposing conflicting paid plan prices', () => {
+  it('keeps public workspace registration closed during Cloudflare staging acceptance', () => {
     render(
       <MemoryRouter initialEntries={['/auth/register']}>
         <RegisterBusinessPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('heading', { name: /Register Your Business/i })).toBeInTheDocument();
-    expect(screen.getByText('14-Day Trial Workspace')).toBeInTheDocument();
-    expect(screen.getByText(/No paid subscription tier or price is selected or charged during registration/i)).toBeInTheDocument();
-    expect(screen.queryByText('৳499/mo')).not.toBeInTheDocument();
-    expect(screen.queryByText('৳999/mo')).not.toBeInTheDocument();
-    expect(screen.queryByText('৳1,999/mo')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Continue with Google & Start 14-Day Free Trial/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Workspace registration is closed/i })).toBeInTheDocument();
+    expect(screen.getByText(/Public registration remains disabled while the Cloudflare staging migration is under acceptance testing/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Return to Sign In/i })).toHaveAttribute('href', '/auth/login');
+    expect(screen.queryByText('14-Day Trial Workspace')).not.toBeInTheDocument();
   });
 
   it('renders AiIntelligencePage with three roadmap layers and honest release notice', () => {
