@@ -28,7 +28,7 @@ Financial amounts are stored as integer minor units (poisha for BDT). Client-sup
 - [x] Empty D1 database created
 - [x] Schema applied and verified
 - [x] Initial Worker API deployed (health, email/password auth endpoints, tenant-scoped records API); runtime smoke test and security hardening still pending
-- [ ] Frontend transport switched on staging branch
+- [ ] Frontend transport switched on staging branch (isolated client added; AuthContext still uses Firebase until full auth mapping is ready)
 - [ ] Existing POS feature regression tests pass
 - [ ] Preview deployed and smoke-tested
 
