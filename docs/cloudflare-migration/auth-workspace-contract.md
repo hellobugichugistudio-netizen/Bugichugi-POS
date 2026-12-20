@@ -42,3 +42,13 @@ Stored membership roles remain `owner`, `admin`, `manager`, `cashier`, and `staf
 - `PATCH /api/pos/staff/:id` can revoke a pending invitation or update an existing membership role/active state. The primary owner cannot be deactivated.
 - Kitchen staff maps to the least-privileged D1 role `staff`; the API serializes it back as `KITCHEN_STAFF`.
 - No invitation email is sent automatically. Email verification is currently blocked until the staging Google OAuth / verification flow is configured.
+
+
+## One-time staging owner bootstrap
+
+- `POST /api/auth/bootstrap` is separate from public registration and only accepts `Authorization: Bootstrap <token>`.
+- Configure `STAGING_BOOTSTRAP_TOKEN` as a Worker **Secret** (never a plain-text variable or repository file) before using it.
+- The endpoint checks that both `users` and `businesses` are empty, rate-limits attempts by client IP, creates the first owner/business/session atomically, and returns HTTP 409 after the first account exists.
+- It does not set `email_verified_at`. Payment settlement therefore remains fail-closed until a verified Google identity flow is configured.
+- After creating the first owner, remove the `STAGING_BOOTSTRAP_TOKEN` secret from the staging Worker. Public `/api/auth/register` remains disabled.
+- The endpoint is staging-only and must not be configured on production resources.
