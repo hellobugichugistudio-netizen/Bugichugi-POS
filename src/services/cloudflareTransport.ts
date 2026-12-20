@@ -7,6 +7,7 @@ interface CloudflareAuthResponse {
   user: { id: string; email: string; displayName: string; phone?: string; emailVerified?: boolean; createdAt?: string };
   business: { id: string; name: string; role: string; currency: string; timezone: string };
   businesses?: Array<{ id: string; name: string; role: string }>;
+  emailVerified?: boolean;
 }
 
 function getApiBaseUrl(): string {

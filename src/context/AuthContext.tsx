@@ -35,9 +35,10 @@ export interface AuthorizedWorkspace {
 }
 
 interface CloudflareMeResponse {
-  user: { id: string; email: string; displayName: string; phone?: string; createdAt?: string };
+  user: { id: string; email: string; displayName: string; phone?: string; emailVerified?: boolean; createdAt?: string };
   business: { id: string; name: string; role: string; currency: string; timezone?: string };
   businesses: Array<{ id: string; name: string; role: string; currency?: string; timezone?: string }>;
+  emailVerified?: boolean;
 }
 
 interface PosBootstrapResponse {
@@ -145,6 +146,7 @@ function mapAccount(response: CloudflareMeResponse): UserAccount {
     role: normalizeRole(response.business.role),
     tenantId: response.business.id,
     isActive: true,
+    emailVerified: Boolean(response.user.emailVerified || response.emailVerified),
     createdAt: response.user.createdAt || new Date().toISOString(),
   };
 }
