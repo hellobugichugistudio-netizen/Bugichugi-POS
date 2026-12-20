@@ -1205,3 +1205,42 @@ test('financial order history is paginated, date-bounded and tenant-isolated', a
     assert.equal(invalidLimit.status, 400);
   } finally { env.DB.close(); }
 });
+
+
+test('order creation stays within D1 bind and batch limits with many distinct products and ingredients', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'large-order-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const items = [];
+    for (let index = 0; index < 40; index += 1) {
+      const ingredientId = `bulk-ingredient-${index}`;
+      const productId = `bulk-product-${index}`;
+      await env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?, 'ingredients', ?)")
+        .bind(ingredientId,owner.business.id,JSON.stringify({
+          id:ingredientId,tenantId:owner.business.id,name:`Ingredient ${index}`,unit:'g',
+          currentStock:100,minStockLevel:0,costPerUnitMinor:1,
+        })).run();
+      await env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?, 'products', ?)")
+        .bind(productId,owner.business.id,JSON.stringify({
+          id:productId,tenantId:owner.business.id,name:`Product ${index}`,
+          sellingPriceMinor:1000,costPriceMinor:0,isAvailable:true,
+          recipe:[{ingredientId,ingredientName:`Ingredient ${index}`,quantity:1,unit:'g'}],
+        })).run();
+      items.push({productId,quantity:1,addonNames:[],itemDiscountMinor:0});
+    }
+    const created = await call(env, '/api/pos/orders', {
+      method:'POST', ...auth,
+      body:{clientUuid:'bulk-order-001',tenantId:owner.business.id,orderType:'TAKEAWAY',items},
+    });
+    assert.equal(created.status,201,await created.clone().text());
+    const data=await created.json();
+    assert.equal(data.totalMinor,40000);
+    const deductions=await env.DB.prepare("SELECT COUNT(*) AS count FROM order_inventory_deductions WHERE business_id=? AND order_id=?")
+      .bind(owner.business.id,data.orderId).first();
+    assert.equal(Number(deductions.count),40);
+    const stock=await env.DB.prepare("SELECT CAST(json_extract(data_json,'$.currentStock') AS REAL) AS quantity FROM business_records WHERE business_id=? AND record_type='ingredients' AND id='bulk-ingredient-0'")
+      .bind(owner.business.id).first();
+    assert.equal(Number(stock.quantity),99);
+  } finally { env.DB.close(); }
+});

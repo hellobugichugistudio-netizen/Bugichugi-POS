@@ -1698,10 +1698,9 @@ const handleRequest = async (request, env) => {
           if (productIds.length === 0 || rawItems.some((item) => !String(item?.productId || "").trim())) {
             return respond(request, env, { error: "Every order item must reference a product." }, 400);
           }
-          const productPlaceholders = productIds.map(() => "?").join(",");
           const productRows = await env.DB.prepare(
-            `SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'products' AND id IN (${productPlaceholders})`
-          ).bind(actor.business_id, ...productIds).all();
+            "SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'products' AND id IN (SELECT value FROM json_each(?))"
+          ).bind(actor.business_id, JSON.stringify(productIds)).all();
           const productMap = new Map();
           for (const row of productRows.results || []) {
             try { productMap.set(row.id, { data: JSON.parse(row.data_json), version: Number(row.version) }); } catch { /* invalid catalog row is rejected below */ }
@@ -1720,8 +1719,8 @@ const handleRequest = async (request, env) => {
           }
           const ingredientRows = requiredIngredientIds.size
             ? await env.DB.prepare(
-                `SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id IN (${Array.from(requiredIngredientIds).map(() => "?").join(",")})`
-              ).bind(actor.business_id, ...Array.from(requiredIngredientIds)).all()
+                "SELECT id,data_json,version FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id IN (SELECT value FROM json_each(?))"
+              ).bind(actor.business_id, JSON.stringify(Array.from(requiredIngredientIds))).all()
             : { results: [] };
           const ingredientMap = new Map();
           for (const row of ingredientRows.results || []) {
@@ -1862,16 +1861,13 @@ const handleRequest = async (request, env) => {
           const payloadJson = JSON.stringify(order);
           if (payloadJson.length > 262144) return respond(request, env, { error: "Order payload exceeds the 256 KB limit." }, 413);
 
-          const guards = [];
-          const guardParams = [];
-          for (const [id, entry] of productMap) {
-            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'products' AND id = ? AND version = ?)");
-            guardParams.push(actor.business_id,id,entry.version);
-          }
-          for (const [id, ingredient] of ingredientMap) {
-            guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'ingredients' AND id = ? AND version = ?)");
-            guardParams.push(actor.business_id,id,ingredient.version);
-          }
+          const productVersionSnapshot = JSON.stringify(Array.from(productMap, ([id,entry]) => ({ id, version: entry.version })));
+          const ingredientVersionSnapshot = JSON.stringify(Array.from(ingredientMap, ([id,ingredient]) => ({ id, version: ingredient.version })));
+          const guards = [
+            "NOT EXISTS (SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS (SELECT 1 FROM business_records current WHERE current.business_id = ? AND current.record_type = 'products' AND current.id = json_extract(expected.value,'$.id') AND current.version = CAST(json_extract(expected.value,'$.version') AS INTEGER)))",
+            "NOT EXISTS (SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS (SELECT 1 FROM business_records current WHERE current.business_id = ? AND current.record_type = 'ingredients' AND current.id = json_extract(expected.value,'$.id') AND current.version = CAST(json_extract(expected.value,'$.version') AS INTEGER)))",
+          ];
+          const guardParams = [productVersionSnapshot,actor.business_id,ingredientVersionSnapshot,actor.business_id];
           if (table) {
             guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ? AND version = ?)");
             guardParams.push(actor.business_id,table.id,table.version);
@@ -1887,10 +1883,13 @@ const handleRequest = async (request, env) => {
             env.DB.prepare("INSERT INTO sync_operations (idempotency_key,business_id,operation_type,result_json) SELECT ?,?,'CREATE_ORDER',? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)")
               .bind(clientUuid,actor.business_id,JSON.stringify({ orderId,clientUuid,orderNumber,status:"OPEN",paymentStatus:"UNPAID",totalMinor,warnings }),actor.business_id,orderId),
           ];
-          for (const [ingredientId, quantity] of ingredientDeductions) {
+          if (ingredientDeductions.size) {
+            const deductionRows = Array.from(ingredientDeductions, ([ingredientId,quantity]) => ({
+              id: makeId(), ingredientId, quantity,
+            }));
             statements.push(env.DB.prepare(
-              "INSERT INTO order_inventory_deductions (id,business_id,order_id,ingredient_id,quantity,created_by_name) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)"
-            ).bind(makeId(),actor.business_id,orderId,ingredientId,quantity,String(actor.display_name || actor.email).slice(0,120),actor.business_id,orderId));
+              "INSERT INTO order_inventory_deductions (id,business_id,order_id,ingredient_id,quantity,created_by_name) SELECT json_extract(value,'$.id'),?,?,json_extract(value,'$.ingredientId'),CAST(json_extract(value,'$.quantity') AS REAL),? FROM json_each(?) WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)"
+            ).bind(actor.business_id,orderId,String(actor.display_name || actor.email).slice(0,120),JSON.stringify(deductionRows),actor.business_id,orderId));
           }
           if (table && orderType === "DINE_IN") {
             statements.push(env.DB.prepare(
