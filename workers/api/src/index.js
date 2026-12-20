@@ -44,6 +44,13 @@ const verifyPassword = async (password, encoded) => {
   return difference === 0;
 };
 
+const constantTimeEqual = (left,right) => {
+  const a=String(left),b=String(right);
+  let difference=a.length ^ b.length;
+  const length=Math.max(a.length,b.length);
+  for(let index=0;index<length;index+=1) difference |= (a.charCodeAt(index)||0) ^ (b.charCodeAt(index)||0);
+  return difference===0;
+};
 const makeId = () => crypto.randomUUID();
 const makeToken = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 
@@ -269,6 +276,50 @@ const handleRequest = async (request, env) => {
       if (request.method === "GET" && path === "/health") {
         const check = await env.DB.prepare("SELECT 1 AS ok").first();
         return respond(request, env, { ok: check?.ok === 1, service: "bugichugi-pos-api", database: "d1" });
+      }
+
+      if (request.method === "POST" && path === "/api/auth/bootstrap") {
+        const configuredToken=String(env.STAGING_BOOTSTRAP_TOKEN || "");
+        const suppliedHeader=request.headers.get("Authorization") || "";
+        const suppliedToken=suppliedHeader.startsWith("Bootstrap ")?suppliedHeader.slice(10).trim():"";
+        if (!configuredToken || !suppliedToken || !constantTimeEqual(configuredToken,suppliedToken)) {
+          return respond(request,env,{error:"Staging bootstrap is unavailable or unauthorized."},403);
+        }
+        const clientIp=request.headers.get("CF-Connecting-IP") || "unknown";
+        if (!(await recordAuthAttempt(env,`bootstrap:${clientIp}`,3))) return respond(request,env,{error:"Staging bootstrap is temporarily rate limited."},429);
+        const counts=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) AS users,(SELECT COUNT(*) FROM businesses) AS businesses").first();
+        if (Number(counts?.users || 0)!==0 || Number(counts?.businesses || 0)!==0) return respond(request,env,{error:"The one-time staging bootstrap has already been consumed."},409);
+        const body=await readJson(request);
+        const email=String(body?.email || "").trim().toLowerCase(),password=String(body?.password || "");
+        const displayName=String(body?.displayName || "").trim(),businessName=String(body?.businessName || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length<12 || password.length>128 || !displayName || displayName.length>100 || !businessName || businessName.length>120) {
+          return respond(request,env,{error:"Valid email, 12-character password, display name and business name are required."},400);
+        }
+        const userId=makeId(),businessId=makeId(),token=makeToken(),tokenHash=await sha256(token);
+        const trialStart=new Date(),trialEnd=new Date(trialStart.getTime()+14*86400000);
+        const expiresAt=new Date(Date.now()+7*86400000).toISOString();
+        const encodedPassword=await passwordHash(password);
+        try {
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO users (id,email,password_hash,display_name) VALUES (?,?,?,?)")
+              .bind(userId,email,encodedPassword,displayName),
+            env.DB.prepare("INSERT INTO businesses (id,name,business_type,owner_user_id,owner_name,email,phone,industry_id,address,currency,plan_id,billing_cycle,subscription_status,trial_start_date,trial_end_date,renewal_date,vat_rate_bps,service_charge_bps) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+              .bind(businessId,businessName,String(body.businessType || "general").slice(0,60),userId,displayName,email,String(body.phone || "").slice(0,40),String(body.industryId || body.businessType || "general").slice(0,64),String(body.address || "").slice(0,240),"BDT","starter","MONTHLY","TRIAL",trialStart.toISOString(),trialEnd.toISOString(),trialEnd.toISOString(),500,500),
+            env.DB.prepare("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?,'owner')").bind(businessId,userId),
+            env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)").bind(tokenHash,userId,expiresAt),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,'staging.owner.bootstrapped','business',?,?)")
+              .bind(makeId(),businessId,userId,businessId,JSON.stringify({email})),
+          ]);
+        } catch (error) {
+          if (String(error?.message || error).includes("UNIQUE constraint failed")) return respond(request,env,{error:"The staging bootstrap has already been consumed."},409);
+          throw error;
+        }
+        return respond(request,env,{
+          token,expiresAt,
+          user:{id:userId,email,displayName},
+          business:{id:businessId,name:businessName,role:"owner",currency:"BDT",timezone:"Asia/Dhaka"},
+          emailVerified:false,
+        },201);
       }
 
       if (request.method === "POST" && path === "/api/auth/register") {
