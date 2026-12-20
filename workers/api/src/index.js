@@ -32,8 +32,16 @@ const passwordHash = async (password, salt = crypto.getRandomValues(new Uint8Arr
 const verifyPassword = async (password, encoded) => {
   const [scheme, iterationsText, saltText, expectedText] = String(encoded || "").split("$");
   if (scheme !== "pbkdf2" || !iterationsText || !saltText || !expectedText) return false;
-  const actual = await passwordHash(password, base64UrlToBytes(saltText), Number(iterationsText));
-  return actual === encoded;
+  const iterations = Number(iterationsText);
+  if (!Number.isSafeInteger(iterations) || iterations < 10000 || iterations > 1000000) return false;
+  const actual = await passwordHash(password, base64UrlToBytes(saltText), iterations);
+  const actualDigest = actual.split("$")[3] || "";
+  let difference = expectedText.length ^ actualDigest.length;
+  const length = Math.max(expectedText.length, actualDigest.length);
+  for (let index = 0; index < length; index += 1) {
+    difference |= (expectedText.charCodeAt(index) || 0) ^ (actualDigest.charCodeAt(index) || 0);
+  }
+  return difference === 0;
 };
 
 const makeId = () => crypto.randomUUID();
