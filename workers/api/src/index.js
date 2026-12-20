@@ -333,6 +333,10 @@ const handleRequest = async (request, env) => {
         if (user && user.status!=="active") return respond(request,env,{error:"This account is not available."},403);
         const invites=await env.DB.prepare("SELECT token_hash,business_id,role FROM workspace_invitations WHERE email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at ASC LIMIT 10")
           .bind(email).all();
+        const existingMembershipRows=user
+          ? await env.DB.prepare("SELECT business_id,is_active FROM memberships WHERE user_id=?").bind(user.id).all()
+          : {results:[]};
+        const existingMemberships=new Map((existingMembershipRows.results || []).map(row=>[row.business_id,Boolean(row.is_active)]));
         if (!user && !(invites.results || []).length && env.ALLOW_PUBLIC_REGISTRATION!=="true") {
           return respond(request,env,{error:"No account or active workspace invitation is assigned to this verified Google account."},403);
         }
@@ -359,8 +363,13 @@ const handleRequest = async (request, env) => {
         for (const invite of invites.results || []) {
           statements.push(env.DB.prepare("UPDATE workspace_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE token_hash=? AND email=? COLLATE NOCASE AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP")
             .bind(invite.token_hash,email));
-          statements.push(env.DB.prepare("INSERT INTO memberships (business_id,user_id,role,is_active) SELECT ?,?,?,1 WHERE changes()=1")
-            .bind(invite.business_id,userId,invite.role));
+          if (existingMemberships.has(invite.business_id)) {
+            statements.push(env.DB.prepare("UPDATE memberships SET role=?,is_active=1 WHERE business_id=? AND user_id=? AND changes()=1")
+              .bind(invite.role,invite.business_id,userId));
+          } else {
+            statements.push(env.DB.prepare("INSERT INTO memberships (business_id,user_id,role,is_active) SELECT ?,?,?,1 WHERE changes()=1")
+              .bind(invite.business_id,userId,invite.role));
+          }
           statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'staff.invitation.accepted','membership',?,? WHERE changes()=1")
             .bind(makeId(),invite.business_id,userId,userId,JSON.stringify({role:invite.role,provider:"google"})));
         }
