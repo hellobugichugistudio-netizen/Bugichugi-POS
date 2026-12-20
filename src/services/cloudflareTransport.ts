@@ -75,6 +75,10 @@ export async function cloudflareMe<T>(): Promise<T> {
   return request<T>('/api/auth/me');
 }
 
+export async function cloudflareGoogleNonce(): Promise<{ nonce: string; expiresAt: string }> {
+  return request<{ nonce: string; expiresAt: string }>('/api/auth/google/nonce', { method: 'POST' });
+}
+
 export async function cloudflareGoogleLogin(input: {
   credential: string;
   nonce: string;
