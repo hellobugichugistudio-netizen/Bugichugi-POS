@@ -44,7 +44,7 @@ export function registerApiTransport(delegate: ApiTransportDelegate): void {
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!transportDelegate) {
-    throw new ApiError('Cloud Firestore transport is not initialized.', 503, true);
+    throw new ApiError('API transport is not initialized.', 503, true);
   }
   return transportDelegate<T>(path, options, activeSessionUser);
 }

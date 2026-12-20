@@ -160,7 +160,7 @@ export function SuperAdminWorkspace() {
               <Menu className="w-4 h-4" />
             </button>
             <div className="text-xs font-medium text-neutral-600 dark:text-neutral-300">
-              Bugichugi Studio · Multi-Tenant Control Plane (Cloud Firestore)
+              Bugichugi Studio · Legacy Platform Control Plane (disabled in Cloudflare staging)
             </div>
           </div>
 

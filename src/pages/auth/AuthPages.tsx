@@ -623,7 +623,7 @@ export function AccountProfilePage() {
               <strong>Safe Restore Scope:</strong> Catalog restore only updates categories, ingredients, menu items, and new tables within <code>{tenant.id}</code>; historical orders, payments, invoices, and subscriptions are never overwritten.
             </div>
             <div>
-              <strong>Free Hosting Tier Note:</strong> Automated scheduled server-side Firestore exports to Cloud Storage buckets (<code>gcloud firestore exports</code>) require a paid Google Cloud Blaze billing account.
+              <strong>Free Hosting Tier Note:</strong> Cloudflare D1 catalog backups are downloadable JSON files. No paid object storage is enabled.
             </div>
           </div>
         </div>

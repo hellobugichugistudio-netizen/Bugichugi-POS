@@ -156,7 +156,7 @@ export const BUSINESS_CHALLENGES = [
     number: '01',
     title: 'Disconnection When Wi-Fi Drops',
     problem: 'Traditional browser POS tools freeze mid-rush whenever broadband or mobile data flickers.',
-    resolution: 'IndexedDB caches catalogs locally and queues bills with UUID idempotency until Cloud Firestore confirms.',
+    resolution: 'IndexedDB caches catalogs locally and queues bills with UUID idempotency until Cloudflare D1 confirms.',
   },
   {
     number: '02',
@@ -202,7 +202,7 @@ export const CORE_BENEFITS = [
   {
     code: 'B-05',
     title: 'Role & Tenant Security',
-    desc: 'Every business operates inside strict Cloud Firestore tenant boundaries verified through authenticated Firebase sessions and security rules.',
+    desc: 'Every business operates inside strict Cloudflare D1 tenant boundaries verified through authenticated Cloudflare sessions and security rules.',
   },
   {
     code: 'B-06',
@@ -430,7 +430,7 @@ export const FEATURE_CATEGORIES = [
       'Durable offline order queue surviving browser reloads and outages',
       'Client UUID idempotency keys preventing duplicate cloud orders',
       'Honest online/offline status indicators and pending sync queue screen',
-      'Automatic replay and reconciliation once Cloud Firestore reconnects',
+      'Automatic replay and reconciliation once Cloudflare D1 reconnects',
       'Clear server-validation guarantees for payments & multi-user updates',
     ],
   },
@@ -456,7 +456,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Does it really work when my restaurant internet disconnects?',
-    a: 'Yes. Menu items, categories, tables, tax settings, and customer snapshots are cached locally in IndexedDB. Cashiers can create orders, compute BDT totals, print receipts, and queue payments offline. Once connectivity returns, queued transactions synchronize to Cloud Firestore using UUID idempotency keys so orders are never duplicated. Features requiring multi-device synchronization or cloud settlement confirmation queue safely until back online.',
+    a: 'Yes. Menu items, categories, tables, tax settings, and customer snapshots are cached locally in IndexedDB. Cashiers can create orders, compute BDT totals, print receipts, and queue payments offline. Once connectivity returns, queued transactions synchronize to Cloudflare D1 using UUID idempotency keys so orders are never duplicated. Features requiring multi-device synchronization or cloud settlement confirmation queue safely until back online.',
   },
   {
     q: 'Which business types are live today vs. on the roadmap?',
@@ -472,7 +472,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'How is tenant data isolated and secured?',
-    a: 'Authentication runs via verified Google Sign-In with Firebase Authentication. Every business record—menus, orders, inventory, staff, and expenses—is scoped to its tenantId and protected by Cloud Firestore Security Rules validating user roles (Super Admin, Owner, Manager, Cashier, Kitchen Staff).',
+    a: 'Authentication runs via verified Google Sign-In with Cloudflare Worker authentication. Every business record—menus, orders, inventory, staff, and expenses—is scoped to its tenantId and protected by Cloudflare D1 Security Rules validating user roles (Super Admin, Owner, Manager, Cashier, Kitchen Staff).',
   },
   {
     q: 'Why do public pricing cards say Commercial Preview?',
@@ -480,7 +480,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'How does recipe inventory deduction prevent mistakes?',
-    a: 'Menu items link directly to ingredient units (with validated g/kg and ml/L conversions). Orders deduct stock through atomic Firestore transactions guarded by stockDeducted flags and clientUuid idempotency—preventing double deductions even if an offline queue retries.',
+    a: 'Menu items link directly to ingredient units (with validated g/kg and ml/L conversions). Orders deduct stock through atomic D1 transactions guarded by stockDeducted flags and clientUuid idempotency—preventing double deductions even if an offline queue retries.',
   },
   {
     q: 'Can staff use separate accounts with limited permissions?',

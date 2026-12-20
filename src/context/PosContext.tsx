@@ -254,7 +254,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setCatalogCachedAt(snapshotCachedAt);
     } catch (err) {
       if (err instanceof ApiError && err.isNetworkError) {
-        setError('Offline cache active — Cloud Firestore currently unreachable.');
+        setError('Offline cache active — Cloudflare Worker API currently unreachable.');
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load restaurant data.');
       }
