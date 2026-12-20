@@ -649,7 +649,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
               // Only transient failures are replayable. Authorization/validation failures must not loop forever.
               if (!isRetryableApiError(settlementError)) {
                 const message = settlementError instanceof Error ? settlementError.message : 'Settlement was rejected.';
-                recordDiagnosticsEvent('ERROR', 'PAYMENT', message, { orderId: res.orderId, idempotencyKey: `stl_${clientUuid}` });
+                recordDiagnosticsEvent('ERROR', 'SETTLEMENT', message, { orderId: res.orderId, idempotencyKey: `stl_${clientUuid}` });
                 await refreshData();
                 throw new Error(`Order ${res.orderNumber} was saved unpaid. Payment was not recorded: ${message}`);
               }
