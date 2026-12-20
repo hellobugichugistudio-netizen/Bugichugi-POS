@@ -19,7 +19,7 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 | Existing operation | Existing method/path | Cloudflare status |
 |---|---|---|
 | POS snapshot | GET `/pos/bootstrap` | IMPLEMENTED (partial) — `/api/pos/bootstrap`; D1 migration 0003 required; no D1 integration tests yet. |
-| Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | NOT IMPLEMENTED | Must port server-side catalog pricing, recipe cost snapshots, inventory deduction, table occupancy, audit and idempotency. |
+| Order create | POST `/pos/orders` and POST `/sync` type `CREATE_ORDER` | PARTIAL | `POST /api/pos/orders` now server-prices, uses the existing recipe-costing engine, idempotency, transactional stock deductions, table occupancy and audit; edit/hold/cancel/delivery workflows and sync replay remain. |
 | Kitchen status | PATCH `/pos/orders/:id/kitchen-status` / `/sync` type `UPDATE_KITCHEN_STATUS` | PARTIAL | Worker queue and validated `PENDING → PREPARING → READY → SERVED` transitions are implemented; order creation/replay and browser synchronization remain. |
 | Payment settlement | POST `/pos/orders/:id/settle` / `/sync` type `SETTLE_ORDER` | NOT IMPLEMENTED | Must port `settleOrderPayment` business rules exactly; financial gate. |
 | Refund / void | POST `/pos/orders/:id/refund-void` | NOT IMPLEMENTED | Includes conditional inventory reversal and table release. |
@@ -79,5 +79,6 @@ Status legend: **IMPLEMENTED (partial)** means a Worker route exists but is not 
 - PATCH `/api/pos/settings`
 - GET `/api/pos/kitchen/orders`
 - PATCH `/api/pos/orders/:id/kitchen-status`
+- POST `/api/pos/orders`
 
 **No frontend cutover is authorized by this map.** `AuthContext.tsx`, `firestoreData.ts`, `universalBusiness.ts`, and `settlementClient.ts` still contain active Firebase paths. The old Firebase implementation must remain until the corresponding Cloudflare route and regression suite pass.
