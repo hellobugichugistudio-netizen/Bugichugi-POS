@@ -14,6 +14,7 @@ import {
   type FirestoreDriver,
 } from '../src/services/firestoreData';
 import type { UserAccount } from '../src/types/domain';
+import { ApiError, isRetryableApiError } from '../src/services/api';
 
 interface MemDocRef {
   id: string;
@@ -574,5 +575,20 @@ describe('P0 Payment Settlement Engine, Ledger & Offline Sync Tests', () => {
     assert.equal(mem.store.get('tenants/tenant_settle_test')?.planId, 'professional');
     assert.equal(mem.store.get('tenants/tenant_settle_test')?.billingCycle, 'YEARLY');
     assert.equal(mem.store.get('tenants/tenant_settle_test')?.subscriptionStatus, 'ACTIVE');
+  });
+});
+
+
+describe('Cloudflare settlement retry classification', () => {
+  it('queues only network and transient server failures, never authorization or validation errors', () => {
+    assert.equal(isRetryableApiError(new ApiError('network down', 0, true)), true);
+    assert.equal(isRetryableApiError(new ApiError('request timeout', 408)), true);
+    assert.equal(isRetryableApiError(new ApiError('rate limited', 429)), true);
+    assert.equal(isRetryableApiError(new ApiError('worker unavailable', 503)), true);
+    assert.equal(isRetryableApiError(new ApiError('invalid tender', 400)), false);
+    assert.equal(isRetryableApiError(new ApiError('session expired', 401)), false);
+    assert.equal(isRetryableApiError(new ApiError('verified email required', 403)), false);
+    assert.equal(isRetryableApiError(new ApiError('idempotency conflict', 409)), false);
+    assert.equal(isRetryableApiError(new Error('unexpected client error')), false);
   });
 });
