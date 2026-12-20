@@ -67,7 +67,7 @@ import {
   SettlementValidationError,
   type RawPaymentInput,
 } from './paymentSettlement';
-import { callAuthoritativeSettlementFunction, getSettlementEndpointUrl } from './settlementClient';
+import { callAuthoritativeSettlementFunction, getSettlementEndpointUrl } from './settlementClient.firebase';
 
 export { isFirestoreTransientNetworkError };
 

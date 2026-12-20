@@ -14,7 +14,8 @@ export interface ServerSettlementResponse {
 }
 
 export function getSettlementEndpointUrl(): string | null {
-  const url = import.meta.env.VITE_CLOUDFLARE_API_URL?.trim();
+  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const url = metaEnv?.VITE_CLOUDFLARE_API_URL?.trim();
   return url && /^https?:\/\//i.test(url) ? url : null;
 }
 
