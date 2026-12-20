@@ -37,6 +37,18 @@ const verifyPassword = async (password, encoded) => {
 const makeId = () => crypto.randomUUID();
 const makeToken = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 
+const RECORD_TYPES = new Set([
+  "categories", "products", "tables", "ingredients", "movements", "suppliers",
+  "purchaseOrders", "customers", "staff", "expenses", "businessProfiles",
+  "businessCategories", "catalogCategories", "catalogItems", "customFieldDefinitions",
+  "userPreferences", "discounts", "taxes",
+]);
+const MANAGER_ROLES = new Set(["owner", "admin", "manager"]);
+const isPlainRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const canWriteRecordType = (role, type) =>
+  MANAGER_ROLES.has(String(role).toLowerCase()) ||
+  (type === "customers" && ["cashier"].includes(String(role).toLowerCase()));
+
 const getCorsHeaders = (request, env) => {
   const origin = request.headers.get("Origin");
   const allowed = String(env.ALLOWED_ORIGINS || "https://bugichugi-pos-preview.pages.dev")
@@ -364,38 +376,96 @@ export default {
 
         if (path === "/api/records" && request.method === "GET") {
           const type = String(url.searchParams.get("type") || "").trim();
-          if (!type) return respond(request, env, { error: "Record type is required." }, 400);
+          if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
+          const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
+          const offset = Math.max(0, Math.min(10000, Number(url.searchParams.get("offset") || 0)));
           const rows = await env.DB.prepare(
-            "SELECT id,data_json,version,created_at,updated_at FROM business_records WHERE business_id = ? AND record_type = ? ORDER BY updated_at DESC LIMIT 500"
-          ).bind(actor.business_id, type).all();
-          return respond(request, env, { records: (rows.results || []).map((row) => ({ ...row, data: JSON.parse(row.data_json) })) });
+            "SELECT id,data_json,version,created_at,updated_at FROM business_records WHERE business_id = ? AND record_type = ? ORDER BY updated_at DESC,id ASC LIMIT ? OFFSET ?"
+          ).bind(actor.business_id, type, limit, offset).all();
+          return respond(request, env, {
+            records: (rows.results || []).map((row) => {
+              let data = {};
+              try { data = JSON.parse(row.data_json); } catch { data = {}; }
+              return { ...data, id: row.id, tenantId: actor.business_id, version: row.version, createdAt: row.created_at, updatedAt: row.updated_at };
+            }),
+            pagination: { limit, offset, hasMore: (rows.results || []).length === limit },
+          });
         }
 
-        if (path === "/api/records" && request.method === "PUT") {
+        if (path === "/api/records" && request.method === "POST") {
           const body = await readJson(request);
           const type = String(body?.type || "").trim();
           const id = String(body?.id || "").trim();
-          if (!type || !id || !body?.data || typeof body.data !== "object") {
-            return respond(request, env, { error: "type, id and data are required." }, 400);
+          if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
+          if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || !isPlainRecord(body?.data)) {
+            return respond(request, env, { error: "A valid record ID and object data are required." }, 400);
           }
-          const dataJson = JSON.stringify(body.data);
-          await env.DB.prepare(
-            `INSERT INTO business_records (id,business_id,record_type,data_json)
-             VALUES (?,?,?,?)
-             ON CONFLICT (business_id,record_type,id) DO UPDATE SET
-               data_json=excluded.data_json, version=business_records.version+1, updated_at=CURRENT_TIMESTAMP`
-          ).bind(id, actor.business_id, type, dataJson).run();
-          return respond(request, env, { ok: true, id });
+          const data = { ...body.data, id, tenantId: actor.business_id };
+          const dataJson = JSON.stringify(data);
+          if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
+          const auditId = makeId();
+          const results = await env.DB.batch([
+            env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
+              .bind(id, actor.business_id, type, dataJson),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE changes() > 0")
+              .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Record creation failed." }, 409);
+          return respond(request, env, { ok: true, record: data, version: 1 }, 201);
+        }
+
+        if ((path === "/api/records" && (request.method === "PUT" || request.method === "PATCH"))) {
+          const body = await readJson(request);
+          const type = String(body?.type || "").trim();
+          const id = String(body?.id || "").trim();
+          const expectedVersion = Number(body?.expectedVersion);
+          if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
+          if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (!id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || !isPlainRecord(body?.data)) {
+            return respond(request, env, { error: "type, id, expectedVersion and object data are required." }, 400);
+          }
+          const existing = await env.DB.prepare("SELECT data_json,version FROM business_records WHERE business_id = ? AND record_type = ? AND id = ?")
+            .bind(actor.business_id, type, id).first();
+          if (!existing) return respond(request, env, { error: "Record not found." }, 404);
+          if (Number(existing.version) !== expectedVersion) return respond(request, env, { error: "Record was changed by another request. Refresh before saving." }, 409);
+          let previous = {};
+          try { previous = JSON.parse(existing.data_json); } catch { return respond(request, env, { error: "Stored record is invalid." }, 500); }
+          const data = request.method === "PATCH" ? { ...previous, ...body.data } : { ...body.data };
+          data.id = id;
+          data.tenantId = actor.business_id;
+          const dataJson = JSON.stringify(data);
+          if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
+          const auditId = makeId();
+          const results = await env.DB.batch([
+            env.DB.prepare("UPDATE business_records SET data_json = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
+              .bind(dataJson, actor.business_id, type, id, expectedVersion),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.updated',?,?,? WHERE changes() > 0")
+              .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type, version: expectedVersion + 1 })),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Record was changed by another request. Refresh before saving." }, 409);
+          return respond(request, env, { ok: true, record: data, version: expectedVersion + 1 });
         }
 
         if (path === "/api/records" && request.method === "DELETE") {
           const type = String(url.searchParams.get("type") || "").trim();
           const id = String(url.searchParams.get("id") || "").trim();
-          if (!type || !id) return respond(request, env, { error: "type and id are required." }, 400);
-          await env.DB.prepare("DELETE FROM business_records WHERE business_id = ? AND record_type = ? AND id = ?")
-            .bind(actor.business_id, type, id).run();
+          const expectedVersion = Number(url.searchParams.get("expectedVersion"));
+          if (!RECORD_TYPES.has(type) || !id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+            return respond(request, env, { error: "type, id and expectedVersion are required." }, 400);
+          }
+          if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          const auditId = makeId();
+          const results = await env.DB.batch([
+            env.DB.prepare("DELETE FROM business_records WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
+              .bind(actor.business_id, type, id, expectedVersion),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.deleted',?,?,? WHERE changes() > 0")
+              .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type, version: expectedVersion })),
+          ]);
+          if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Record not found or version conflict." }, 409);
           return respond(request, env, { ok: true });
         }
+
       }
 
       return respond(request, env, { error: "Not found." }, 404);
