@@ -2,10 +2,10 @@
 
 ## Flow
 
-1. The browser requests `POST /api/auth/google/nonce`.
+1. The browser requests `POST /api/auth/google/nonce`; the Worker stores a SHA-256 hash of a 5-minute one-time nonce.
 2. The Worker generates a short-lived nonce, stores only its SHA-256 hash in D1, and returns the raw nonce.
 3. Google Identity Services issues an ID token containing that nonce.
-4. The browser posts `credential`, `nonce`, and an optional email hint to `POST /api/auth/google`.
+4. The browser posts `credential`, `nonce`, and an optional email hint to `POST /api/auth/google`. The nonce is consumed exactly once in D1 before a session is issued.
 5. The Worker validates the RS256 signature against Google's rotating JWKS, issuer, audience, expiry, issued-at time, verified email, nonce, and authorized-party claim when multiple audiences are present.
 6. The Worker consumes the nonce once, then either signs in an existing account or attaches pending workspace invitations matching the verified Google email. If public registration is explicitly enabled, a new workspace may be created; it remains disabled in staging.
 7. A D1 session is created and returned as a bearer token.
