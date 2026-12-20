@@ -710,3 +710,63 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(Number(movements.count), 2);
   } finally { env.DB.close(); }
 });
+
+
+test('refund/void enforces manager permissions, reverses frozen stock once and releases the table', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'refund-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const category = await (await call(env, '/api/pos/categories', {
+      method: 'POST', ...auth, body: { name: 'Meals' },
+    })).json();
+    const ingredient = await (await call(env, '/api/pos/inventory/ingredients', {
+      method: 'POST', ...auth, body: { name: 'Rice', unit: 'kg', currentStock: 5, minStockLevel: 1, costPerUnitMinor: 1000 },
+    })).json();
+    const product = await (await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth,
+      body: { name: 'Rice Bowl', categoryId: category.id, sellingPriceMinor: 1500, recipe: [{ ingredientId: ingredient.id, ingredientName: 'Rice', unit: 'kg', quantity: 1 }] },
+    })).json();
+    const table = await (await call(env, '/api/pos/tables', {
+      method: 'POST', ...auth, body: { tableNumber: 'R-01' },
+    })).json();
+    const created = await call(env, '/api/pos/orders', {
+      method: 'POST', ...auth,
+      body: { clientUuid: 'refund-order-001', orderType: 'DINE_IN', tableId: table.id, guestCount: 2, items: [{ productId: product.id, quantity: 2 }] },
+    });
+    assert.equal(created.status, 201, await created.clone().text());
+    const order = await created.json();
+
+    const stockBefore = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id,ingredient.id).first();
+    assert.equal(JSON.parse(stockBefore.data_json).currentStock, 3);
+    const cashier = await createAccount(env, 'refund-cashier@example.com');
+    env.DB.exec("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?,?)", owner.business.id, cashier.user.id, 'cashier');
+    const denied = await call(env, `/api/pos/orders/${order.orderId}/refund-void`, {
+      method: 'POST', token: cashier.token, businessId: owner.business.id, body: { action: 'REFUNDED', reverseStock: true },
+    });
+    assert.equal(denied.status, 403);
+
+    const refunded = await call(env, `/api/pos/orders/${order.orderId}/refund-void`, {
+      method: 'POST', ...auth, body: { action: 'REFUNDED', reverseStock: true, reason: 'Customer return' },
+    });
+    assert.equal(refunded.status, 200, await refunded.clone().text());
+    assert.deepEqual(await refunded.json(), { ok: true, status: 'REFUNDED', stockReversed: true });
+
+    const stockAfter = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='ingredients' AND id=?")
+      .bind(owner.business.id,ingredient.id).first();
+    assert.equal(JSON.parse(stockAfter.data_json).currentStock, 5);
+    const tableAfter = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='tables' AND id=?")
+      .bind(owner.business.id,table.id).first();
+    assert.equal(JSON.parse(tableAfter.data_json).status, 'AVAILABLE');
+    const orderAfter = await env.DB.prepare("SELECT status,kitchen_status,payload_json FROM orders WHERE business_id=? AND id=?")
+      .bind(owner.business.id,order.orderId).first();
+    assert.equal(orderAfter.status, 'refunded');
+    assert.equal(orderAfter.kitchen_status, 'CANCELLED');
+    assert.equal(JSON.parse(orderAfter.payload_json).stockReversed, true);
+    const duplicate = await call(env, `/api/pos/orders/${order.orderId}/refund-void`, {
+      method: 'POST', ...auth, body: { action: 'REFUNDED', reverseStock: true },
+    });
+    assert.equal(duplicate.status, 409);
+  } finally { env.DB.close(); }
+});
