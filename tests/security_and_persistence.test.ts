@@ -697,7 +697,7 @@ describe('3. Client Workspace RBAC, Ingredient/Customer Edits & Subscription Gat
   });
 });
 
-describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purity', () => {
+describe('4. Legacy Firebase Isolation, Cloudflare Auth, Offline Sync & Zero-Demo Purity', () => {
   const rootDir = path.resolve(process.cwd());
   const rulesText = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
   const blueprintText = fs.readFileSync(path.join(rootDir, 'firebase-blueprint.json'), 'utf8');
@@ -708,14 +708,14 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
   const routeGuardsTsx = fs.readFileSync(path.join(rootDir, 'src/components/RouteGuards.tsx'), 'utf8');
   const headersPath = path.join(rootDir, 'public/_headers');
 
-  it('requires a ready, verified Firebase identity before protected workspace and admin routes', () => {
+  it('requires a ready Cloudflare session and role-scopes protected workspace routes', () => {
     assert.match(routeGuardsTsx, /if \(!isAuthReady\)/);
-    assert.match(routeGuardsTsx, /if \(!firebaseUser \|\| !firebaseUser\.emailVerified\)/);
+    assert.match(routeGuardsTsx, /if \(!user\) return <Navigate to="\/auth\/login" replace \/>/);
     assert.match(routeGuardsTsx, /export function RequireAuthenticatedGoogle/);
     assert.match(routeGuardsTsx, /export function RequirePosAuth/);
     assert.match(routeGuardsTsx, /export function RequireSuperAdmin/);
-    assert.match(routeGuardsTsx, /normalizeEmailLower\(firebaseUser\.email\) === BOOTSTRAP_OWNER_EMAIL/);
-    assert.match(routeGuardsTsx, /user\.role !== 'SUPER_ADMIN'/);
+    assert.match(routeGuardsTsx, /OWNER.*MANAGER.*SUPER_ADMIN/);
+    assert.doesNotMatch(routeGuardsTsx, /firebaseUser|BOOTSTRAP_OWNER_EMAIL|normalizeEmailLower/);
   });
 
   it('enforces default-deny, strict verified hello.bugichugistudio@gmail.com admin claim, and tenant isolation in firestore.rules', () => {
@@ -731,16 +731,14 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(blueprintText, /"enum": \["LIVE", "LIVE_DEMO", "COMING_SOON"\]/);
   });
 
-  it('configures named Firestore database, Google Auth persistence, and Cloudflare COOP headers without secrets', () => {
+  it('keeps legacy Firebase code isolated while active auth uses Cloudflare and preserves COOP headers', () => {
     assert.match(firebaseTs, /getFirestore\(firebaseApp,\s*firebaseConfig\.firestoreDatabaseId\)/);
     assert.match(firebaseTs, /initializeAuth\(/);
     assert.match(firebaseTs, /indexedDBLocalPersistence/);
-    assert.match(authContextTsx, /await ensureAuthPersistence\(\)/);
-    assert.match(authContextTsx, /await auth\.authStateReady\(\)/);
-    assert.match(authContextTsx, /await getRedirectResult\(auth\)/);
-    assert.match(authContextTsx, /onIdTokenChanged\(auth,/);
-    const signOutMatches = authContextTsx.match(/signOut\(auth\)/g) || [];
-    assert.equal(signOutMatches.length, 1);
+    assert.match(authContextTsx, /registerCloudflareTransport\(\)/);
+    assert.match(authContextTsx, /cloudflareGoogleLogin/);
+    assert.match(authContextTsx, /cloudflareLogin/);
+    assert.doesNotMatch(authContextTsx, /ensureAuthPersistence|authStateReady|getRedirectResult|onIdTokenChanged|from ['"].*firebase/);
 
     assert.equal(fs.existsSync(headersPath), true);
     assert.match(fs.readFileSync(headersPath, 'utf8'), /Cross-Origin-Opener-Policy:\s*same-origin-allow-popups/);
