@@ -1,14 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Printer, Plus, AlertCircle, CheckCircle2, X, AlertTriangle } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
 import { calculateFinancialReport } from '../../services/financialReports';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import { HorizontalBreakdown } from '../../components/ui/Charts';
-import type { ExpenseRecord } from '../../types/domain';
+import type { ExpenseRecord, PosOrder } from '../../types/domain';
 
 export function FinanceReportsPage() {
   const { tenant, orders, products, categories, ingredients, expenses, refreshData } = usePos();
+  const [reportOrders, setReportOrders] = useState<PosOrder[]>([]);
+  const [reportOrdersLoading, setReportOrdersLoading] = useState(true);
+  const [reportOrdersError, setReportOrdersError] = useState('');
   const [range, setRange] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('MONTH');
   const [search, setSearch] = useState('');
   const [expModal, setExpModal] = useState(false);
@@ -22,23 +25,58 @@ export function FinanceReportsPage() {
     notes: '',
   });
 
-  const now = new Date();
-  const cutoff =
-    range === 'TODAY'
+  const cutoff = useMemo(() => {
+    const now = new Date();
+    return range === 'TODAY'
       ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
       : range === 'WEEK'
         ? now.getTime() - 7 * 86400000
         : range === 'MONTH'
           ? now.getTime() - 30 * 86400000
           : 0;
+  }, [range]);
+
+  useEffect(() => {
+    let active = true;
+    const loadAllReportOrders = async () => {
+      setReportOrdersLoading(true);
+      setReportOrdersError('');
+      try {
+        const allOrders: PosOrder[] = [];
+        let cursor: string | null = null;
+        let pageCount = 0;
+        do {
+          const query = new URLSearchParams({ limit: '500', to: new Date().toISOString() });
+          if (cutoff > 0) query.set('from', new Date(cutoff).toISOString());
+          if (cursor) query.set('cursor', cursor);
+          const page = await apiRequest<{ orders: PosOrder[]; hasMore: boolean; nextCursor: string | null }>(`/pos/orders?${query.toString()}`);
+          allOrders.push(...page.orders);
+          cursor = page.hasMore ? page.nextCursor : null;
+          pageCount += 1;
+          if (cursor && pageCount >= 100) throw new Error('This report range contains more than 50,000 orders. Select a narrower date range.');
+          if (page.hasMore && !cursor) throw new Error('Order history pagination returned no continuation cursor.');
+        } while (cursor);
+        if (active) setReportOrders(allOrders);
+      } catch (error) {
+        if (active) {
+          setReportOrders([]);
+          setReportOrdersError(error instanceof Error ? error.message : 'Unable to load complete order history.');
+        }
+      } finally {
+        if (active) setReportOrdersLoading(false);
+      }
+    };
+    void loadAllReportOrders();
+    return () => { active = false; };
+  }, [cutoff, orders]);
 
   const report = useMemo(
     () =>
-      calculateFinancialReport(orders, expenses, ingredients, products, categories, {
+      calculateFinancialReport(reportOrders, expenses, ingredients, products, categories, {
         cutoffMs: cutoff,
         productSearch: search,
       }),
-    [orders, expenses, ingredients, products, categories, cutoff, search]
+    [reportOrders, expenses, ingredients, products, categories, cutoff, search]
   );
 
   const handleExportCsv = () => {
@@ -120,6 +158,8 @@ export function FinanceReportsPage() {
           <p className="text-xs text-neutral-500 mt-0.5">
             Distinguishes Gross Sales, Net Revenue (ex-VAT), Recipe Gross Profit Estimate, and Recorded Expenses.
           </p>
+          {reportOrdersLoading && <p className="text-[11px] text-neutral-500 mt-2">Loading complete order history from Cloudflare D1…</p>}
+          {reportOrdersError && <p role="alert" className="text-xs text-red-600 mt-2">{reportOrdersError}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">

@@ -1597,6 +1597,53 @@ const handleRequest = async (request, env) => {
           } });
         }
 
+        if (request.method === "GET" && path === "/api/pos/orders") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only owners, admins or managers may access financial order history."},403);
+          const url=new URL(request.url);
+          const limitValue=Number(url.searchParams.get("limit") || 250);
+          if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 500) return respond(request,env,{error:"Order history page limit must be between 1 and 500."},400);
+          const toSqlDateTime=(value)=>{
+            if (!value) return null;
+            const timestamp=Date.parse(value);
+            return Number.isFinite(timestamp)?new Date(timestamp).toISOString().slice(0,19).replace("T"," "):null;
+          };
+          const fromRaw=url.searchParams.get("from"),toRaw=url.searchParams.get("to");
+          const from=fromRaw?toSqlDateTime(fromRaw):null,to=toRaw?toSqlDateTime(toRaw):null;
+          if ((fromRaw && !from)||(toRaw && !to)) return respond(request,env,{error:"Order history date bounds must be valid ISO timestamps."},400);
+          if (from && to && from>to) return respond(request,env,{error:"Order history start date must not be after its end date."},400);
+          const clauses=["business_id = ?"],params=[actor.business_id];
+          if (from) { clauses.push("created_at >= ?"); params.push(from); }
+          if (to) { clauses.push("created_at <= ?"); params.push(to); }
+          const cursor=url.searchParams.get("cursor");
+          if (cursor) {
+            const split=cursor.lastIndexOf("|"),createdAt=cursor.slice(0,split),id=cursor.slice(split+1);
+            if (split<0 || !/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(createdAt) || !/^[A-Za-z0-9_-]{3,128}$/.test(id)) {
+              return respond(request,env,{error:"Order history cursor is invalid."},400);
+            }
+            clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
+            params.push(createdAt,createdAt,id);
+          }
+          const rows=await env.DB.prepare(
+            `SELECT id,order_number,status,kitchen_status,currency,total_minor,paid_minor,change_minor,payment_status,payload_json,created_at,updated_at
+             FROM orders WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC,id DESC LIMIT ?`
+          ).bind(...params,limitValue+1).all();
+          const hasMore=(rows.results||[]).length>limitValue;
+          const pageRows=(rows.results||[]).slice(0,limitValue);
+          const orders=pageRows.map((row)=>{
+            let payload={};try{payload=JSON.parse(row.payload_json);}catch{payload={};}
+            return {
+              ...payload,id:row.id,tenantId:actor.business_id,orderNumber:row.order_number,
+              status:String(payload.status||row.status||"open").toUpperCase(),
+              kitchenStatus:String(payload.kitchenStatus||row.kitchen_status||"PENDING").toUpperCase(),
+              currency:row.currency,totalMinor:Number(row.total_minor),paidMinor:Number(row.paid_minor||0),
+              changeMinor:Number(row.change_minor||0),paymentStatus:String(row.payment_status||"UNPAID").toUpperCase(),
+              createdAt:payload.createdAt||row.created_at,updatedAt:row.updated_at||payload.updatedAt,
+            };
+          });
+          const last=pageRows[pageRows.length-1];
+          return respond(request,env,{orders,hasMore,nextCursor:hasMore&&last?`${last.created_at}|${last.id}`:null});
+        }
+
         if (request.method === "POST" && path === "/api/pos/orders") {
           if (!["owner","admin","manager","cashier"].includes(String(actor.role).toLowerCase())) {
             return respond(request, env, { error: "Kitchen display roles cannot create counter orders." }, 403);

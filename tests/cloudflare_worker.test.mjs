@@ -15,6 +15,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0007_payment_settlement.sql', import.meta.url),
   new URL('../workers/api/migrations/0008_workspace_invitation_owner_role.sql', import.meta.url),
   new URL('../workers/api/migrations/0009_google_oauth_nonces.sql', import.meta.url),
+  new URL('../workers/api/migrations/0010_order_history_pagination.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -1152,5 +1153,55 @@ test('POS bootstrap includes tenant settings, discounts, taxes and only the curr
     assert.equal(snapshot.taxes.some(item => item.id === 'tax_1'), true);
     assert.equal(snapshot.userPreferences.some(item => item.id === 'prefs_owner'), true);
     assert.equal(snapshot.userPreferences.some(item => item.id === 'prefs_other'), false);
+  } finally { env.DB.close(); }
+});
+
+
+test('financial order history is paginated, date-bounded and tenant-isolated', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'report-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const category = await (await call(env, '/api/pos/categories', {
+      method: 'POST', ...auth, body: { name: 'Report Category' },
+    })).json();
+    const product = await (await call(env, '/api/pos/menu', {
+      method: 'POST', ...auth,
+      body: { name: 'Report Item', categoryId: category.id, sellingPriceMinor: 1500, recipe: [] },
+    })).json();
+    const from = new Date(Date.now() - 60_000).toISOString();
+    const to = new Date(Date.now() + 60_000).toISOString();
+    for (let index = 1; index <= 3; index += 1) {
+      const created = await call(env, '/api/pos/orders', {
+        method: 'POST', ...auth,
+        body: {
+          clientUuid: `report-order-${index}`, tenantId: owner.business.id,
+          orderType: 'TAKEAWAY', items: [{ productId: product.id, quantity: 1, addonNames: [], itemDiscountMinor: 0 }],
+        },
+      });
+      assert.equal(created.status, 201, await created.clone().text());
+    }
+
+    const first = await call(env, `/api/pos/orders?limit=2&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, auth);
+    assert.equal(first.status, 200);
+    const firstPage = await first.json();
+    assert.equal(firstPage.orders.length, 2);
+    assert.equal(firstPage.hasMore, true);
+    assert.ok(firstPage.nextCursor);
+
+    const second = await call(env, `/api/pos/orders?limit=2&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&cursor=${encodeURIComponent(firstPage.nextCursor)}`, auth);
+    const secondPage = await second.json();
+    assert.equal(secondPage.orders.length, 1);
+    assert.equal(secondPage.hasMore, false);
+    assert.equal(new Set([...firstPage.orders, ...secondPage.orders].map(order => order.id)).size, 3);
+
+    const other = await createAccount(env, 'report-other@example.com');
+    const isolated = await call(env, '/api/pos/orders?limit=10', {
+      token: other.token, businessId: other.business.id,
+    });
+    assert.equal(isolated.status, 200);
+    assert.deepEqual((await isolated.json()).orders, []);
+    const invalidLimit = await call(env, '/api/pos/orders?limit=501', auth);
+    assert.equal(invalidLimit.status, 400);
   } finally { env.DB.close(); }
 });
