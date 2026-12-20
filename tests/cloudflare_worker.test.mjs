@@ -631,7 +631,7 @@ test('inventory adjustments and table transfers are tenant-scoped, audited and a
     assert.equal(tableMap.get(target.id).activeOrderId, order.orderId);
 
     const unavailable = await call(env, '/api/pos/tables/transfer', {
-      method: 'POST', ...auth, body: { fromTableId: target.id, toTableId: source.id },
+      method: 'POST', ...auth, body: { fromTableId: source.id, toTableId: target.id },
     });
     assert.equal(unavailable.status, 409);
   } finally { env.DB.close(); }
