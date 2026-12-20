@@ -71,9 +71,16 @@ async function call(env, path, { method = 'GET', body, token, businessId, header
   }), env);
 }
 
+let nextRegistrationTestIp = 1;
+
 async function createAccount(env, email = 'owner@example.com') {
+  // Give each synthetic test registration a distinct client IP. The production
+  // limiter remains enabled and is tested independently; this avoids coupling
+  // unrelated test cases to a shared in-memory IP bucket.
+  const testIp = `198.51.100.${nextRegistrationTestIp++}`;
   const response = await call(env, '/api/auth/register', {
     method: 'POST',
+    headers: { 'CF-Connecting-IP': testIp },
     body: { email, password: 'Correct-Horse-2026!', displayName: 'Staging Owner', businessName: 'Staging Cafe' },
   });
   assert.equal(response.status, 201);
