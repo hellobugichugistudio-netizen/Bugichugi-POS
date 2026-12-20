@@ -1,6 +1,7 @@
 export type UserRole =
   | 'SUPER_ADMIN'
   | 'OWNER'
+  | 'ADMIN'
   | 'MANAGER'
   | 'CASHIER'
   | 'KITCHEN_STAFF';

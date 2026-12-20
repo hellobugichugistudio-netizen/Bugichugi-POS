@@ -110,9 +110,8 @@ registerCloudflareTransport();
 
 function normalizeRole(value: string): UserRole {
   const role = String(value || '').toUpperCase();
-  if (role === 'OWNER' || role === 'MANAGER' || role === 'CASHIER' || role === 'KITCHEN_STAFF') return role;
+  if (role === 'OWNER' || role === 'ADMIN' || role === 'MANAGER' || role === 'CASHIER' || role === 'KITCHEN_STAFF') return role;
   if (role === 'STAFF') return 'KITCHEN_STAFF';
-  if (role === 'ADMIN') return 'MANAGER';
   return 'CASHIER';
 }
 

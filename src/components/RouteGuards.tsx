@@ -66,6 +66,6 @@ export function RequirePaymentSettingsRole({ children }: { children: React.React
     return <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center text-xs text-neutral-500">Verifying payment settings access...</div>;
   }
   if (!user) return <Navigate to="/auth/login" replace />;
-  if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/pos" replace />;
+  if (!['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/pos" replace />;
   return <>{children}</>;
 }
