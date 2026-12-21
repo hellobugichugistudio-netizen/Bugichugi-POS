@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle, Sparkles } from 'lucide-react';
+import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
-import { apiRequest } from '../../services/api';
 import { calculateFinancialReport } from '../../services/financialReports';
 import { formatBDT } from '../../utils/money';
 import { RevenueBarChart, HorizontalBreakdown } from '../../components/ui/Charts';
@@ -24,36 +23,6 @@ export function DashboardPage() {
       return false;
     }
   });
-  const [loadingStarterMenu, setLoadingStarterMenu] = useState(false);
-  const [starterMenuMsg, setStarterMenuMsg] = useState('');
-  const [starterMenuErr, setStarterMenuErr] = useState('');
-
-  const handleLoadStarterMenu = async () => {
-    if (loadingStarterMenu) return;
-    setLoadingStarterMenu(true);
-    setStarterMenuErr('');
-    setStarterMenuMsg('');
-    try {
-      const res = await apiRequest<{
-        ok: boolean;
-        alreadyPopulated: boolean;
-        categoriesCreated: number;
-        ingredientsCreated: number;
-        productsCreated: number;
-      }>('/pos/starter-menu', { method: 'POST' });
-      await refreshData();
-      setStarterMenuMsg(
-        res.alreadyPopulated
-          ? 'Menu items already exist in this workspace.'
-          : `Added ${res.productsCreated} starter dishes, ${res.ingredientsCreated} ingredients, and ${res.categoriesCreated} categories.`
-      );
-    } catch (err) {
-      setStarterMenuErr(err instanceof Error ? err.message : 'Unable to load starter menu.');
-    } finally {
-      setLoadingStarterMenu(false);
-    }
-  };
-
   const handleDismissChecklist = () => {
     setChecklistDismissed(true);
     try {
@@ -299,17 +268,6 @@ export function DashboardPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {products.length === 0 && user && ['OWNER', 'MANAGER'].includes(user.role) && (
-                <button
-                  type="button"
-                  disabled={loadingStarterMenu}
-                  onClick={() => void handleLoadStarterMenu()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-60 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {loadingStarterMenu ? 'Loading Starter Menu...' : 'Load Bangladeshi Starter Menu'}
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleDismissChecklist}
@@ -320,24 +278,13 @@ export function DashboardPage() {
             </div>
           </div>
 
-          {starterMenuMsg && (
-            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200">
-              {starterMenuMsg}
-            </div>
-          )}
-          {starterMenuErr && (
-            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-              {starterMenuErr}
-            </div>
-          )}
-
           <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {[
               {
-                label: '1. Store Tax & Receipt',
+                label: '1. Business Profile & Tax',
                 done: Boolean(tenant?.address && tenant?.receiptFooter),
                 to: '/pos/profile',
-                cta: 'Review Store Profile',
+                cta: 'Review Business Profile',
               },
               {
                 label: '2. Product Catalog',
@@ -352,7 +299,7 @@ export function DashboardPage() {
                 cta: tenant?.name ? 'Review Business Setup' : 'Set Up Business',
               },
               {
-                label: '4. Team Staff Invites',
+                label: '4. Team Access',
                 done: staff.length > 1,
                 to: '/pos/staff',
                 cta: staff.length > 1 ? `${staff.length} team records` : 'Invite Staff',
