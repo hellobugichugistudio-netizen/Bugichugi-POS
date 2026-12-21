@@ -850,6 +850,35 @@ test('supplier payment and purchase order receive/return update stock, balances 
     const movements = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='movements'")
       .bind(owner.business.id).first();
     assert.equal(Number(movements.count), 2);
+
+    const catalogItem={id:'purchase-universal-product',tenantId:owner.business.id,ownerUid:owner.user.id,memberUids:[owner.user.id],kind:'PRODUCT',categoryId:null,name:'Rice Bag',description:'',sku:'RICE-PO-01',unit:'kg',sellingPriceMinor:1200,costPriceMinor:300,trackStock:true,currentStock:8,lowStockThreshold:2,customAttributes:{},isActive:true};
+    const catalogCreated=await call(env,'/api/records',{method:'POST',...auth,body:{type:'catalogItems',id:catalogItem.id,data:catalogItem}});
+    assert.equal(catalogCreated.status,201,await catalogCreated.clone().text());
+    const universalPurchase=await call(env,'/api/pos/purchase-orders',{method:'POST',...auth,body:{supplierId:supplier.id,items:[{catalogItemId:catalogItem.id,quantity:2.5,unitCostMinor:300}]}});
+    assert.equal(universalPurchase.status,201,await universalPurchase.clone().text());
+    const universalPo=await universalPurchase.json();
+    assert.equal(universalPo.totalMinor,750);
+    const universalReceived=await call(env,'/api/pos/purchase-orders/'+universalPo.id+'/receive',{method:'POST',...auth});
+    assert.equal(universalReceived.status,200,await universalReceived.clone().text());
+    assert.equal((await universalReceived.json()).movementsCreated,1);
+    let catalogRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,catalogItem.id).first();
+    assert.equal(JSON.parse(catalogRow.data_json).currentStock,10.5);
+    let posMirror=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(owner.business.id,catalogItem.id).first();
+    assert.equal(JSON.parse(posMirror.data_json).currentStock,10.5);
+    let universalMovement=await env.DB.prepare("SELECT movement_type,quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='STOCK_IN'").bind(owner.business.id,catalogItem.id).first();
+    assert.equal(universalMovement.quantity_delta,2.5);
+    assert.equal(universalMovement.previous_balance,8);
+    assert.equal(universalMovement.resulting_balance,10.5);
+    const universalReturned=await call(env,'/api/pos/purchase-orders/'+universalPo.id+'/return',{method:'POST',...auth});
+    assert.equal(universalReturned.status,200,await universalReturned.clone().text());
+    catalogRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,catalogItem.id).first();
+    assert.equal(JSON.parse(catalogRow.data_json).currentStock,8);
+    universalMovement=await env.DB.prepare("SELECT movement_type,quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='STOCK_OUT'").bind(owner.business.id,catalogItem.id).first();
+    assert.equal(universalMovement.quantity_delta,-2.5);
+    assert.equal(universalMovement.previous_balance,10.5);
+    assert.equal(universalMovement.resulting_balance,8);
+    supplierRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?").bind(owner.business.id,supplier.id).first();
+    assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor,0);
   } finally { env.DB.close(); }
 });
 
