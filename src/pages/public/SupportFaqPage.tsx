@@ -16,8 +16,8 @@ const HELP_TOPICS = [
   },
   {
     code: 'GUIDE 02',
-    title: 'Configuring Menus, Variations & Recipes',
-    summary: 'Add dishes with base prices, size variations, and exact ingredient unit quantities so inventory deducts automatically per sale.',
+    title: 'Setting Up Your Products & Services',
+    summary: 'Create product or service entries, organize categories, and add prices, units, optional costs, and custom details.',
   },
   {
     code: 'GUIDE 03',
@@ -26,8 +26,8 @@ const HELP_TOPICS = [
   },
   {
     code: 'GUIDE 04',
-    title: 'Inviting Cashiers, Managers & Kitchen Staff',
-    summary: 'Add team emails in Staff Management and instruct staff to sign in with their invited Google accounts for role-verified access.',
+    title: 'Inviting Team Members',
+    summary: 'Create an invitation in Staff Management. Email delivery is not yet automated, so share the invite instructions separately; invitees must sign in with the same verified Google email.',
   },
 ];
 
@@ -64,7 +64,7 @@ export function SupportFaqPage() {
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
         title="FAQ & Support — BUGICHUGI POS | Help Center & Contact"
-        description="Answers to common questions about BUGICHUGI POS offline resilience, Restaurant POS live capabilities, AI roadmap status, and BDT pricing previews."
+        description="Answers about flexible business setup, product and service catalogs, team access, supported operational workflows, and trial availability."
         path="/faq"
         jsonLd={faqJsonLd}
       />
@@ -92,7 +92,7 @@ export function SupportFaqPage() {
               <input
                 type="search"
                 aria-label="Search FAQ questions"
-                placeholder="Filter questions (e.g., offline, bKash, AI, pricing)..."
+                placeholder="Search questions (e.g., business setup, products, staff, offline)..."
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -189,7 +189,7 @@ export function SupportFaqPage() {
               </a>
               <div className="pt-2">
                 <Link to="/pricing" className="text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white underline">
-                  Review Commercial Preview Pricing →
+                  View Trial Information →
                 </Link>
               </div>
             </div>
@@ -197,7 +197,7 @@ export function SupportFaqPage() {
               <BookDemoContactForm
                 defaultTopic="Technical Support"
                 heading="Send a Support or Onboarding Message"
-                subheading="Include your workspace email or restaurant name so our team can assist accurately."
+                subheading="Include your workspace email and business name so our team can assist accurately."
               />
             </div>
           </div>
