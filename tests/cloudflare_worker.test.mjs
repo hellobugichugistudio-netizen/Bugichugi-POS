@@ -1473,6 +1473,7 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
       return response.json();
     };
     const first = await createPO(2, 500);
+    await new Promise((resolve) => setTimeout(resolve, 10)); // Keep createdAt ordering deterministic for FIFO allocation.
     const second = await createPO(1, 500);
     for (const po of [first, second]) {
       const received = await call(env, `/api/pos/purchase-orders/${po.id}/receive`, { method: 'POST', ...auth });
