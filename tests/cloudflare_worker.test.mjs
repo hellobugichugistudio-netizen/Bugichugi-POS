@@ -264,6 +264,21 @@ test('bank statement matching validates tenant account amount direction date and
     assert.equal(matchedBody.transaction.matchedLedgerEntryId, ledgerEntry.id);
     assert.equal(matchedBody.version, 2);
 
+    const spoofMatchedCreate = await call(env, '/api/records', {
+      method: 'POST', ...auth,
+      body: { type: 'bankStatementTransactions', id: 'bank-statement-spoof', data: {
+        id: 'bank-statement-spoof', tenantId: owner.business.id, accountId: account.id,
+        transactionDate: today, amountMinor: 24500, direction: 'OUT', importBatchId: 'spoof-batch',
+        matchStatus: 'MATCHED', matchedLedgerEntryId: ledgerEntry.id,
+      } },
+    });
+    assert.equal(spoofMatchedCreate.status, 400);
+
+    const deleteMatched = await call(env, '/api/records?type=bankStatementTransactions&id=bank-statement-001&expectedVersion=2', {
+      method: 'DELETE', ...auth,
+    });
+    assert.equal(deleteMatched.status, 409);
+
     const secondStatement = { ...(await makeStatement('bank-statement-002')), id: 'bank-statement-002' };
     const duplicate = await call(env, '/api/finance/bank-statement-matches', {
       method: 'POST', ...auth,
