@@ -108,7 +108,7 @@ const RECORD_TYPES = new Set([
   "categories", "products", "tables", "ingredients", "movements", "suppliers",
   "purchaseOrders", "supplierPayments", "refunds", "cashLedger", "cashAccounts", "cashClosings", "customers", "staff", "expenses", "businessProfiles",
   "businessCategories", "catalogCategories", "catalogItems", "customFieldDefinitions",
-  "userPreferences", "discounts", "taxes",
+  "userPreferences", "discounts", "taxes", "bankStatementTransactions",
 ]);
 const MANAGER_ROLES = new Set(["owner", "admin", "manager"]);
 const apiRole = (role) => String(role || "").toLowerCase() === "staff" ? "KITCHEN_STAFF" : String(role || "").toUpperCase();
