@@ -19,6 +19,7 @@ type RecordType =
   | 'supplierPayments'
   | 'expenses'
   | 'cashLedger'
+  | 'refunds'
   | 'cashAccounts'
   | 'cashClosings';
 
@@ -332,6 +333,25 @@ export async function listUniversalExpenses(tenantId: string): Promise<Universal
 
 export async function listUniversalCashLedger(tenantId: string): Promise<UniversalCashLedgerEntry[]> {
   return listRecords<UniversalCashLedgerEntry>(tenantId, 'cashLedger');
+}
+
+export interface UniversalRefundRecord {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  orderNumber: string;
+  amountMinor: number;
+  method: string;
+  accountId: string;
+  reference?: string;
+  reason?: string;
+  returnedItems: Array<{ productId: string; quantity: number }>;
+  createdAt: string;
+  createdBy?: string;
+}
+
+export async function listUniversalRefunds(tenantId: string): Promise<UniversalRefundRecord[]> {
+  return listRecords<UniversalRefundRecord>(tenantId, 'refunds');
 }
 
 export async function createUniversalExpense(input: {
