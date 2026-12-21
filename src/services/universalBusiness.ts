@@ -129,6 +129,21 @@ export async function listUniversalCatalogItems(tenantId: string): Promise<Unive
   return listRecords<UniversalCatalogItem>(tenantId, 'catalogItems');
 }
 
+export async function adjustUniversalCatalogStock(input: {
+  itemId: string;
+  movementType: 'STOCK_IN' | 'STOCK_OUT';
+  quantity: number;
+  reason: string;
+  idempotencyKey: string;
+}): Promise<{ currentStock: number; deduplicated?: boolean }> {
+  if (!input.itemId || !Number.isFinite(input.quantity) || input.quantity <= 0) throw new Error('Enter a positive stock quantity.');
+  const response = await apiRequest<{ currentStock: number; deduplicated?: boolean }>('/pos/inventory/universal-adjust', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return response;
+}
+
 export async function saveCustomFieldDefinition(field: CustomFieldDefinition): Promise<void> {
   assertTenantOwnership(field.tenantId, field);
   if (!field.label.trim() || field.label.trim().length > 80) throw new Error('Custom field label must be between 1 and 80 characters.');
