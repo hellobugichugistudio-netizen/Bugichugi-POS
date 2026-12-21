@@ -2648,7 +2648,7 @@ const handleRequest = async (request, env) => {
             if (data.matchStatus !== "UNMATCHED" || data.matchedLedgerEntryId || data.matchedAt) {
               return respond(request, env, { error: "Imported statement rows must start unmatched. Use the reconciliation endpoint to create matches." }, 400);
             }
-            if (!data.accountId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(dateValue) ||
+            if (!data.accountId || !/^\d{4}-\d{2}-\d{2}$/.test(dateValue) ||
                 !Number.isSafeInteger(Number(data.amountMinor)) || Number(data.amountMinor) <= 0 ||
                 !["IN", "OUT"].includes(data.direction) ||
                 !String(data.importBatchId || "").trim() || String(data.importBatchId).length > 128) {
