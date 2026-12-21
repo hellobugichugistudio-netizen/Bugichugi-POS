@@ -16,14 +16,14 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 
 ### Individual dashboards — implementation started
 
-- Owner retains the existing detailed owner dashboard.
-- Admin, Manager, Cashier and Kitchen Staff now have a role-specific dashboard component.
+- Owner retains the existing detailed owner dashboard; Admin, Manager, Cashier and Kitchen Staff use role-specific dashboard layouts.
+- Owner and operational dashboards share a Business Template Status card showing only capabilities marked available; planned capabilities remain explicitly unavailable.
 - Admin navigation entries were added to the existing operational navigation groups.
 - Direct URL access now has a workspace role guard for dashboard, sales, tables, kitchen, catalog, inventory, purchasing, CRM, staff, finance, sync and profile routes.
 - Route-guard tests were extended for ADMIN access and cashier/kitchen denial on finance routes; tests have not yet run on this commit.
 - The role dashboards use the existing workspace snapshot only; they do not invent or fabricate live data.
-- This is code committed to the staging branch, not yet CI-verified or deployed. Latest commit at this update: `ab992d8da5fe3e2a0c1a5c2cc2176c4e57dc1f3e`.
-- Remaining: dashboard tests, role-by-role authenticated browser acceptance, capability-aware widgets, and template-aware dashboard navigation.
+- Direct route authorization is covered by route-guard tests. Dashboard code remains un-deployed; latest work is being CI-verified.
+- Remaining: role-by-role authenticated browser acceptance, deeper template-specific operational widgets, and mobile/accessibility review.
 
 ## Workstream status
 
@@ -40,7 +40,7 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 | Expenses, cashbook & accounts | IMPLEMENTED FOUNDATION | Verify expense and supplier payment cash-ledger atomicity; verify cash/bank/mobile account opening balances, transfers, daily close, variance and duplicate close. Do not call this a full double-entry general ledger. |
 | Customer refunds & returns | CODE IMPLEMENTED / STAGING VERIFY PENDING | Apply migration 0015 only after checking actual staging migration history; deploy staging Worker only after CI and explicit staging release decision; verify partial/full refund, returned stock, cash-ledger reversal and audit. |
 | Refund history & return register | CODE IMPLEMENTED | Authenticated list/filter/amount totals and return quantities; test refresh after refund, account filtering and permissions. |
-| Bank statement import & matching | CODE IMPLEMENTED / STAGING VERIFY PENDING | Test CSV parsing and partial-import recovery; server-side match uniqueness and tenant/account validation; partial/split allocations; unmatched resolution; bank fee suggestions; period locks; audit trail; CSV export. |
+| Bank statement import & matching | SERVER-SIDE MATCH HARDENED / STAGING VERIFY PENDING | Dedicated manager-only match endpoint validates same-tenant statement/ledger, active bank or wallet account, exact amount/direction, date tolerance and optimistic version; audit event; unique partial index prevents ledger entry reuse; generic record updates blocked for match state. CSV partial-import recovery now reloads persisted rows for safe retry. Remaining: partial/split allocations; unmatched resolution; bank fee suggestions; period locks; audit review UI; CSV export. |
 | Finance reports | PARTIAL | Reconcile sales collection, supplier payments, refunds, expenses, daily closing and bank statement against cash ledger; test date filters, account balances and export arithmetic. |
 | Offline-first & sync | PARTIAL | Browser reload/offline/reconnect/replay/conflict E2E; duplicate replay prevention; stale catalog and settlement recovery; failed queue retry and observability. |
 | Frontend migration | PARTIAL | Authenticated journey parity, responsive QA, accessibility, error boundaries, and no active Firebase runtime imports. Retain legacy Firebase files until approved rollback window ends. |
@@ -75,8 +75,8 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 
 ## Next implementation sequence
 
-1. Finish role-specific dashboards and navigation tests.
-2. Harden bank reconciliation server-side: unique match allocation, partial/split matching, unmatched resolution, fees review, period lock, audit and export.
+1. Finish role-specific dashboard tests and template-specific widgets.
+2. Complete bank reconciliation UX: partial/split matching, unmatched resolution, fee review, period lock, audit review and CSV export.
 3. Add end-to-end Finance reconciliation tests across sales, suppliers, expenses, refunds, cash accounts and daily closing.
 4. Complete Retail + Grocery operational acceptance and fix workflow gaps.
 5. Run full role/security/tenant/offline regression.
