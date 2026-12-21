@@ -21,6 +21,7 @@ import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
 import { bdtToMinor, calculateOrderTotals, formatBDT } from '../../utils/money';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
+import { listUniversalCashAccounts, type UniversalCashAccount } from '../../services/universalBusiness';
 import type { MenuProduct, OrderStatus, OrderType, PaymentMethod, PosOrder } from '../../types/domain';
 
 interface CartLine {
@@ -152,14 +153,34 @@ export function PosCounterPage() {
   // Open Order settlement modal (for Delivery COD, Takeaway, or unseated Open tabs)
   const [settleTarget, setSettleTarget] = useState<PosOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('CASH');
+  const [cashAccounts, setCashAccounts] = useState<UniversalCashAccount[]>([]);
+  const [settleAccountId, setSettleAccountId] = useState('');
+  const [cashAccountsLoading, setCashAccountsLoading] = useState(false);
   const [settleAmountBdt, setSettleAmountBdt] = useState<string>('');
   const [settleReference, setSettleReference] = useState<string>('');
   const [settleIdempotencyKey, setSettleIdempotencyKey] = useState<string>('');
   const [settleSubmitting, setSettleSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!tenant?.id) { setCashAccounts([]); return; }
+    let active = true;
+    setCashAccountsLoading(true);
+    void listUniversalCashAccounts(tenant.id)
+      .then((accounts) => { if (active) setCashAccounts(accounts.filter((account) => account.isActive)); })
+      .catch(() => { if (active) setCashAccounts([]); })
+      .finally(() => { if (active) setCashAccountsLoading(false); });
+    return () => { active = false; };
+  }, [tenant?.id]);
+
+  const accountTypeForMethod = (method: PaymentMethod): UniversalCashAccount['accountType'] =>
+    method === 'CASH' ? 'CASH' : method === 'BKASH' || method === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
+
+  const eligibleSettlementAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(settleMethod));
+
   const openSettleModal = (order: PosOrder) => {
     const dueMinor = Math.max(0, order.totalMinor - order.paidMinor);
     setSettleMethod('CASH');
+    setSettleAccountId(cashAccounts.find((account) => account.accountType === 'CASH')?.id || '');
     setSettleAmountBdt(dueMinor > 0 ? String(Number((dueMinor / 100).toFixed(2))) : '');
     setSettleReference('');
     setSettleIdempotencyKey(`stl_${order.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`);
@@ -514,6 +535,11 @@ export function PosCounterPage() {
       return;
     }
 
+    if (!settleAccountId || !eligibleSettlementAccounts.some((account) => account.id === settleAccountId)) {
+      setFeedback({ type: 'error', text: 'Select an active account matching the payment method before settling.' });
+      return;
+    }
+
     setSettleSubmitting(true);
     try {
       const refValue = settleReference.trim() || `MANUAL-SETTLE-${settleMethod}`;
@@ -524,6 +550,7 @@ export function PosCounterPage() {
             method: settleMethod,
             amountMinor,
             reference: refValue,
+            accountId: settleAccountId,
           },
         ],
         settleIdempotencyKey
@@ -1414,7 +1441,12 @@ export function PosCounterPage() {
                 <label className="text-xs font-medium text-neutral-500">Payment Method</label>
                 <select
                   value={settleMethod}
-                  onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
+                  onChange={(e) => {
+                    const nextMethod = e.target.value as PaymentMethod;
+                    setSettleMethod(nextMethod);
+                    const nextType = nextMethod === 'CASH' ? 'CASH' : nextMethod === 'BKASH' || nextMethod === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
+                    setSettleAccountId(cashAccounts.find((account) => account.accountType === nextType)?.id || '');
+                  }}
                   className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
                 >
                   <option value="CASH">Cash</option>
@@ -1435,6 +1467,19 @@ export function PosCounterPage() {
                   className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
                 />
               </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-neutral-500">Deposit to Account</label>
+              <select
+                value={settleAccountId}
+                onChange={(e) => setSettleAccountId(e.target.value)}
+                disabled={cashAccountsLoading}
+                className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+              >
+                <option value="">{cashAccountsLoading ? 'Loading accounts…' : eligibleSettlementAccounts.length ? 'Select account' : 'No matching account — create one in Business & Cashbook'}</option>
+                {eligibleSettlementAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+              <p className="mt-1 text-[10px] text-neutral-500">Cash → Cash account · bKash/Nagad → Mobile Wallet · Card/Bank Transfer → Bank account.</p>
             </div>
             <div>
               <label className="text-xs font-medium text-neutral-500">Transaction / Receipt Reference (Optional)</label>
@@ -1458,7 +1503,7 @@ export function PosCounterPage() {
               </button>
               <button
                 type="button"
-                disabled={settleSubmitting}
+                disabled={settleSubmitting || cashAccountsLoading || !settleAccountId || eligibleSettlementAccounts.length === 0}
                 onClick={() => void handleSettleOrderSubmit()}
                 className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
               >
