@@ -322,7 +322,7 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     assert.deepEqual((await fractionalRefund.json()).universalStockRestored,[{productId:tracked.id,quantity:0.25}]);
     const afterFractionalRefund=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(created.business.id,tracked.id).first();
     assert.equal(JSON.parse(afterFractionalRefund.data_json).currentStock,15.5);
-    const fractionalMovement=await env.DB.prepare("SELECT quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='SALE'").bind(created.business.id,tracked.id).first();
+    const fractionalMovement=await env.DB.prepare("SELECT quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='SALE' AND idempotency_key=?").bind(created.business.id,tracked.id,`SALE-${fractionalSaleResult.orderId}-${tracked.id}`).first();
     assert.equal(fractionalMovement.quantity_delta,-0.75);
     assert.equal(fractionalMovement.previous_balance,16);
     assert.equal(fractionalMovement.resulting_balance,15.25);
