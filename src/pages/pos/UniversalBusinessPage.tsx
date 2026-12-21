@@ -169,14 +169,14 @@ export function UniversalBusinessPage() {
       setCustomFields(savedCustomFields);
       setSuppliers(savedSuppliers);
       setPurchaseOrders(savedPurchaseOrders);
-      if (!purchaseSupplierId && savedSuppliers[0]) setPurchaseSupplierId(savedSuppliers[0].id);
-      if (!purchaseItemId && savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)) setPurchaseItemId(savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)!.id);
+      setPurchaseSupplierId((current) => current || savedSuppliers[0]?.id || '');
+      setPurchaseItemId((current) => current || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load business data.');
     } finally {
       setLoading(false);
     }
-  }, [user?.tenantId, purchaseSupplierId, purchaseItemId]);
+  }, [user?.tenantId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
