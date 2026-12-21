@@ -21,7 +21,8 @@ type RecordType =
   | 'cashLedger'
   | 'refunds'
   | 'cashAccounts'
-  | 'cashClosings';
+  | 'cashClosings'
+  | 'bankStatementTransactions';
 
 type Versioned<T> = T & { id: string; tenantId: string; version: number };
 
@@ -333,6 +334,59 @@ export async function listUniversalExpenses(tenantId: string): Promise<Universal
 
 export async function listUniversalCashLedger(tenantId: string): Promise<UniversalCashLedgerEntry[]> {
   return listRecords<UniversalCashLedgerEntry>(tenantId, 'cashLedger');
+}
+
+export interface UniversalBankStatementTransaction {
+  id: string;
+  tenantId: string;
+  accountId: string;
+  accountName: string;
+  transactionDate: string;
+  description: string;
+  amountMinor: number;
+  direction: 'IN' | 'OUT';
+  reference?: string;
+  importBatchId: string;
+  importedAt: string;
+  matchStatus: 'UNMATCHED' | 'MATCHED';
+  matchedLedgerEntryId?: string;
+  matchedAt?: string;
+}
+
+export async function listUniversalBankStatementTransactions(tenantId: string): Promise<Array<UniversalBankStatementTransaction & { version: number }>> {
+  return listRecords<UniversalBankStatementTransaction>(tenantId, 'bankStatementTransactions');
+}
+
+export async function createUniversalBankStatementTransaction(value: UniversalBankStatementTransaction): Promise<void> {
+  assertTenant(value.tenantId);
+  assertTenantOwnership(value.tenantId, value);
+  await apiRequest('/records', {
+    method: 'POST',
+    body: JSON.stringify({ type: 'bankStatementTransactions', id: value.id, data: value }),
+  });
+}
+
+export async function matchUniversalBankStatementTransaction(input: {
+  tenantId: string;
+  transaction: UniversalBankStatementTransaction & { version: number };
+  ledgerEntryId: string;
+}): Promise<void> {
+  assertTenant(input.tenantId);
+  assertTenantOwnership(input.tenantId, input.transaction);
+  await apiRequest('/records', {
+    method: 'PUT',
+    body: JSON.stringify({
+      type: 'bankStatementTransactions',
+      id: input.transaction.id,
+      expectedVersion: input.transaction.version,
+      data: {
+        ...input.transaction,
+        matchStatus: 'MATCHED',
+        matchedLedgerEntryId: input.ledgerEntryId,
+        matchedAt: new Date().toISOString(),
+      },
+    }),
+  });
 }
 
 export interface UniversalRefundRecord {
