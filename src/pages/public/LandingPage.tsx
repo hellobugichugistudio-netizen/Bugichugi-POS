@@ -256,7 +256,7 @@ export function LandingPage() {
                   Multi-Industry Architecture
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
-                  Built for Businesses of Every Kind.
+                  One Flexible Workspace. Different Ways to Do Business.
                 </h2>
                 <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
                   Set up a workspace around your business category and choose whether you manage products, services, or both. Specialized workflows vary by business type and rollout stage.
