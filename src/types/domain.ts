@@ -173,6 +173,11 @@ export interface MenuProduct {
   isAvailable: boolean;
   isArchived: boolean;
   imageUrl?: string;
+  /** Metadata present only on products mirrored from the universal catalog. */
+  sourceUniversalCatalog?: boolean;
+  universalKind?: 'PRODUCT' | 'SERVICE';
+  trackStock?: boolean;
+  currentStock?: number | null;
 }
 
 export interface RestaurantTable {
