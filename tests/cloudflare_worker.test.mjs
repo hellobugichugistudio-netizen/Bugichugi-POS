@@ -1454,3 +1454,42 @@ test('order creation stays within D1 bind and batch limits with many distinct pr
     assert.equal(settlement.paymentStatus,'PAID');
   } finally { env.DB.close(); }
 });
+
+
+test('supplier payments allocate FIFO across multiple received purchase orders without crossing workspaces', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'supplier-fifo-owner@example.com');
+    const other = await createAccount(env, 'supplier-fifo-other@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const supplier = await (await call(env, '/api/pos/suppliers', { method: 'POST', ...auth, body: { name: 'FIFO Supplier' } })).json();
+    const product = { id: 'fifo-stock-item', tenantId: owner.business.id, ownerUid: owner.user.id, memberUids: [owner.user.id], kind: 'PRODUCT', categoryId: null, name: 'FIFO Stock', description: '', sku: 'FIFO-01', unit: 'piece', sellingPriceMinor: 2000, costPriceMinor: 500, trackStock: true, currentStock: 0, lowStockThreshold: 1, customAttributes: {}, isActive: true };
+    const createdProduct = await call(env, '/api/records', { method: 'POST', ...auth, body: { type: 'catalogItems', id: product.id, data: product } });
+    assert.equal(createdProduct.status, 201, await createdProduct.clone().text());
+    const createPO = async (quantity, unitCostMinor) => {
+      const response = await call(env, '/api/pos/purchase-orders', { method: 'POST', ...auth, body: { supplierId: supplier.id, items: [{ catalogItemId: product.id, quantity, unitCostMinor }] } });
+      assert.equal(response.status, 201, await response.clone().text());
+      return response.json();
+    };
+    const first = await createPO(2, 500);
+    const second = await createPO(1, 500);
+    for (const po of [first, second]) {
+      const received = await call(env, `/api/pos/purchase-orders/${po.id}/receive`, { method: 'POST', ...auth });
+      assert.equal(received.status, 200, await received.clone().text());
+    }
+    const paid = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', ...auth, body: { amountMinor: 1200, idempotencyKey: 'supplier-fifo-pay-001', method: 'CASH' } });
+    assert.equal(paid.status, 200, await paid.clone().text());
+    const payment = await paid.json();
+    assert.equal(payment.outstandingBalanceMinor, 300);
+    assert.deepEqual(payment.allocations.map(item => item.amountMinor), [1000, 200]);
+    const rows = await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id IN (?,?) ORDER BY json_extract(data_json,'$.createdAt') ASC,id ASC")
+      .bind(owner.business.id, first.id, second.id).all();
+    const amounts = new Map(rows.results.map(row => [row.id, JSON.parse(row.data_json).paidMinor]));
+    assert.equal(amounts.get(first.id), 1000);
+    assert.equal(amounts.get(second.id), 200);
+    const foreignAttempt = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', token: other.token, businessId: other.business.id, body: { amountMinor: 1, idempotencyKey: 'supplier-fifo-foreign-01', method: 'CASH' } });
+    assert.equal(foreignAttempt.status, 404);
+  } finally {
+    env.dispose();
+  }
+});
