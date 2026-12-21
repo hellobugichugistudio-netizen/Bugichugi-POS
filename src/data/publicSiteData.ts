@@ -152,63 +152,18 @@ export const COMMERCIAL_COMPARISON_ROWS: Array<{
 ];
 
 export const BUSINESS_CHALLENGES = [
-  {
-    number: '01',
-    title: 'Disconnection When Wi-Fi Drops',
-    problem: 'Traditional browser POS tools freeze mid-rush whenever broadband or mobile data flickers.',
-    resolution: 'IndexedDB caches catalogs locally and queues bills with UUID idempotency until Cloudflare D1 confirms.',
-  },
-  {
-    number: '02',
-    title: 'Fragmented Tools & Spreadsheets',
-    problem: 'Owners juggle separate apps for counter billing, kitchen tickets, supplier bills, and end-of-day profit.',
-    resolution: 'Menu, KDS, recipes, expenses, CRM, and BDT minor-unit ledgers operate inside one unified system.',
-  },
-  {
-    number: '03',
-    title: 'Blind Spots in Ingredient Costs',
-    problem: 'Changing ingredient prices quietly erode margins when dish costs are only guessed in spreadsheets.',
-    resolution: 'Recipe costing computes deterministic historical order cost snapshots at the moment of sale.',
-  },
-  {
-    number: '04',
-    title: 'Multi-Branch & Role Ambiguity',
-    problem: 'Sharing a single login across cashiers, kitchen cooks, and managers leads to costly errors and leaks.',
-    resolution: 'Tenant-isolated RBAC separates Owner, Manager, Cashier, and Kitchen Staff permissions at database rule level.',
-  },
+  { number: '01', title: 'Scattered Business Information', problem: 'Business details, products, services, and team information often live in separate tools and spreadsheets.', resolution: 'Bring your business profile, product and service catalog, and team access into one organized workspace.' },
+  { number: '02', title: 'Manual Catalog Management', problem: 'Updating item names, categories, prices, and details across disconnected records takes time.', resolution: 'Maintain a structured catalog for products, services, or a combination of both.' },
+  { number: '03', title: 'Limited Team Visibility', problem: 'Shared logins make it difficult to manage responsibilities and control access as a business grows.', resolution: 'Invite team members to a shared workspace with role-based access.' },
+  { number: '04', title: 'Interrupted Operations', problem: 'Connectivity issues can disrupt supported point-of-sale workflows and delay synchronization.', resolution: 'Supported POS workflows can queue eligible activity locally and synchronize when connectivity returns.' },
 ];
 
 export const CORE_BENEFITS = [
-  {
-    code: 'B-01',
-    title: 'Offline-First Resilience',
-    desc: 'Take dine-in, takeaway, and delivery bills seamlessly during internet outages with durable local persistence and automatic conflict-safe sync.',
-  },
-  {
-    code: 'B-02',
-    title: 'Deterministic Billing & Math',
-    desc: 'Minor-unit BDT (paisa integer) calculations ensure zero floating-point drift across VAT, service charges, discounts, and split tenders.',
-  },
-  {
-    code: 'B-03',
-    title: 'Recipe-Level Inventory',
-    desc: 'Link ingredient BOM units directly to menu items so every paid or kitchen-submitted order updates stock once without duplicate deductions.',
-  },
-  {
-    code: 'B-04',
-    title: 'Real-Time Kitchen Coordination',
-    desc: 'Route tickets instantaneously from the counter to the Kitchen Display System with PENDING, PREPARING, READY, and SERVED tracking.',
-  },
-  {
-    code: 'B-05',
-    title: 'Role & Tenant Security',
-    desc: 'Every business operates inside strict Cloudflare D1 tenant boundaries verified through authenticated Cloudflare sessions and security rules.',
-  },
-  {
-    code: 'B-06',
-    title: 'Built for AI Readiness',
-    desc: 'Verified historical recipe cost snapshots and clean order ledgers lay the trusted data foundation for upcoming AI Business Intelligence.',
-  },
+  { code: 'B-01', title: 'Flexible Business Setup', desc: 'Create a workspace with your own business name and category, then choose whether you manage products, services, or both.' },
+  { code: 'B-02', title: 'Universal Product & Service Catalog', desc: 'Organize items with categories, prices, optional costs, units, stock details, and business-specific custom fields.' },
+  { code: 'B-03', title: 'Team & Access Management', desc: 'Invite team members and assign workspace roles instead of sharing one login.' },
+  { code: 'B-04', title: 'Customer & Supplier Records', desc: 'Keep key business relationships and operational records organized in your workspace.' },
+  { code: 'B-05', title: 'Supported Offline POS Workflows', desc: 'Eligible POS counter activity can be queued locally during connectivity interruptions and synchronized when the connection returns.' },
 ];
 
 export const AI_CAPABILITY_MODULES = [
@@ -282,220 +237,39 @@ export interface IndustrySolutionItem {
   index: string;
   slug: string;
   name: string;
-  status: 'Current Focus' | 'Expansion Roadmap' | 'Future Expansion';
+  status: 'Business Fit';
   headline: string;
   description: string;
   capabilities: string[];
 }
 
 export const INDUSTRY_SOLUTIONS: IndustrySolutionItem[] = [
-  {
-    index: '01',
-    slug: 'restaurant',
-    name: 'Restaurant & Food Business',
-    status: 'Current Focus',
-    headline: 'Restaurant POS workflows for restaurants, cafes, cloud kitchens, and fast-casual brands.',
-    description:
-      'Complete operational workflow covering fast counter billing, interactive table floor plans, real-time Kitchen Display, recipe BOM deduction, supplier purchasing, and IndexedDB offline resilience.',
-    capabilities: [
-      'Dine-In, Takeaway & Delivery Modes',
-      'Table Status & Guest Count Tracking',
-      'Kitchen Display System (KDS)',
-      'Recipe Costing & Auto Stock Deduction',
-      'Cash, bKash, Nagad, Card & Bank Reconciliation',
-      'Offline-First Queue with UUID Idempotency',
-    ],
-  },
-  {
-    index: '02',
-    slug: 'retail-grocery',
-    name: 'Retail & Grocery',
-    status: 'Expansion Roadmap',
-    headline: 'High-speed barcode lanes and perishable weight management built on the shared SaaS core.',
-    description:
-      'Planned expansion adapting the core POS, supplier ledger, and offline engine for general retail stores, mini-marts, and neighborhood supermarkets.',
-    capabilities: [
-      'Barcode Scanner Checkout',
-      'Weighted Scale Product Support',
-      'SKU Variation & Label Printing',
-      'Multi-Counter Shift Reconciliation',
-    ],
-  },
-  {
-    index: '03',
-    slug: 'pharmacy',
-    name: 'Pharmacy',
-    status: 'Expansion Roadmap',
-    headline: 'Batch-tracked dispensing, expiry visibility, and supplier compliance workflows.',
-    description:
-      'Designed in our modular roadmap for pharmacies and healthcare outlets needing strict expiry monitoring, generic alternatives, and batch audit trails.',
-    capabilities: [
-      'Batch & Expiry Date Alerts',
-      'Generic Substitute Lookup',
-      'Supplier Return & Credit Notes',
-      'Controlled Stock Audit Logs',
-    ],
-  },
-  {
-    index: '04',
-    slug: 'wholesale',
-    name: 'Wholesale & Distribution',
-    status: 'Expansion Roadmap',
-    headline: 'Bulk order billing, dealer pricing tiers, and warehouse movement control.',
-    description:
-      'Built for distributors and wholesale traders needing structured B2B invoicing, dealer price lists, and receivables tracking across warehouses.',
-    capabilities: [
-      'Tiered Dealer Pricing Lists',
-      'Bulk Case & Unit Conversions',
-      'Credit Sales & Receivables Aging',
-      'Challan & Dispatch Summaries',
-    ],
-  },
-  {
-    index: '05',
-    slug: 'service',
-    name: 'Service Businesses',
-    status: 'Future Expansion',
-    headline: 'Scheduling, client invoicing, and team management for salons, clinics, and studios.',
-    description:
-      'Future module extending the Bugichugi Common SaaS Core into appointment calendars, service packages, technician commissions, and recurring billing.',
-    capabilities: [
-      'Appointment & Slot Scheduling',
-      'Service Packages & Retainers',
-      'Staff Commission Tracking',
-      'Unified Client History CRM',
-    ],
-  },
+  { index: '01', slug: 'product-businesses', name: 'Product-Based Businesses', status: 'Business Fit', headline: 'Organize physical or digital products in a structured catalog.', description: 'Create categories, maintain item details and prices, and optionally record cost and stock information. Specialized checkout and inventory workflows depend on module availability.', capabilities: ['Product catalog', 'Categories & pricing', 'Optional cost details', 'Optional stock fields'] },
+  { index: '02', slug: 'service-businesses', name: 'Service Businesses', status: 'Business Fit', headline: 'Set up services, units, prices, and custom business details.', description: 'Build a service catalog for studios, agencies, consultants, repair teams, and other service providers. Appointment scheduling and service-specific billing are not represented as active features.', capabilities: ['Service catalog', 'Custom service fields', 'Pricing & units', 'Team access'] },
+  { index: '03', slug: 'retail-trading', name: 'Retail & Trading', status: 'Business Fit', headline: 'Keep products, categories, suppliers, and customer records organized.', description: 'Use the flexible business profile and catalog foundation for shops and trading businesses. Industry-specific POS, barcode, and advanced stock workflows require separate availability confirmation.', capabilities: ['Custom business category', 'Product catalog', 'Supplier records', 'Customer records'] },
+  { index: '04', slug: 'hybrid-businesses', name: 'Hybrid Businesses', status: 'Business Fit', headline: 'Manage products and services together in one workspace.', description: 'Choose a hybrid business model when your operation sells goods and services, then maintain both kinds of catalog entries.', capabilities: ['Products & services', 'Shared workspace', 'Custom categories', 'Role-based access'] },
+  { index: '05', slug: 'growing-teams', name: 'Growing Teams', status: 'Business Fit', headline: 'Give your team a shared place to work with role-based access.', description: 'Invite team members to the workspace and assign access according to their responsibilities. Additional workflows can be enabled as the platform expands.', capabilities: ['Staff invitations', 'Workspace roles', 'Shared business records', 'Operational visibility'] },
 ];
 
 export const FEATURE_CATEGORIES = [
-  {
-    code: 'A',
-    title: 'POS & Billing',
-    subtitle: 'Built for counter speed, BDT accuracy, and flexible order workflows.',
-    items: [
-      'Fast counter product grid with category filters & SKU lookup',
-      'Dine-In table assignment, Takeaway, and Delivery workflows',
-      'Item variations (size/portion) and modifier add-ons',
-      'Item-level and bill-level discount controls',
-      'Configurable VAT (bps) and Dine-In service charge rules',
-      '80mm thermal-ready printable customer receipts & kitchen dockets',
-    ],
-  },
-  {
-    code: 'B',
-    title: 'Inventory & Stock Control',
-    subtitle: 'Deterministic recipe deductions and real ingredient visibility.',
-    items: [
-      'Central ingredient catalog with unit normalization (g/kg, ml/L, pcs)',
-      'Recipe BOM mapping directly inside menu items',
-      'Automatic stock deduction on order creation with duplicate prevention',
-      'Low-stock threshold warnings across operational dashboards',
-      'Supplier directory & Purchase Order receiving receipts',
-      'Historical cost snapshot capture per sold item',
-    ],
-  },
-  {
-    code: 'C',
-    title: 'Business & Operations Management',
-    subtitle: 'Coordinate tables, kitchen prep, staff access, and daily expenses.',
-    items: [
-      'Visual Table Management (Available, Occupied, Bill Pending, Reserved)',
-      'Live Kitchen Display System (Pending, Preparing, Ready, Served)',
-      'Staff onboarding & Role-Based Access (Owner, Manager, Cashier, Kitchen)',
-      'Expense ledger for ingredients, rent, utilities, salaries & marketing',
-      'Multi-workspace switching for owners operating multiple outlets',
-      'Comprehensive operational audit log trails',
-    ],
-  },
-  {
-    code: 'D',
-    title: 'Customer & Payment Management',
-    subtitle: 'Honest settlement tracking tailored to local Bangladesh commerce.',
-    items: [
-      'Customer CRM directory with New, Regular, and VIP segments',
-      'Loyalty points tracking synced on verified order settlements',
-      'Split and multi-method tender recording (Cash, bKash, Nagad, Card, Bank)',
-      'Server-backed Payment Ledger entries with idempotency protection',
-      'Manual counter reconciliation status tracking (no fake gateway claims)',
-      'Due / Open Order settlement workflow from POS Counter',
-    ],
-  },
-  {
-    code: 'E',
-    title: 'Offline-First Technology',
-    subtitle: 'Your Business Doesn’t Stop When the Internet Does.',
-    items: [
-      'Local IndexedDB caching for menus, categories, tables, and settings',
-      'Durable offline order queue surviving browser reloads and outages',
-      'Client UUID idempotency keys preventing duplicate cloud orders',
-      'Honest online/offline status indicators and pending sync queue screen',
-      'Automatic replay and reconciliation once Cloudflare D1 reconnects',
-      'Clear server-validation guarantees for payments & multi-user updates',
-    ],
-  },
-  {
-    code: 'F',
-    title: 'AI & Business Intelligence',
-    subtitle: 'Financial data foundation active today; AI assistants on our roadmap.',
-    items: [
-      'Deterministic historical recipe cost foundation already active in POS',
-      'Ask Your Business natural-language assistant (Coming Soon)',
-      'AI Daily Business Summary & shift closing briefs (Coming Soon)',
-      'AI Sales Insights & peak-hour pattern detection (Coming Soon)',
-      'AI Stock Prediction & reorder velocity alerts (Coming Soon)',
-      'AI Profit Intelligence & margin compression monitoring (Coming Soon)',
-    ],
-  },
+  { code: 'A', title: 'Business Profile & Setup', subtitle: 'Start with a workspace that reflects your business.', items: ['Business name and custom business category', 'Product, service, or hybrid business model', 'Configurable currency and tax defaults', 'Business profile and workspace settings'] },
+  { code: 'B', title: 'Products & Services Catalog', subtitle: 'Organize the items your business offers.', items: ['Create product and service entries', 'Organize items with custom categories', 'Record selling price, optional cost, and unit', 'Optional stock tracking for product items', 'Add business-specific custom fields'] },
+  { code: 'C', title: 'Team & Workspace Access', subtitle: 'Bring your people into one shared workspace.', items: ['Invite staff using their email address', 'Google Sign-In for invited team members', 'Role-based workspace permissions', 'Manage active staff and pending invitations'] },
+  { code: 'D', title: 'Customer & Supplier Records', subtitle: 'Keep important business relationships organized.', items: ['Customer records and CRM workspace', 'Supplier directory and purchasing records', 'Operational notes and business records', 'Workspace-scoped access to business information'] },
+  { code: 'E', title: 'POS & Operational Workflows', subtitle: 'Use the operational modules available to your workspace.', items: ['POS counter and order management where enabled', 'Supported offline order queue and synchronization', 'Inventory and stock tools for configured workflows', 'Manual payment recording and reconciliation', 'Industry-specific tools may require separate onboarding'] },
 ];
 
 export const FAQ_ITEMS = [
-  {
-    q: 'What is BUGICHUGI POS?',
-    a: 'BUGICHUGI POS is an offline-first all-in-one business POS and management SaaS developed by BUGICHUGI DIGITAL (Bugichugi Studio). Restaurant & Food Business is our current product focus for controlled onboarding. Retail, grocery, pharmacy, wholesale, and service workflows remain on the expansion roadmap.',
-  },
-  {
-    q: 'Does it really work when my restaurant internet disconnects?',
-    a: 'Yes. Menu items, categories, tables, tax settings, and customer snapshots are cached locally in IndexedDB. Cashiers can create orders, compute BDT totals, print receipts, and queue payments offline. Once connectivity returns, queued transactions synchronize to Cloudflare D1 using UUID idempotency keys so orders are never duplicated. Features requiring multi-device synchronization or cloud settlement confirmation queue safely until back online.',
-  },
-  {
-    q: 'Which business types are live today vs. on the roadmap?',
-    a: 'Restaurant & Food Business is the current product focus for controlled onboarding. Its listed workflows represent current product scope; availability for a specific business is confirmed during onboarding. Retail & Grocery, Pharmacy, Wholesale & Distribution, and Service Businesses remain planned expansion modules and are marked as Expansion Roadmap or Future Expansion.',
-  },
-  {
-    q: 'Are bKash, Nagad, and Card payments processed through live payment gateways?',
-    a: 'Currently, Cash, bKash, Nagad, Card, and Bank Transfer are logged as manual counter payment records for accurate drawer and statement reconciliation. Automated third-party gateway webhooks are only enabled when merchant gateway credentials and approvals are configured.',
-  },
-  {
-    q: 'Are the AI features (Ask Your Business, Profit Intelligence) active right now?',
-    a: 'Right now, our deterministic historical recipe costing engine is live—capturing verified ingredient-level cost snapshots at the time of each sale so future AI metrics are grounded in real accounting data. The conversational AI assistant, automated daily summaries, and predictive AI forecasting modules are in development and labeled Coming Soon.',
-  },
-  {
-    q: 'How is tenant data isolated and secured?',
-    a: 'Authentication runs via verified Google Sign-In with Cloudflare Worker authentication. Every business record—menus, orders, inventory, staff, and expenses—is scoped to its tenantId and protected by Cloudflare D1 Security Rules validating user roles (Super Admin, Owner, Manager, Cashier, Kitchen Staff).',
-  },
-  {
-    q: 'Why do public pricing cards say Commercial Preview?',
-    a: 'The Starter (Free ৳0), Grow (৳499/mo), Growth+ (৳999/mo), and Enterprise tiers reflect our proposed 2026 commercial pricing structure (including proposed annual rates of ৳3,990/yr and ৳7,990/yr). Because live self-serve payment checkout is not enabled yet, public pricing is clearly marked as Commercial Preview while new signups start inside a 14-day trial workspace.',
-  },
-  {
-    q: 'How does recipe inventory deduction prevent mistakes?',
-    a: 'Menu items link directly to ingredient units (with validated g/kg and ml/L conversions). Orders deduct stock through atomic D1 transactions guarded by stockDeducted flags and clientUuid idempotency—preventing double deductions even if an offline queue retries.',
-  },
-  {
-    q: 'Can staff use separate accounts with limited permissions?',
-    a: 'Yes. Owners can invite Managers, Cashiers, and Kitchen Staff by email inside Staff Management. Cashiers access counter billing and tables, Kitchen Staff focus on the Kitchen Display, and sensitive financial or payment configuration routes enforce strict role checks.',
-  },
-  {
-    q: 'Does BUGICHUGI POS support Bangladeshi Taka (BDT ৳) and local VAT rules?',
-    a: 'Yes. All currency math is stored and calculated in integer minor units (paisa) formatted in BDT (৳), with configurable VAT and service charge rates measured in basis points so totals never suffer from rounding drift.',
-  },
-  {
-    q: 'What hardware do I need to run BUGICHUGI POS?',
-    a: 'Because BUGICHUGI POS is a browser-based web application with IndexedDB persistence, it runs on modern desktops, laptops, POS touch terminals, and tablets using Chrome or Chromium-based browsers, alongside standard 80mm thermal receipt printers via browser print.',
-  },
-  {
-    q: 'How can I book a guided walkthrough or ask about multi-branch rollouts?',
-    a: 'Visit the Product Demo page to inspect interactive modules and open the read-only Sample Walkthrough, or submit the Book a Demo / Contact Support form—all inquiries persist directly for review by Bugichugi Digital support (hello.bugichugistudio@gmail.com).',
-  },
+  { q: 'What is BUGICHUGI POS?', a: 'BUGICHUGI POS is a business management platform by BUGICHUGI DIGITAL. It provides a flexible business profile, product and service catalog, team access, and operational tools. Some specialized POS workflows are industry-specific and may not be enabled for every business.' },
+  { q: 'Can I use it for a business outside the restaurant industry?', a: 'Yes. You can create a custom business category and choose a product, service, or hybrid business model. The universal profile and catalog support different business types. Specialized billing, inventory, or industry workflows are enabled separately and are not all available for every business yet.' },
+  { q: 'Can I manage both products and services?', a: 'Yes. During initial setup, choose Products, Services, or Both. You can create catalog entries with categories, prices, optional costs, units, and custom fields. The universal catalog is currently managed separately from the legacy POS counter and invoice workflows.' },
+  { q: 'Does BUGICHUGI POS work without an internet connection?', a: 'Eligible POS counter workflows can use locally cached data and queue supported activity in the browser while offline. Some features, including cloud confirmation and multi-user updates, require a connection. Offline availability should not be assumed for every workspace module.' },
+  { q: 'Are bKash, Nagad, and card payments processed automatically?', a: 'No. Cash, bKash, Nagad, card, and bank transfer entries are currently recorded as manual payment and reconciliation records. Automated third-party payment gateway processing is not currently enabled.' },
+  { q: 'How is workspace data access controlled?', a: 'Users sign in with verified Google Sign-In. Server-side authorization checks workspace membership and role permissions, and business records are scoped to the relevant workspace. We do not describe Cloudflare D1 as having database-native security rules.' },
+  { q: 'What does the free trial include?', a: 'New signups currently start with a 14-day trial workspace. Paid subscription plans, final pricing, and online self-serve billing have not been activated. We will publish confirmed plan details when they are ready.' },
+  { q: 'Can staff members sign in using their own accounts?', a: 'Yes. Owners and authorized managers can create staff invitations. Invitees must sign in with the same verified Google email address that received the invitation. Automatic invitation email delivery is not currently enabled, so the invitee may need to be notified separately.' },
+  { q: 'Can I change my business currency or business model later?', a: 'Currency and business model are locked after the initial business profile is saved to protect historical amounts and catalog consistency. Please confirm these settings before completing setup.' },
+  { q: 'What devices can I use?', a: 'BUGICHUGI POS is a browser-based web application designed for modern desktop and tablet browsers. Supported hardware and printer behavior can vary by browser and device.' },
+  { q: 'How can I request a walkthrough or ask for support?', a: 'Visit the Product Demo page to inspect the available interactive preview, or submit the support form to contact BUGICHUGI DIGITAL.' },
+];
 ];
