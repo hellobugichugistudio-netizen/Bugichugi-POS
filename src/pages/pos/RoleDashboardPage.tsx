@@ -76,6 +76,8 @@ export function RoleDashboardPage() {
         </div>
       )}
 
+      <BusinessTemplateStatusCard tenantId={tenant?.id} />
+
       {role === 'KITCHEN_STAFF' ? (
         <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
           <div className="flex items-center gap-2"><ChefHat className="h-5 w-5 text-violet-600" /><h2 className="font-semibold">Kitchen queue</h2></div>
@@ -84,7 +86,6 @@ export function RoleDashboardPage() {
         </section>
       ) : (
         <section className="space-y-3">
-          <BusinessTemplateStatusCard tenantId={tenant?.id} />
           <h2 className="text-sm font-semibold">Quick actions</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {links.map((item) => <Action key={item.to} {...item} />)}
