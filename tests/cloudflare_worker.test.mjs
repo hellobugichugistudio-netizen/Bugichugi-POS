@@ -1493,3 +1493,48 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
     env.DB.close();
   }
 });
+
+
+test('purchase returns create supplier credit that is automatically reconciled against a future receipt', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'supplier-credit-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const supplier = await (await call(env, '/api/pos/suppliers', { method: 'POST', ...auth, body: { name: 'Credit Supplier' } })).json();
+    const product = { id: 'credit-stock-item', tenantId: owner.business.id, ownerUid: owner.user.id, memberUids: [owner.user.id], kind: 'PRODUCT', categoryId: null, name: 'Credit Stock', description: '', sku: 'CREDIT-01', unit: 'piece', sellingPriceMinor: 2000, costPriceMinor: 500, trackStock: true, currentStock: 0, lowStockThreshold: 1, customAttributes: {}, isActive: true };
+    const createdProduct = await call(env, '/api/records', { method: 'POST', ...auth, body: { type: 'catalogItems', id: product.id, data: product } });
+    assert.equal(createdProduct.status, 201, await createdProduct.clone().text());
+    const createPO = async (key) => {
+      const response = await call(env, '/api/pos/purchase-orders', { method: 'POST', ...auth, body: { supplierId: supplier.id, items: [{ catalogItemId: product.id, quantity: 2, unitCostMinor: 500 }] } });
+      assert.equal(response.status, 201, await response.clone().text());
+      return response.json();
+    };
+    const first = await createPO('first');
+    const firstReceipt = await call(env, `/api/pos/purchase-orders/${first.id}/receive`, { method: 'POST', ...auth });
+    assert.equal(firstReceipt.status, 200, await firstReceipt.clone().text());
+    const payment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', ...auth, body: { amountMinor: 600, idempotencyKey: 'supplier-credit-pay-001', method: 'CASH' } });
+    assert.equal(payment.status, 200, await payment.clone().text());
+    const returned = await call(env, `/api/pos/purchase-orders/${first.id}/return`, { method: 'POST', ...auth });
+    assert.equal(returned.status, 200, await returned.clone().text());
+    const afterReturn = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?").bind(owner.business.id, supplier.id).first();
+    const supplierAfterReturn = JSON.parse(afterReturn.data_json);
+    assert.equal(supplierAfterReturn.outstandingBalanceMinor, 0);
+    assert.equal(supplierAfterReturn.creditBalanceMinor, 600);
+
+    const second = await createPO('second');
+    const secondReceipt = await call(env, `/api/pos/purchase-orders/${second.id}/receive`, { method: 'POST', ...auth });
+    assert.equal(secondReceipt.status, 200, await secondReceipt.clone().text());
+    const receiptResult = await secondReceipt.json();
+    assert.equal(receiptResult.creditAppliedMinor, 600);
+    const afterReceipt = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?").bind(owner.business.id, supplier.id).first();
+    const supplierAfterReceipt = JSON.parse(afterReceipt.data_json);
+    assert.equal(supplierAfterReceipt.outstandingBalanceMinor, 400);
+    assert.equal(supplierAfterReceipt.creditBalanceMinor, 0);
+    const poRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id=?").bind(owner.business.id, second.id).first();
+    const secondPO = JSON.parse(poRow.data_json);
+    assert.equal(secondPO.paidMinor, 600);
+    assert.equal(secondPO.creditAppliedMinor, 600);
+  } finally {
+    env.DB.close();
+  }
+});
