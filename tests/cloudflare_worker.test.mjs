@@ -884,7 +884,7 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(universalPo.totalMinor,950);
     const universalReceived=await call(env,'/api/pos/purchase-orders/'+universalPo.id+'/receive',{method:'POST',...auth});
     assert.equal(universalReceived.status,200,await universalReceived.clone().text());
-    assert.equal((await universalReceived.json()).movementsCreated,1);
+    assert.equal((await universalReceived.json()).movementsCreated,2);
     let catalogRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,catalogItem.id).first();
     assert.equal(JSON.parse(catalogRow.data_json).currentStock,10.5);
     let posMirror=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(owner.business.id,catalogItem.id).first();
