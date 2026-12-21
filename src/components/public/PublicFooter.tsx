@@ -63,7 +63,7 @@ export function PublicFooter() {
               <li><Link to="/faq" className="hover:text-neutral-950 dark:hover:text-white">FAQ</Link></li>
               <li><Link to="/support" className="hover:text-neutral-950 dark:hover:text-white">Contact Support</Link></li>
               <li><Link to="/support#help-center" className="hover:text-neutral-950 dark:hover:text-white">Help Center</Link></li>
-              <li><Link to="/walkthrough" className="hover:text-neutral-950 dark:hover:text-white">Interactive Preview</Link></li>
+              <li><Link to="/walkthrough" className="hover:text-neutral-950 dark:hover:text-white">POS Workflow Sample</Link></li>
               <li><Link to="/auth/login" className="hover:text-neutral-950 dark:hover:text-white">Account Login</Link></li>
             </ul>
           </div>
