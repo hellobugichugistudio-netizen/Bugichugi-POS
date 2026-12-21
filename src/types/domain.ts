@@ -216,6 +216,7 @@ export interface PaymentRecord {
   method: PaymentMethod;
   amountMinor: number;
   reference: string;
+  accountId?: string;
   isManualRecord?: boolean;
   verificationStatus?: PaymentVerificationStatus;
   recordedByUid?: string;
