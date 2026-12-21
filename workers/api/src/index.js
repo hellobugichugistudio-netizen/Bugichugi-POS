@@ -671,23 +671,67 @@ const handleRequest = async (request, env) => {
           const remainingRefundable=paidMinor-alreadyRefunded;
           if(amountMinor>remainingRefundable)return respond(request,env,{error:"Refund exceeds the remaining amount collected for this order."},409);
           if(["VOIDED","REFUNDED"].includes(String(order.status||orderRow.status||"").toUpperCase()))return respond(request,env,{error:"Voided or fully refunded orders cannot receive another refund."},409);
+          const returnedItems=Array.isArray(body?.returnedItems)?body.returnedItems:[];
+          if(returnedItems.length>100)return respond(request,env,{error:"Too many returned product lines."},400);
+          const soldUniversal=new Map();
+          for(const line of Array.isArray(order.items)?order.items:[]){
+            if(line?.sourceUniversalCatalog===true&&line?.trackStock===true){
+              const productId=String(line.productId||"");
+              const quantity=Number(line.quantity);
+              if(!productId||!Number.isFinite(quantity)||quantity<=0)return respond(request,env,{error:"Universal stock item snapshot is invalid."},409);
+              soldUniversal.set(productId,Number(((soldUniversal.get(productId)||0)+quantity).toFixed(6)));
+            }
+          }
+          const priorRefundRows=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='refunds' AND json_extract(data_json,'$.orderId')=?").bind(actor.business_id,orderId).all();
+          const alreadyReturned=new Map();
+          for(const row of priorRefundRows.results||[]){try{const prior=JSON.parse(row.data_json);for(const line of Array.isArray(prior.returnedItems)?prior.returnedItems:[]){const id=String(line.productId||"");alreadyReturned.set(id,Number(((alreadyReturned.get(id)||0)+Number(line.quantity||0)).toFixed(6)));}}catch{return respond(request,env,{error:"Existing refund history is invalid; contact support."},500);}}
+          const returnQuantities=new Map();
+          for(const line of returnedItems){
+            const productId=String(line?.productId||"");
+            const quantity=Number(line?.quantity);
+            if(!soldUniversal.has(productId)||!Number.isFinite(quantity)||quantity<=0||quantity>10000||Number(quantity.toFixed(6))!==quantity)return respond(request,env,{error:"Returned quantities must reference stock-tracked universal products in this order and use up to 6 decimal places."},400);
+            returnQuantities.set(productId,Number(((returnQuantities.get(productId)||0)+quantity).toFixed(6)));
+          }
+          const stockUpdates=[],stockMovements=[];
+          for(const [productId,quantity] of returnQuantities){
+            if(Number((quantity+(alreadyReturned.get(productId)||0)).toFixed(6))>soldUniversal.get(productId))return respond(request,env,{error:"Cumulative returned quantity cannot exceed the quantity sold."},409);
+            const catalogRow=await readBusinessRecord(env,actor.business_id,"catalogItems",productId);
+            const mirrorRow=await readBusinessRecord(env,actor.business_id,"products",productId);
+            if(!catalogRow||!mirrorRow)return respond(request,env,{error:"Returned product is missing from the universal catalog."},409);
+            let catalogItem={},mirror={};try{catalogItem=JSON.parse(catalogRow.data_json);mirror=JSON.parse(mirrorRow.data_json);}catch{return respond(request,env,{error:"Returned product data is invalid."},500);}
+            if(catalogItem.kind!=="PRODUCT"||catalogItem.trackStock!==true||mirror.sourceUniversalCatalog!==true)return respond(request,env,{error:"Only stock-tracked universal products can be returned to inventory."},409);
+            const previousBalance=Number(catalogItem.currentStock);
+            if(!Number.isFinite(previousBalance)||previousBalance<0)return respond(request,env,{error:"Current stock balance is invalid."},409);
+            const resultingBalance=Number((previousBalance+quantity).toFixed(6));
+            const nextCatalog={...catalogItem,currentStock:resultingBalance};
+            stockUpdates.push({type:"catalogItems",id:productId,version:Number(catalogRow.version),data:nextCatalog});
+            stockUpdates.push({type:"products",id:productId,version:Number(mirrorRow.version),data:universalCatalogPosMirror(nextCatalog,actor.business_id)});
+            stockMovements.push({id:makeId(),catalogItemId:productId,quantity,previousBalance,resultingBalance,idempotencyKey:"REFUND-"+idempotencyKey+"-"+productId,reason:"Customer return · "+String(order.orderNumber||orderId)});
+          }
           const refundId=makeId(),ledgerId=makeId(),now=new Date().toISOString();
           const nextRefunded=alreadyRefunded+amountMinor,remainingAfter=paidMinor-nextRefunded;
-          const refundData={id:refundId,tenantId:actor.business_id,orderId,orderNumber:String(order.orderNumber||orderRow.id),amountMinor,method,accountId,reference,reason,idempotencyKey,refundedMinorBefore:alreadyRefunded,refundedMinorAfter:nextRefunded,remainingRefundableAfter:remainingAfter,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
+          const refundData={id:refundId,tenantId:actor.business_id,orderId,orderNumber:String(order.orderNumber||orderRow.id),amountMinor,method,accountId,reference,reason,idempotencyKey,refundedMinorBefore:alreadyRefunded,refundedMinorAfter:nextRefunded,remainingRefundableAfter:remainingAfter,returnedItems:Array.from(returnQuantities,([productId,quantity])=>({productId,quantity})),createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
           const nextOrder={...order,refundedMinor:nextRefunded,refundStatus:remainingAfter===0?"REFUNDED":"PARTIALLY_REFUNDED",lastRefundAt:now,updatedAt:now};
           try{
-            const results=await env.DB.batch([
+            const statements=[
               env.DB.prepare("UPDATE orders SET payload_json=?,status=CASE WHEN ? THEN 'refunded' ELSE status END,updated_at=? WHERE business_id=? AND id=? AND updated_at=? AND COALESCE(paid_minor,0)=?").bind(JSON.stringify(nextOrder),remainingAfter===0?1:0,now,actor.business_id,orderId,orderRow.updated_at,paidMinor),
               env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'refunds',? WHERE changes()=1").bind(refundId,actor.business_id,JSON.stringify(refundData)),
-              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(ledgerId,actor.business_id,JSON.stringify({id:ledgerId,tenantId:actor.business_id,entryType:"CUSTOMER_REFUND",direction:"OUT",amountMinor,method,accountId,category:"SALES_REFUND",description:"Customer refund · "+String(order.orderNumber||orderId),reference,sourceType:"refunds",sourceId:refundId,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)}),actor.business_id,refundId),
-              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'order.refund.recorded','order',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({refundId,amountMinor,method,accountId,remainingRefundableMinor:remainingAfter,idempotencyKey}),actor.business_id,refundId)
-            ]);
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(ledgerId,actor.business_id,JSON.stringify({id:ledgerId,tenantId:actor.business_id,entryType:"CUSTOMER_REFUND",direction:"OUT",amountMinor,method,accountId,category:"SALES_REFUND",description:"Customer refund · "+String(order.orderNumber||orderId),reference,sourceType:"refunds",sourceId:refundId,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)}),actor.business_id,refundId)
+            ];
+            for(const update of stockUpdates)statements.push(env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type=? AND id=? AND version=? AND EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(JSON.stringify(update.data),actor.business_id,update.type,update.id,update.version,actor.business_id,refundId));
+            for(const movement of stockMovements)statements.push(env.DB.prepare("INSERT INTO universal_stock_movements (id,business_id,catalog_item_id,movement_type,quantity_delta,previous_balance,resulting_balance,idempotency_key,reason,actor_user_id,actor_name) SELECT ?,?,?,'SALE_REVERSAL',?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(movement.id,actor.business_id,movement.catalogItemId,movement.quantity,movement.previousBalance,movement.resultingBalance,movement.idempotencyKey,movement.reason,actor.user_id,String(actor.display_name||actor.email).slice(0,120),actor.business_id,refundId));
+            statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'order.refund.recorded','order',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({refundId,amountMinor,method,accountId,remainingRefundableMinor:remainingAfter,idempotencyKey,returnedItems:Array.from(returnQuantities,([productId,quantity])=>({productId,quantity}))}),actor.business_id,refundId));
+            const results=await env.DB.batch(statements);
             if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1||Number(results[2]?.meta?.changes||0)!==1)return respond(request,env,{error:"Refund and cash ledger could not be committed atomically. Refresh and retry."},409);
+            const stockUpdateStart=3;
+            for(let index=0;index<stockUpdates.length;index++)if(Number(results[stockUpdateStart+index]?.meta?.changes||0)!==1)return respond(request,env,{error:"Refund stock update conflicted. Refresh inventory and retry."},409);
+            const movementStart=stockUpdateStart+stockUpdates.length;
+            for(let index=0;index<stockMovements.length;index++)if(Number(results[movementStart+index]?.meta?.changes||0)!==1)return respond(request,env,{error:"Refund stock movement could not be recorded."},409);
           }catch(error){
             if(String(error?.message||error).includes("UNIQUE constraint failed"))return respond(request,env,{error:"This refund reference has already been used. Refresh and retry."},409);
             throw error;
           }
-          return respond(request,env,{ok:true,refundId,refundedMinor:nextRefunded,remainingRefundableMinor:remainingAfter,refundStatus:nextOrder.refundStatus,ledgerEntryId:ledgerId},201);
+          return respond(request,env,{ok:true,refundId,refundedMinor:nextRefunded,remainingRefundableMinor:remainingAfter,refundStatus:nextOrder.refundStatus,ledgerEntryId:ledgerId,stockRestored:stockMovements.map(({catalogItemId,quantity})=>({productId:catalogItemId,quantity}))},201);
         }
 
         const refundVoidMatch=path.match(/^\/api\/pos\/orders\/([^/]+)\/refund-void$/);
