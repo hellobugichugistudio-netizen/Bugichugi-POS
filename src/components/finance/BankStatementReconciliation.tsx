@@ -111,6 +111,7 @@ export function BankStatementReconciliation(props: {
     if (!accountId) { setError('Select a bank or mobile wallet account first.'); return; }
     if (file.size > 2 * 1024 * 1024) { setError('CSV must be 2 MB or smaller.'); return; }
     setLoading(true); setError(''); setMessage('');
+    let inserted = 0;
     try {
       const parsed = parseCsv(await file.text());
       if (parsed.length > 500) throw new Error('Maximum 500 transactions per CSV import.');
@@ -134,10 +135,15 @@ export function BankStatementReconciliation(props: {
           importedAt: new Date().toISOString(),
           matchStatus: 'UNMATCHED',
         });
+        inserted += 1;
       }
       await reload();
       setMessage('Imported ' + fresh.length + ' transaction(s); skipped ' + (parsed.length - fresh.length) + ' duplicate(s).');
     } catch (reason) {
+      // A row-by-row API import can partially succeed. Reload persisted rows so a retry
+      // skips completed rows instead of creating duplicates or hiding partial progress.
+      try { await reload(); } catch { /* preserve the original import error */ }
+      if (inserted > 0) setMessage(inserted + ' transaction(s) were saved before the import stopped. Retry the same file to continue; saved rows will be skipped.');
       setError(reason instanceof Error ? reason.message : 'Statement import failed.');
     } finally { setLoading(false); }
   };
