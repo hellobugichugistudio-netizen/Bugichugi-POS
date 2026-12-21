@@ -7,6 +7,7 @@ import {
   RequirePosAuth,
   RequireSuperAdmin,
   RequirePaymentSettingsRole,
+  RequireWorkspaceRoles,
 } from './components/RouteGuards';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -112,19 +113,19 @@ export default function App() {
                   </RequirePosAuth>
                 }
               >
-                <Route index element={<DashboardPage />} />
-                <Route path="counter" element={<PosCounterPage />} />
-                <Route path="tables" element={<TablesPage />} />
-                <Route path="kitchen" element={<KitchenDisplayPage />} />
-                <Route path="menu" element={<MenuManagementPage />} />
-                <Route path="business" element={<UniversalBusinessPage />} />
-                <Route path="inventory" element={<InventoryRecipesPage />} />
-                <Route path="suppliers" element={<SuppliersPurchasingPage />} />
-                <Route path="customers" element={<CustomersCrmPage />} />
-                <Route path="staff" element={<StaffManagementPage />} />
-                <Route path="reports" element={<FinanceReportsPage />} />
-                <Route path="sync" element={<OfflineSyncPage />} />
-                <Route path="profile" element={<AccountProfilePage />} />
+                <Route index element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><DashboardPage /></RequireWorkspaceRoles>} />
+                <Route path="counter" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><PosCounterPage /></RequireWorkspaceRoles>} />
+                <Route path="tables" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><TablesPage /></RequireWorkspaceRoles>} />
+                <Route path="kitchen" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><KitchenDisplayPage /></RequireWorkspaceRoles>} />
+                <Route path="menu" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><MenuManagementPage /></RequireWorkspaceRoles>} />
+                <Route path="business" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><UniversalBusinessPage /></RequireWorkspaceRoles>} />
+                <Route path="inventory" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><InventoryRecipesPage /></RequireWorkspaceRoles>} />
+                <Route path="suppliers" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><SuppliersPurchasingPage /></RequireWorkspaceRoles>} />
+                <Route path="customers" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><CustomersCrmPage /></RequireWorkspaceRoles>} />
+                <Route path="staff" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><StaffManagementPage /></RequireWorkspaceRoles>} />
+                <Route path="reports" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><FinanceReportsPage /></RequireWorkspaceRoles>} />
+                <Route path="sync" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><OfflineSyncPage /></RequireWorkspaceRoles>} />
+                <Route path="profile" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><AccountProfilePage /></RequireWorkspaceRoles>} />
                 <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
               </Route>
 
