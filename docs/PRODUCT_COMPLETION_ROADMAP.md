@@ -20,9 +20,9 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 - Owner and operational dashboards share a Business Template Status card showing only capabilities marked available; planned capabilities remain explicitly unavailable.
 - Admin navigation entries were added to the existing operational navigation groups.
 - Direct URL access now has a workspace role guard for dashboard, sales, tables, kitchen, catalog, inventory, purchasing, CRM, staff, finance, sync and profile routes.
-- Route-guard tests were extended for ADMIN access and cashier/kitchen denial on finance routes; tests have not yet run on this commit.
+- Route-guard tests cover ADMIN access and cashier/kitchen denial on finance routes. Dashboard component tests now cover Owner, Admin, Manager, Cashier and Kitchen Staff layouts, admin-only shortcuts, and the template status card.
 - The role dashboards use the existing workspace snapshot only; they do not invent or fabricate live data.
-- Direct route authorization is covered by route-guard tests. Dashboard code remains un-deployed; latest work is being CI-verified.
+- Direct route authorization is covered by route-guard tests. Dashboard UI tests are component-level only; authenticated browser journeys and live staging acceptance remain pending.
 - Remaining: role-by-role authenticated browser acceptance, deeper template-specific operational widgets, and mobile/accessibility review.
 
 ## Workstream status
@@ -40,7 +40,7 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 | Expenses, cashbook & accounts | IMPLEMENTED FOUNDATION | Verify expense and supplier payment cash-ledger atomicity; verify cash/bank/mobile account opening balances, transfers, daily close, variance and duplicate close. Do not call this a full double-entry general ledger. |
 | Customer refunds & returns | CODE IMPLEMENTED / STAGING VERIFY PENDING | Apply migration 0015 only after checking actual staging migration history; deploy staging Worker only after CI and explicit staging release decision; verify partial/full refund, returned stock, cash-ledger reversal and audit. |
 | Refund history & return register | CODE IMPLEMENTED | Authenticated list/filter/amount totals and return quantities; test refresh after refund, account filtering and permissions. |
-| Bank statement import & matching | SERVER-SIDE MATCH HARDENED / CSV IMPORT HARDENED / STAGING VERIFY PENDING | Dedicated manager-only match endpoint validates same-tenant statement/ledger, active bank or wallet account, exact amount/direction, date tolerance and optimistic version; audit event; unique partial index prevents ledger entry reuse; generic record updates blocked for match state; imported rows must be created unmatched and matched rows cannot be deleted. CSV partial-import recovery reloads persisted rows for safe retry. Remaining: partial/split allocations; unmatched resolution and review workflow; reconciliation period locks; audit review UI. Current UI provides possible bank-charge hints only (no automatic ledger posting) and filtered CSV export. |
+| Bank statement import & matching | SERVER-SIDE MATCH HARDENED / CSV IMPORT HARDENED / STAGING VERIFY PENDING | Dedicated manager-only match endpoint validates same-tenant statement/ledger, active bank or wallet account, exact amount/direction, date tolerance and optimistic version; audit event; unique partial index prevents ledger entry reuse; generic record updates blocked for match state; imported rows must be created unmatched and matched rows cannot be deleted. CSV partial-import recovery reloads persisted rows for safe retry. Remaining: partial/split allocations; reconciliation period locks; dedicated audit review UI. Unmatched resolution and reasoned review are implemented in the API/UI. Current UI provides possible bank-charge hints only (no automatic ledger posting) and filtered CSV export. |
 | Finance reports | PARTIAL | Reconcile sales collection, supplier payments, refunds, expenses, daily closing and bank statement against cash ledger; test date filters, account balances and export arithmetic. |
 | Offline-first & sync | PARTIAL | Browser reload/offline/reconnect/replay/conflict E2E; duplicate replay prevention; stale catalog and settlement recovery; failed queue retry and observability. |
 | Frontend migration | PARTIAL | Authenticated journey parity, responsive QA, accessibility, error boundaries, and no active Firebase runtime imports. Retain legacy Firebase files until approved rollback window ends. |
@@ -60,6 +60,18 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 - New focused tests: `npx tsx --test tests/bank_statement_csv.test.ts` — 7/7 passed.
 - Local validation on this commit: `npm run lint` passed; `npm run build` passed; `npm run test:worker` passed (38/38); `npm test` passed (54 passed, 1 skipped). The skipped check is the live Firestore Rules Emulator integration, which requires the emulator/Java environment.
 - These are local branch checks only. No Worker deployment, Pages deployment, Vercel deployment, D1 migration, authenticated browser acceptance or production change was performed.
+
+
+
+### Role dashboards and template readiness test coverage — 2026-12-21
+- Added component-level rendering tests for Owner, Admin, Manager, Cashier and Kitchen Staff dashboards.
+- Verified Admin-only team and finance shortcuts are not exposed on Manager or Cashier dashboards; Cashier receives POS/customer shortcuts; Kitchen Staff receives the kitchen queue without financial metrics or purchasing shortcuts.
+- Verified Owner remains on the full Owner Dashboard.
+- Verified the Business Template Status card labels planned capabilities as Planned, available capabilities as Available, and handles legacy workspaces with no configured template.
+- Added a matrix assertion across all 10 business templates: no capability whose registry readiness is `planned` can appear in `enabledCapabilities`.
+- Verification: `npx vitest run tests/role_dashboard.test.tsx` — 7/7 passed; `npx tsx --test tests/business_templates.test.ts` — 8/8 passed; full `npm run test:vitest` — 41/41 passed; `npm test` — 62 passed, 1 skipped; `npm run test:worker` — 38/38 passed; `npm run lint` and `npm run build` passed.
+- The skipped Firestore Rules Emulator integration still requires a running emulator/Java environment. Component tests do not replace authenticated browser acceptance.
+- No code changes were made to dashboard permissions or operational behavior; this batch adds regression coverage and corrects roadmap status only. No deployment, D1 migration or production change was performed.
 
 ## Release gates
 
@@ -88,9 +100,8 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 
 ## Next implementation sequence
 
-1. Finish role-specific dashboard tests and template-specific widgets.
-2. Complete bank reconciliation UX: partial/split matching, unmatched resolution, fee review, period lock, audit review and CSV export.
-3. Add end-to-end Finance reconciliation tests across sales, suppliers, expenses, refunds, cash accounts and daily closing.
-4. Complete Retail + Grocery operational acceptance and fix workflow gaps.
-5. Run full role/security/tenant/offline regression.
-6. Reconcile live staging migration/Worker state, then request approval before any staging deployment requiring data or service changes.
+1. Complete bank reconciliation: partial/split allocations, reconciliation period locks and dedicated audit review UI.
+2. Add end-to-end Finance reconciliation tests across sales, suppliers, expenses, refunds, cash accounts and daily closing.
+3. Complete Retail + Grocery operational acceptance and fix workflow gaps.
+4. Run authenticated role/security/tenant/offline regression, including mobile and accessibility review.
+5. Reconcile live staging migration/Worker state, then request approval before any staging deployment requiring data or service changes.
