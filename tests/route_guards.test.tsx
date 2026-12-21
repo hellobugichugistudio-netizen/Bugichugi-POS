@@ -188,11 +188,11 @@ describe('Cloudflare Route Guards', () => {
           <GuidedWalkthroughPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Interactive Sample Preview — Read-Only Sample Data')).toBeInTheDocument();
+      expect(screen.getByText('Interactive Sample Preview — Illustrative POS Workflow')).toBeInTheDocument();
       expect(screen.getByText('Dhaka Heritage Kitchen (Sample Preview)')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Network: Online/i }));
       fireEvent.click(screen.getByRole('button', { name: /Save Sample Order Offline \(IndexedDB\)/i }));
-      expect(screen.getByText(/saved in local IndexedDB simulation while offline/i)).toBeInTheDocument();
+      expect(screen.getByText(/saved in this page's offline demonstration state/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /3\. Offline Queue \(1\)/i })).toBeInTheDocument();
     });
   });
