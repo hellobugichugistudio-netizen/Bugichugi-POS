@@ -1671,8 +1671,8 @@ test('customer financial refunds reconcile cash ledger atomically and support id
     assert.equal(refunds.count,2);
     assert.equal(ledger.count,2);
     assert.equal(ledger.total,10000);
-    const order=await env.DB.prepare("SELECT payment_status,payload_json FROM orders WHERE business_id=? AND id=?").bind(owner.business.id,orderId).first();
-    assert.equal(order.payment_status,'REFUNDED');
+    const order=await env.DB.prepare("SELECT status,payload_json FROM orders WHERE business_id=? AND id=?").bind(owner.business.id,orderId).first();
+    assert.equal(order.status,'refunded');
     assert.equal(JSON.parse(order.payload_json).refundedMinor,10000);
   } finally { env.DB.close(); }
 });
