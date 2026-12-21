@@ -106,7 +106,7 @@ const makeToken = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(3
 
 const RECORD_TYPES = new Set([
   "categories", "products", "tables", "ingredients", "movements", "suppliers",
-  "purchaseOrders", "supplierPayments", "cashLedger", "cashAccounts", "cashClosings", "customers", "staff", "expenses", "businessProfiles",
+  "purchaseOrders", "supplierPayments", "refunds", "cashLedger", "cashAccounts", "cashClosings", "customers", "staff", "expenses", "businessProfiles",
   "businessCategories", "catalogCategories", "catalogItems", "customFieldDefinitions",
   "userPreferences", "discounts", "taxes",
 ]);
@@ -643,6 +643,51 @@ const handleRequest = async (request, env) => {
             tenantId: actor.business_id, orderId: settleAlias[1],
             idempotencyKey: body?.idempotencyKey, payments: body?.payments, holdOpen: Boolean(body?.holdOpen),
           });
+        }
+
+        const financialRefundMatch=path.match(/^\\/api\\/pos\\/orders\\/([^/]+)\\/refunds$/);
+        if(financialRefundMatch && request.method==="POST"){
+          if(!MANAGER_ROLES.has(String(actor.role).toLowerCase()))return respond(request,env,{error:"Only owners, admins or managers may issue financial refunds."},403);
+          const body=await readJson(request),orderId=financialRefundMatch[1];
+          const amountMinor=Number(body?.amountMinor),accountId=String(body?.accountId||"").trim();
+          const method=String(body?.method||"").trim().toUpperCase(),idempotencyKey=String(body?.idempotencyKey||"").trim();
+          const reference=String(body?.reference||"").trim().slice(0,120),reason=String(body?.reason||"").trim().slice(0,240);
+          if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||amountMinor>500000000)return respond(request,env,{error:"Refund amount must be a positive integer in minor currency units."},400);
+          if(!/^[A-Za-z0-9_-]{8,120}$/.test(idempotencyKey))return respond(request,env,{error:"A unique refund idempotency key (8–120 characters) is required."},400);
+          if(!["CASH","BKASH","NAGAD","CARD","BANK_TRANSFER"].includes(method))return respond(request,env,{error:"Refund method is invalid."},400);
+          if(!accountId)return respond(request,env,{error:"Select the account used to pay the customer refund."},400);
+          const accountRow=await readBusinessRecord(env,actor.business_id,"cashAccounts",accountId);
+          if(!accountRow)return respond(request,env,{error:"Refund account was not found in this workspace."},404);
+          let account={};try{account=JSON.parse(accountRow.data_json)}catch{return respond(request,env,{error:"Refund account data is invalid."},500);}
+          const expectedType=method==="CASH"?"CASH":(["BKASH","NAGAD"].includes(method)?"MOBILE_WALLET":"BANK");
+          if(account.isActive!==true||account.accountType!==expectedType)return respond(request,env,{error:"Refund method and active cash/bank account do not match."},409);
+          const duplicate=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='refunds' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();
+          if(duplicate){let saved={};try{saved=JSON.parse(duplicate.data_json)}catch{}if(String(saved.orderId)!==orderId||Number(saved.amountMinor)!==amountMinor||String(saved.accountId)!==accountId||String(saved.method)!==method)return respond(request,env,{error:"This refund reference was already used for different refund details."},409);return respond(request,env,{ok:true,duplicate:true,refundId:duplicate.id,refundedMinor:saved.refundedMinorAfter,remainingRefundableMinor:saved.remainingRefundableAfter});}
+          const orderRow=await env.DB.prepare("SELECT id,status,payload_json,total_minor,paid_minor,updated_at FROM orders WHERE business_id=? AND id=?").bind(actor.business_id,orderId).first();
+          if(!orderRow)return respond(request,env,{error:"Order not found."},404);
+          let order={};try{order=JSON.parse(orderRow.payload_json)}catch{return respond(request,env,{error:"Order data is invalid."},500);}
+          const paidMinor=Number(orderRow.paid_minor??order.paidMinor??0),alreadyRefunded=Number(order.refundedMinor||0);
+          if(!Number.isSafeInteger(paidMinor)||paidMinor<0||!Number.isSafeInteger(alreadyRefunded)||alreadyRefunded<0||alreadyRefunded>paidMinor)return respond(request,env,{error:"Order paid/refund balance is invalid."},409);
+          const remainingRefundable=paidMinor-alreadyRefunded;
+          if(amountMinor>remainingRefundable)return respond(request,env,{error:"Refund exceeds the remaining amount collected for this order."},409);
+          if(["VOIDED","REFUNDED"].includes(String(order.status||orderRow.status||"").toUpperCase()))return respond(request,env,{error:"Voided or fully refunded orders cannot receive another refund."},409);
+          const refundId=makeId(),ledgerId=makeId(),now=new Date().toISOString();
+          const nextRefunded=alreadyRefunded+amountMinor,remainingAfter=paidMinor-nextRefunded;
+          const refundData={id:refundId,tenantId:actor.business_id,orderId,orderNumber:String(order.orderNumber||orderRow.id),amountMinor,method,accountId,reference,reason,idempotencyKey,refundedMinorBefore:alreadyRefunded,refundedMinorAfter:nextRefunded,remainingRefundableAfter:remainingAfter,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
+          const nextOrder={...order,refundedMinor:nextRefunded,refundStatus:remainingAfter===0?"REFUNDED":"PARTIALLY_REFUNDED",lastRefundAt:now,updatedAt:now};
+          try{
+            const results=await env.DB.batch([
+              env.DB.prepare("UPDATE orders SET payload_json=?,payment_status=?,updated_at=? WHERE business_id=? AND id=? AND updated_at=? AND COALESCE(paid_minor,0)=?").bind(JSON.stringify(nextOrder),remainingAfter===0?"REFUNDED":"PARTIALLY_REFUNDED",now,actor.business_id,orderId,orderRow.updated_at,paidMinor),
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'refunds',? WHERE changes()=1").bind(refundId,actor.business_id,JSON.stringify(refundData)),
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(ledgerId,actor.business_id,JSON.stringify({id:ledgerId,tenantId:actor.business_id,entryType:"CUSTOMER_REFUND",direction:"OUT",amountMinor,method,accountId,category:"SALES_REFUND",description:"Customer refund · "+String(order.orderNumber||orderId),reference,sourceType:"refunds",sourceId:refundId,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)}),actor.business_id,refundId),
+              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'order.refund.recorded','order',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='refunds' AND id=?)").bind(makeId(),actor.business_id,actor.user_id,orderId,JSON.stringify({refundId,amountMinor,method,accountId,remainingRefundableMinor:remainingAfter,idempotencyKey}),actor.business_id,refundId)
+            ]);
+            if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1||Number(results[2]?.meta?.changes||0)!==1)return respond(request,env,{error:"Refund and cash ledger could not be committed atomically. Refresh and retry."},409);
+          }catch(error){
+            if(String(error?.message||error).includes("UNIQUE constraint failed"))return respond(request,env,{error:"This refund reference has already been used. Refresh and retry."},409);
+            throw error;
+          }
+          return respond(request,env,{ok:true,refundId,refundedMinor:nextRefunded,remainingRefundableMinor:remainingAfter,refundStatus:nextOrder.refundStatus,ledgerEntryId:ledgerId},201);
         }
 
         const refundVoidMatch=path.match(/^\/api\/pos\/orders\/([^/]+)\/refund-void$/);
