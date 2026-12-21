@@ -127,8 +127,8 @@ export function PosCounterPage() {
   };
 
   // Payments (Split Payment support)
-  const [payments, setPayments] = useState<Array<{ method: PaymentMethod; amountBdt: string; reference: string }>>([
-    { method: 'CASH', amountBdt: '', reference: '' },
+  const [payments, setPayments] = useState<Array<{ method: PaymentMethod; amountBdt: string; reference: string; accountId: string }>>([
+    { method: 'CASH', amountBdt: '', reference: '', accountId: '' },
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -176,6 +176,13 @@ export function PosCounterPage() {
     method === 'CASH' ? 'CASH' : method === 'BKASH' || method === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
 
   const eligibleSettlementAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(settleMethod));
+
+  useEffect(() => {
+    if (cashAccounts.length === 0) return;
+    setPayments((previous) => previous.map((payment) => payment.accountId && cashAccounts.some((account) => account.id === payment.accountId && account.accountType === accountTypeForMethod(payment.method))
+      ? payment
+      : { ...payment, accountId: cashAccounts.find((account) => account.accountType === accountTypeForMethod(payment.method))?.id || '' }));
+  }, [cashAccounts]);
 
   const openSettleModal = (order: PosOrder) => {
     const dueMinor = Math.max(0, order.totalMinor - order.paidMinor);
@@ -358,7 +365,7 @@ export function PosCounterPage() {
     setCart([]);
     setBillDiscountInput('0');
     setOrderNotes('');
-    setPayments([{ method: 'CASH', amountBdt: '', reference: '' }]);
+    setPayments([{ method: 'CASH', amountBdt: '', reference: '', accountId: cashAccounts.find((account) => account.accountType === 'CASH')?.id || '' }]);
     setFeedback({ type: 'success', text: `Parked order "${label}" locally. Resume anytime from the parked bar.` });
   };
 
@@ -423,6 +430,7 @@ export function PosCounterPage() {
             method: p.method,
             amountMinor: bdtToMinor(Number(p.amountBdt) || 0),
             reference: p.reference.trim() || `${refPrefix}-${p.method}`,
+            accountId: p.accountId,
           }))
           .filter((p) => p.amountMinor > 0);
 
@@ -432,7 +440,13 @@ export function PosCounterPage() {
         method: payments[0]?.method || 'CASH',
         amountMinor: totals.totalMinor,
         reference: `${refPrefix}-${payments[0]?.method || 'CASH'}`,
+        accountId: payments[0]?.accountId || '',
       });
+    }
+
+    if (!holdOpen && parsedPayments.some((payment) => !payment.accountId || !cashAccounts.some((account) => account.id === payment.accountId && account.accountType === accountTypeForMethod(payment.method)))) {
+      setFeedback({ type: 'error', text: 'Create or select an active matching Cash, Bank or Mobile Wallet account for every payment line.' });
+      return;
     }
 
     const totalPaying = parsedPayments.reduce((acc, p) => acc + p.amountMinor, 0);
@@ -1031,7 +1045,7 @@ export function PosCounterPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setPayments((p) => [...p, { method: 'BKASH', amountBdt: '', reference: '' }])}
+                  onClick={() => setPayments((p) => [...p, { method: 'BKASH', amountBdt: '', reference: '', accountId: cashAccounts.find((account) => account.accountType === 'MOBILE_WALLET')?.id || '' }])}
                   className="text-[11px] text-violet-700 dark:text-violet-400 font-medium hover:underline"
                 >
                   + Split Payment
@@ -1042,7 +1056,7 @@ export function PosCounterPage() {
                   <select
                     value={pay.method}
                     onChange={(e) =>
-                      setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, method: e.target.value as PaymentMethod } : x)))
+                      setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, method: e.target.value as PaymentMethod, accountId: cashAccounts.find((account) => account.accountType === accountTypeForMethod(e.target.value as PaymentMethod))?.id || '' } : x)))
                     }
                     className="col-span-5 px-2 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs"
                   >
@@ -1051,6 +1065,15 @@ export function PosCounterPage() {
                     <option value="NAGAD">Nagad (Manual)</option>
                     <option value="CARD">Card (Manual)</option>
                     <option value="BANK_TRANSFER">Bank Transfer</option>
+                  </select>
+                  <select
+                    aria-label={`Deposit account for payment line ${idx + 1}`}
+                    value={pay.accountId}
+                    onChange={(e) => setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, accountId: e.target.value } : x)))}
+                    className="col-span-12 px-2 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs"
+                  >
+                    <option value="">Select matching account</option>
+                    {cashAccounts.filter((account) => account.accountType === accountTypeForMethod(pay.method)).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                   </select>
                   <input
                     type="number"
