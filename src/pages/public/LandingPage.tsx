@@ -80,7 +80,7 @@ export function LandingPage() {
                   to="/auth/register"
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap"
                 >
-                  Start Free
+                  Start 14-Day Trial
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
@@ -338,7 +338,7 @@ export function LandingPage() {
                 to="/auth/register"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap self-start md:self-auto"
               >
-                Start Free Today
+                Start 14-Day Trial
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
