@@ -3,6 +3,7 @@ import {
   createUniversalBankStatementTransaction,
   listUniversalBankStatementTransactions,
   matchUniversalBankStatementTransaction,
+  resolveUniversalBankStatementTransaction,
   type UniversalBankStatementTransaction,
   type UniversalCashAccount,
   type UniversalCashLedgerEntry,
@@ -85,7 +86,7 @@ export function BankStatementReconciliation(props: {
 }) {
   const [accountId, setAccountId] = useState('');
   const [transactions, setTransactions] = useState<SavedStatement[]>([]);
-  const [filter, setFilter] = useState<'ALL' | 'UNMATCHED' | 'MATCHED'>('UNMATCHED');
+  const [filter, setFilter] = useState<'ALL' | 'UNMATCHED' | 'MATCHED' | 'RESOLVED'>('UNMATCHED');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -165,19 +166,30 @@ export function BankStatementReconciliation(props: {
     }
   };
 
+  const reviewStatement = async (statement: SavedStatement, resolution: 'BANK_FEE' | 'IGNORED') => {
+    const reason = window.prompt(resolution === 'BANK_FEE' ? 'Reason for classifying this row as a bank fee:' : 'Reason for ignoring this statement row:');
+    if (reason === null) return;
+    setError(''); setMessage('');
+    try {
+      await resolveUniversalBankStatementTransaction({ tenantId: props.tenantId, transaction: statement, resolution, reason });
+      await reload();
+      setMessage(resolution === 'BANK_FEE' ? 'Reviewed as bank fee. No ledger entry was created.' : 'Statement row reviewed and ignored. No ledger entry was changed.');
+    } catch (reasonError) { setError(reasonError instanceof Error ? reasonError.message : 'Could not save statement review.'); }
+  };
+
   const visible = transactions.filter((item) =>
-    (filter === 'ALL' || (filter === 'MATCHED' ? item.matchStatus === 'MATCHED' : item.matchStatus !== 'MATCHED')) &&
+    (filter === 'ALL' || item.matchStatus === filter) &&
     (props.accountFilter === 'ALL' || item.accountId === props.accountFilter)
   );
   const possibleBankFees = visible.filter((item) =>
-    item.matchStatus !== 'MATCHED' && /bank fee|service charge|transaction fee|commission|sms charge|vat on charge|maintenance fee|transfer charge/i.test(item.description)
+    item.matchStatus === 'UNMATCHED' && /bank fee|service charge|transaction fee|commission|sms charge|vat on charge|maintenance fee|transfer charge/i.test(item.description)
   );
 
   const exportVisibleCsv = () => {
-    const fields = ['Date', 'Account', 'Description', 'Reference', 'Direction', 'Amount Minor', 'Match Status', 'Matched Ledger Entry'];
+    const fields = ['Date', 'Account', 'Description', 'Reference', 'Direction', 'Amount Minor', 'Match Status', 'Matched Ledger Entry', 'Resolution', 'Review Reason'];
     const rows = visible.map((item) => [
       item.transactionDate, item.accountName, item.description, item.reference || '',
-      item.direction, String(item.amountMinor), item.matchStatus, item.matchedLedgerEntryId || '',
+      item.direction, String(item.amountMinor), item.matchStatus, item.matchedLedgerEntryId || '', item.resolution || '', item.resolutionReason || '',
     ]);
     const quote = (value: string) => '"' + value.replace(/"/g, '""') + '"';
     const csv = [fields, ...rows].map((row) => row.map((value) => quote(String(value))).join(',')).join('\r\n');
@@ -196,8 +208,8 @@ export function BankStatementReconciliation(props: {
         <div><h3 className="text-sm font-semibold">Bank Statement Import &amp; Matching</h3><p className="text-[11px] text-neutral-500">Import CSV transactions and confirm amount/direction matches. Ledger entries are not changed.</p></div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={exportVisibleCsv} disabled={visible.length === 0} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 text-xs font-semibold disabled:opacity-50">Export CSV</button>
-          <select value={filter} onChange={(event) => setFilter(event.target.value as 'ALL' | 'UNMATCHED' | 'MATCHED')} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
-            <option value="UNMATCHED">Unmatched</option><option value="MATCHED">Matched</option><option value="ALL">All rows</option>
+          <select value={filter} onChange={(event) => setFilter(event.target.value as 'ALL' | 'UNMATCHED' | 'MATCHED' | 'RESOLVED')} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
+            <option value="UNMATCHED">Unmatched</option><option value="MATCHED">Matched</option><option value="RESOLVED">Reviewed</option><option value="ALL">All rows</option>
           </select>
         </div>
       </div>
@@ -214,7 +226,7 @@ export function BankStatementReconciliation(props: {
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Statement rows</div><div className="font-mono font-bold text-lg">{transactions.length}</div></div>
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Matched</div><div className="font-mono font-bold text-lg text-emerald-600">{transactions.filter((x) => x.matchStatus === 'MATCHED').length}</div></div>
-        <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Unmatched</div><div className="font-mono font-bold text-lg text-amber-600">{transactions.filter((x) => x.matchStatus !== 'MATCHED').length}</div></div>
+        <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Unmatched</div><div className="font-mono font-bold text-lg text-amber-600">{transactions.filter((x) => x.matchStatus === 'UNMATCHED').length}</div></div>
       </div>
       {possibleBankFees.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/20"><p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Possible bank charges — review only</p><p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">{possibleBankFees.length} unmatched row(s) contain common fee or charge descriptions. No ledger entry is created automatically.</p><div className="mt-2 space-y-1">{possibleBankFees.slice(0, 5).map((item) => <div key={item.id} className="flex justify-between gap-2 text-[11px]"><span className="truncate">{item.transactionDate} · {item.description}</span><span className="shrink-0 font-mono">{formatBDT(item.amountMinor)}</span></div>)}</div></div>}
       <div className="max-h-[380px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
@@ -228,8 +240,8 @@ export function BankStatementReconciliation(props: {
                 <td className="p-3"><div className="font-medium">{item.transactionDate}</div><div className="text-[10px] text-neutral-500">{item.accountName}</div></td>
                 <td className="p-3"><div className="max-w-[220px] truncate">{item.description}</div><div className="text-[10px] text-neutral-500">{item.reference || 'No reference'}</div></td>
                 <td className={'p-3 text-right font-mono font-semibold ' + (item.direction === 'IN' ? 'text-emerald-600' : 'text-red-600')}>{item.direction === 'IN' ? '+' : '-'}{formatBDT(item.amountMinor)}</td>
-                <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Ledger entry linked</span> : candidate ? <><div>{candidate.description || candidate.entryType}</div><div className="text-[10px] text-neutral-500">{new Date(candidate.createdAt).toLocaleString()}</div></> : <span className="text-amber-600">{candidates.length > 1 ? candidates.length + ' possible matches' : 'No exact match'}</span>}</td>
-                <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Matched</span> : candidate ? <button type="button" onClick={() => void confirmMatch(item, candidate.id)} className="px-2.5 py-1.5 rounded-md bg-violet-600 text-white text-[11px] font-semibold">Confirm match</button> : <span className="text-neutral-500">Unmatched</span>}</td>
+                <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Ledger entry linked</span> : item.matchStatus === 'RESOLVED' ? <span className="text-sky-600">Reviewed: {item.resolution === 'BANK_FEE' ? 'Bank fee' : 'Ignored'}</span> : candidate ? <><div>{candidate.description || candidate.entryType}</div><div className="text-[10px] text-neutral-500">{new Date(candidate.createdAt).toLocaleString()}</div></> : <span className="text-amber-600">{candidates.length > 1 ? candidates.length + ' possible matches' : 'No exact match'}</span>}</td>
+                <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Matched</span> : item.matchStatus === 'RESOLVED' ? <span className="text-sky-600">Reviewed</span> : <div className="flex flex-wrap gap-1">{candidate && <button type="button" onClick={() => void confirmMatch(item, candidate.id)} className="px-2.5 py-1.5 rounded-md bg-violet-600 text-white text-[11px] font-semibold">Confirm match</button>}<button type="button" onClick={() => void reviewStatement(item, 'BANK_FEE')} className="px-2 py-1 rounded-md border text-[10px]">Bank fee</button><button type="button" onClick={() => void reviewStatement(item, 'IGNORED')} className="px-2 py-1 rounded-md border text-[10px]">Ignore</button></div>}</td>
               </tr>;
             })}
             {visible.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-neutral-500">No statement transactions in this view.</td></tr>}
