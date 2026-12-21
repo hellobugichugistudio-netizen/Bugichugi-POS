@@ -38,7 +38,7 @@ import type {
   CustomFieldType,
 } from '../../types/universalBusiness';
 
-type Panel = 'business' | 'catalog' | 'purchases';
+// Purchase workflows support multi-line stock receipts and supplier payment reconciliation.\ntype Panel = 'business' | 'catalog' | 'purchases';
 const inputClass = 'w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-3 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:ring-violet-950';
 const labelClass = 'mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300';
 
