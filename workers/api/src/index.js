@@ -121,18 +121,19 @@ const canAccessUserPreference = (actor,id,data={}) =>
   String(data.userId || data.user_id || id || "") === actor.user_id;
 
  // Universal catalog is the source record; this mirror feeds the existing POS sales surface.
- // Stock-tracked items stay unavailable until their dedicated stock ledger is implemented.
+ // Stock-tracked products become sellable only while the authoritative balance is positive.
 const universalCatalogPosMirror = (item, businessId) => ({
   id: String(item.id), tenantId: businessId, categoryId: "",
   name: String(item.name || "").slice(0,140), description: String(item.description || "").slice(0,600),
   sku: String(item.sku || "").slice(0,80), regularPriceMinor: Number(item.sellingPriceMinor || 0),
   sellingPriceMinor: Number(item.sellingPriceMinor || 0), costPriceMinor: Number(item.costPriceMinor || 0),
   variations: [], addons: [], recipe: [],
-  isAvailable: item.isActive === true && !(item.kind === "PRODUCT" && item.trackStock === true),
+  isAvailable: item.isActive === true && !(item.kind === "PRODUCT" && item.trackStock === true && Number(item.currentStock || 0) <= 0),
   isArchived: item.isActive !== true, sourceUniversalCatalog: true,
   universalKind: item.kind === "SERVICE" ? "SERVICE" : "PRODUCT",
   trackStock: item.kind === "PRODUCT" && item.trackStock === true,
   currentStock: item.kind === "PRODUCT" && item.trackStock === true ? Number(item.currentStock || 0) : null,
+  lowStockThreshold: item.kind === "PRODUCT" && item.trackStock === true ? Number(item.lowStockThreshold || 0) : null,
 });
 
 const getCorsHeaders = (request, env) => {
@@ -654,7 +655,46 @@ const handleRequest = async (request, env) => {
           if (["REFUNDED","VOIDED"].includes(currentStatus)) return respond(request,env,{error:`Order is already ${currentStatus}.`},409);
           const action=body?.action==="REFUNDED"?"REFUNDED":"VOIDED";
           const shouldReverse=Boolean(body?.reverseStock) && Boolean(order.stockDeducted) && !Boolean(order.stockReversed);
-          const updates=[],movementRows=[];
+          const updates=[],movementRows=[],universalReversalRows=[];
+          const universalOrderQuantities=new Map();
+          for (const line of Array.isArray(order.items)?order.items:[]) {
+            if (line?.sourceUniversalCatalog === true && line?.trackStock === true) {
+              const id=String(line.productId || "");
+              const quantity=Number(line.quantity);
+              if (!id || !Number.isFinite(quantity) || quantity<=0) return respond(request,env,{error:"Universal product quantity in the order snapshot is invalid."},409);
+              universalOrderQuantities.set(id,(universalOrderQuantities.get(id)||0)+quantity);
+            }
+          }
+          const universalReturnedQuantities=new Map();
+          if (shouldReverse && action === "REFUNDED" && universalOrderQuantities.size) {
+            if (Array.isArray(body?.returnedItems)) {
+              for (const returned of body.returnedItems) {
+                const id=String(returned?.productId || "");
+                const quantity=Number(returned?.quantity);
+                if (!universalOrderQuantities.has(id) || !Number.isFinite(quantity) || quantity<=0 || !Number.isSafeInteger(quantity)) return respond(request,env,{error:"Each returned item must reference a stock-tracked product in this order and have a positive whole quantity."},400);
+                universalReturnedQuantities.set(id,(universalReturnedQuantities.get(id)||0)+quantity);
+              }
+            } else {
+              for (const [id,quantity] of universalOrderQuantities) universalReturnedQuantities.set(id,quantity);
+            }
+            for (const [id,quantity] of universalReturnedQuantities) {
+              if (quantity>universalOrderQuantities.get(id)) return respond(request,env,{error:"Returned quantity cannot exceed the quantity sold."},409);
+              const catalogRow=await readBusinessRecord(env,actor.business_id,"catalogItems",id);
+              const mirrorRow=await readBusinessRecord(env,actor.business_id,"products",id);
+              if (!catalogRow || !mirrorRow) return respond(request,env,{error:"A universal catalog product required for refund is missing."},409);
+              let catalogItem={},mirror={};
+              try { catalogItem=JSON.parse(catalogRow.data_json); mirror=JSON.parse(mirrorRow.data_json); } catch { return respond(request,env,{error:"Universal product data is invalid."},500); }
+              if (catalogItem.kind!=="PRODUCT" || catalogItem.trackStock!==true || mirror.sourceUniversalCatalog!==true) return respond(request,env,{error:"Universal product stock configuration changed after sale."},409);
+              const previousBalance=Number(catalogItem.currentStock);
+              if (!Number.isFinite(previousBalance) || previousBalance<0) return respond(request,env,{error:"Universal product stock balance is invalid."},409);
+              const resultingBalance=Number((previousBalance+quantity).toFixed(6));
+              const nextCatalog={...catalogItem,currentStock:resultingBalance};
+              const nextMirror=universalCatalogPosMirror(nextCatalog,actor.business_id);
+              updates.push({type:"catalogItems",id,version:Number(catalogRow.version),data:nextCatalog});
+              updates.push({type:"products",id,version:Number(mirrorRow.version),data:nextMirror});
+              universalReversalRows.push({id:makeId(),businessId:actor.business_id,catalogItemId:id,quantity,previousBalance,resultingBalance,idempotencyKey:`REFUND-${orderId}-${id}`,reason:`Returned quantity on ${order.orderNumber || orderId}`,actorUserId:actor.user_id,actorName:String(actor.display_name||actor.email).slice(0,120)});
+            }
+          }
           if (shouldReverse) {
             const deductions=await env.DB.prepare("SELECT ingredient_id,SUM(quantity) AS quantity FROM order_inventory_deductions WHERE business_id=? AND order_id=? GROUP BY ingredient_id")
               .bind(actor.business_id,orderId).all();
@@ -683,7 +723,9 @@ const handleRequest = async (request, env) => {
             updates.push({type:"tables",id:tableId,version:Number(tableRow.version),data:{...table,status:"AVAILABLE",guestCount:0,activeOrderId:null}});
           }
           const nowIso=new Date().toISOString();
-          const nextOrder={...order,status:action,kitchenStatus:"CANCELLED",stockReversed:shouldReverse?true:Boolean(order.stockReversed),updatedAt:nowIso};
+          const priorUniversalReversed={...(order.universalStockReversedItems||{})};
+          for (const [id,quantity] of universalReturnedQuantities) priorUniversalReversed[id]=Number(priorUniversalReversed[id]||0)+quantity;
+          const nextOrder={...order,status:action,kitchenStatus:"CANCELLED",stockReversed:shouldReverse?true:Boolean(order.stockReversed),universalStockReversedItems:priorUniversalReversed,updatedAt:nowIso};
           const auditId=makeId();
           const statements=[];
           if (updates.length) {
@@ -700,6 +742,10 @@ const handleRequest = async (request, env) => {
             statements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT json_extract(value,'$.id'),?,'movements',value FROM json_each(?) WHERE EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=? AND updated_at=? AND status=?)")
               .bind(actor.business_id,JSON.stringify(movementRows),actor.business_id,orderId,nowIso,action.toLowerCase()));
           }
+          for (const movement of universalReversalRows) {
+            statements.push(env.DB.prepare("INSERT INTO universal_stock_movements (id,business_id,catalog_item_id,movement_type,quantity_delta,previous_balance,resulting_balance,idempotency_key,reason,actor_user_id,actor_name) SELECT ?,?,?,'SALE_REVERSAL',?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=? AND updated_at=? AND status=?)")
+              .bind(movement.id,movement.businessId,movement.catalogItemId,movement.quantity,movement.previousBalance,movement.resultingBalance,movement.idempotencyKey,movement.reason,movement.actorUserId,movement.actorName,actor.business_id,orderId,nowIso,action.toLowerCase()));
+          }
           statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, ?, 'order', ?, ? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=? AND updated_at=? AND status=?)")
             .bind(auditId,actor.business_id,actor.user_id,`order.${action.toLowerCase()}`,orderId,JSON.stringify({reason:String(body?.reason || "").slice(0,240),stockReversed:shouldReverse}),actor.business_id,orderId,nowIso,action.toLowerCase()));
           const results=await env.DB.batch(statements);
@@ -707,7 +753,11 @@ const handleRequest = async (request, env) => {
           if (updates.length && Number(results[0]?.meta?.changes || 0)!==updates.length) return respond(request,env,{error:"Order stock or table records changed concurrently. Refresh and retry."},409);
           if (Number(results[updateIndex]?.meta?.changes || 0)!==1) return respond(request,env,{error:"Order changed concurrently. Refresh and retry."},409);
           if (movementRows.length && Number(results[updateIndex+1]?.meta?.changes || 0)!==movementRows.length) return respond(request,env,{error:"Stock reversal could not be recorded."},409);
-          return respond(request,env,{ok:true,status:action,stockReversed:shouldReverse});
+          const universalMovementStart=updateIndex+1+(movementRows.length?1:0);
+          for (let index=0;index<universalReversalRows.length;index+=1) {
+            if (Number(results[universalMovementStart+index]?.meta?.changes||0)!==1) return respond(request,env,{error:"Universal stock refund reversal could not be recorded."},409);
+          }
+          return respond(request,env,{ok:true,status:action,stockReversed:shouldReverse,...(universalReversalRows.length?{universalStockRestored:universalReversalRows.map(({catalogItemId,quantity})=>({productId:catalogItemId,quantity}))}:{})});
         }
 
         if (request.method === "POST" && path === "/api/auth/refresh") {
@@ -1727,7 +1777,9 @@ const handleRequest = async (request, env) => {
             if (entry.data.tenantId && entry.data.tenantId !== actor.business_id) return respond(request, env, { error: `Menu item ${id} does not belong to this workspace.` }, 403);
             if (entry.data.isArchived === true || entry.data.isAvailable === false) return respond(request, env, { error: `Menu item ${entry.data.name || id} is unavailable for sale.` }, 409);
             if (entry.data.sourceUniversalCatalog === true && entry.data.trackStock === true) {
-              return respond(request, env, { error: `Inventory-tracked item ${entry.data.name || id} cannot be sold until the universal stock ledger is enabled. Disable stock tracking only if this item does not require inventory control.` }, 409);
+              const currentStock=Number(entry.data.currentStock);
+              if (!Number.isFinite(currentStock) || currentStock < 0) return respond(request,env,{error:`Inventory balance for ${entry.data.name || id} is invalid. Refresh inventory before selling.`},409);
+              if (currentStock <= 0) return respond(request,env,{error:`${entry.data.name || id} is out of stock.`},409);
             }
           }
 
@@ -1776,6 +1828,7 @@ const handleRequest = async (request, env) => {
           const serviceChargeBps = orderType === "DINE_IN" ? Number(business.service_charge_bps ?? 500) : 0;
           const nowIso = new Date().toISOString();
           const ingredientDeductions = new Map();
+          const universalStockDeductions = new Map();
           const warnings = [];
           let grossSubtotalMinor = 0;
           let itemDiscountsMinor = 0;
@@ -1787,6 +1840,9 @@ const handleRequest = async (request, env) => {
             const entry = productMap.get(productId);
             const product = entry.data;
             const qty = Math.max(1, Math.min(10000, Math.floor(Number(rawItem.quantity) || 1)));
+            if (product.sourceUniversalCatalog === true && product.trackStock === true) {
+              universalStockDeductions.set(productId,(universalStockDeductions.get(productId)||0)+qty);
+            }
             const variations = Array.isArray(product.variations) ? product.variations : [];
             const addons = Array.isArray(product.addons) ? product.addons : [];
             const recipe = Array.isArray(product.recipe) ? product.recipe : [];
@@ -1838,11 +1894,18 @@ const handleRequest = async (request, env) => {
             itemDiscountsMinor += itemDiscountMinor;
             preparedItems.push({
               id: `oit_${idx}_${clientUuid.slice(0,8)}`, productId, productName: String(product.name || productId),
+              sourceUniversalCatalog: product.sourceUniversalCatalog === true, trackStock: product.trackStock === true,
               quantity: qty, unitPriceMinor, variationName: matchedVariation ? String(matchedVariation.name) : "Standard",
               addonNames: validAddonNames, addonTotalMinor, itemDiscountMinor, lineTotalMinor,
               costEstimateMinor, costSnapshot: finalSnapshot,
               notes: typeof rawItem.notes === "string" ? rawItem.notes.slice(0,200) : "",
             });
+          }
+
+          for (const [productId, quantity] of universalStockDeductions) {
+            const product=productMap.get(productId)?.data;
+            const available=Number(product?.currentStock);
+            if (!Number.isFinite(available) || available < quantity) return respond(request,env,{error:`Insufficient stock for ${product?.name || productId}. Available: ${Number.isFinite(available)?available:0}; requested: ${quantity}.`},409);
           }
 
           const netAfterItemDiscounts = Math.max(0, grossSubtotalMinor - itemDiscountsMinor);
@@ -1883,12 +1946,14 @@ const handleRequest = async (request, env) => {
           if (payloadJson.length > 262144) return respond(request, env, { error: "Order payload exceeds the 256 KB limit." }, 413);
 
           const productVersionSnapshot = JSON.stringify(Array.from(productMap, ([id,entry]) => ({ id, version: entry.version })));
+          const universalCatalogVersionSnapshot = JSON.stringify(Array.from(universalStockDeductions.keys(), (id) => ({ id, version: productMap.get(id).version })));
           const ingredientVersionSnapshot = JSON.stringify(Array.from(ingredientMap, ([id,ingredient]) => ({ id, version: ingredient.version })));
           const guards = [
             "NOT EXISTS (SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS (SELECT 1 FROM business_records current WHERE current.business_id = ? AND current.record_type = 'products' AND current.id = json_extract(expected.value,'$.id') AND current.version = CAST(json_extract(expected.value,'$.version') AS INTEGER)))",
             "NOT EXISTS (SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS (SELECT 1 FROM business_records current WHERE current.business_id = ? AND current.record_type = 'ingredients' AND current.id = json_extract(expected.value,'$.id') AND current.version = CAST(json_extract(expected.value,'$.version') AS INTEGER)))",
+            "NOT EXISTS (SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS (SELECT 1 FROM business_records current WHERE current.business_id = ? AND current.record_type = 'catalogItems' AND current.id = json_extract(expected.value,'$.id') AND current.version = CAST(json_extract(expected.value,'$.version') AS INTEGER)))",
           ];
-          const guardParams = [productVersionSnapshot,actor.business_id,ingredientVersionSnapshot,actor.business_id];
+          const guardParams = [productVersionSnapshot,actor.business_id,ingredientVersionSnapshot,actor.business_id,universalCatalogVersionSnapshot,actor.business_id];
           if (table) {
             guards.push("EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'tables' AND id = ? AND version = ?)");
             guardParams.push(actor.business_id,table.id,table.version);
@@ -1904,6 +1969,19 @@ const handleRequest = async (request, env) => {
             env.DB.prepare("INSERT INTO sync_operations (idempotency_key,business_id,operation_type,result_json) SELECT ?,?,'CREATE_ORDER',? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id = ? AND id = ?)")
               .bind(clientUuid,actor.business_id,JSON.stringify({ orderId,clientUuid,orderNumber,status:"OPEN",paymentStatus:"UNPAID",totalMinor,warnings }),actor.business_id,orderId),
           ];
+          for (const [productId, quantity] of universalStockDeductions) {
+            const entry=productMap.get(productId);
+            const previousBalance=Number(entry.data.currentStock);
+            const resultingBalance=Number((previousBalance-quantity).toFixed(6));
+            const nextCatalogItem={...entry.data,kind:entry.data.universalKind,isActive:entry.data.isArchived!==true,currentStock:resultingBalance};
+            const nextMirror=universalCatalogPosMirror(nextCatalogItem,actor.business_id);
+            statements.push(env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type='catalogItems' AND id=? AND version=? AND EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=?)")
+              .bind(JSON.stringify(nextCatalogItem),actor.business_id,productId,entry.version,actor.business_id,orderId));
+            statements.push(env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type='products' AND id=? AND version=? AND EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=?)")
+              .bind(JSON.stringify(nextMirror),actor.business_id,productId,entry.version,actor.business_id,orderId));
+            statements.push(env.DB.prepare("INSERT INTO universal_stock_movements (id,business_id,catalog_item_id,movement_type,quantity_delta,previous_balance,resulting_balance,idempotency_key,reason,actor_user_id,actor_name) SELECT ?,?,?,'SALE',?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE business_id=? AND id=?)")
+              .bind(makeId(),actor.business_id,productId,-quantity,previousBalance,resultingBalance,`SALE-${orderId}-${productId}`,'POS sale',actor.user_id,String(actor.display_name||actor.email).slice(0,120),actor.business_id,orderId));
+          }
           if (ingredientDeductions.size) {
             const deductionRows = Array.from(ingredientDeductions, ([ingredientId,quantity]) => ({
               id: makeId(), ingredientId, quantity,
@@ -1925,6 +2003,9 @@ const handleRequest = async (request, env) => {
             const results = await env.DB.batch(statements);
             if (Number(results[0]?.meta?.changes || 0) !== 1) {
               return respond(request, env, { error: "Catalog, inventory or table changed during order creation. Refresh and retry." }, 409);
+            }
+            for (let index=0; index<universalStockDeductions.size*3; index+=1) {
+              if (Number(results[2+index]?.meta?.changes || 0)!==1) return respond(request,env,{error:"Universal stock changed during sale. Refresh inventory and retry."},409);
             }
           } catch (error) {
             const message = String(error?.message || error);
@@ -2127,6 +2208,18 @@ const handleRequest = async (request, env) => {
           });
         }
 
+        if (request.method === "GET" && path === "/api/pos/inventory/universal-movements") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Only owners, admins or managers can view universal stock history."},403);
+          const itemId=String(url.searchParams.get("itemId")||"").trim();
+          const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")||30)));
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(itemId)) return respond(request,env,{error:"A valid catalog item ID is required."},400);
+          const item=await readBusinessRecord(env,actor.business_id,"catalogItems",itemId);
+          if (!item) return respond(request,env,{error:"Universal catalog item not found."},404);
+          const rows=await env.DB.prepare("SELECT id,movement_type,quantity_delta,previous_balance,resulting_balance,reason,actor_name,created_at FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? ORDER BY created_at DESC,id DESC LIMIT ?")
+            .bind(actor.business_id,itemId,limit).all();
+          return respond(request,env,{movements:(rows.results||[]).map(row=>({id:row.id,type:row.movement_type,quantityDelta:Number(row.quantity_delta),previousBalance:Number(row.previous_balance),resultingBalance:Number(row.resulting_balance),reason:row.reason,actorName:row.actor_name,createdAt:row.created_at}))});
+        }
+
         if (request.method === "POST" && path === "/api/pos/inventory/universal-adjust") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Only owners, admins or managers can adjust universal product stock." }, 403);
           const body = await readJson(request);
@@ -2143,7 +2236,11 @@ const handleRequest = async (request, env) => {
           if (prior) {
             const expectedDelta = movementType === "STOCK_OUT" ? -quantity : quantity;
             if (prior.catalog_item_id !== itemId || prior.movement_type !== movementType || Number(prior.quantity_delta) !== expectedDelta) return respond(request,env,{error:"This idempotency key was already used for a different stock movement."},409);
-            return respond(request,env,{ok:true,deduplicated:true,currentStock:Number(prior.resulting_balance)});
+            const latestItem=await readBusinessRecord(env,actor.business_id,"catalogItems",itemId);
+            let latestData={}; try { latestData=JSON.parse(latestItem?.data_json||"{}"); } catch { /* response below rejects invalid balance */ }
+            const latestBalance=Number(latestData.currentStock);
+            if (!Number.isFinite(latestBalance) || latestBalance<0) return respond(request,env,{error:"Current product stock balance is invalid."},409);
+            return respond(request,env,{ok:true,deduplicated:true,currentStock:latestBalance});
           }
           const itemRow = await readBusinessRecord(env,actor.business_id,"catalogItems",itemId);
           if (!itemRow) return respond(request,env,{error:"Universal catalog item not found."},404);

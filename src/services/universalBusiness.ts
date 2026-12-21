@@ -129,6 +129,23 @@ export async function listUniversalCatalogItems(tenantId: string): Promise<Unive
   return listRecords<UniversalCatalogItem>(tenantId, 'catalogItems');
 }
 
+export interface UniversalStockMovement {
+  id: string;
+  type: 'OPENING' | 'STOCK_IN' | 'STOCK_OUT' | 'ADJUSTMENT' | 'SALE' | 'SALE_REVERSAL';
+  quantityDelta: number;
+  previousBalance: number;
+  resultingBalance: number;
+  reason: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export async function listUniversalStockMovements(itemId: string): Promise<UniversalStockMovement[]> {
+  if (!itemId) throw new Error('A catalog item is required.');
+  const response=await apiRequest<{movements:UniversalStockMovement[]}>(`/pos/inventory/universal-movements?itemId=${encodeURIComponent(itemId)}&limit=30`);
+  return response.movements || [];
+}
+
 export async function adjustUniversalCatalogStock(input: {
   itemId: string;
   movementType: 'STOCK_IN' | 'STOCK_OUT';

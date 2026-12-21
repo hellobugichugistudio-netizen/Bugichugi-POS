@@ -6,6 +6,8 @@ import {
   listUniversalCatalogCategories,
   listUniversalCatalogItems,
   adjustUniversalCatalogStock,
+  listUniversalStockMovements,
+  type UniversalStockMovement,
   getBusinessProfile,
   saveBusinessProfile,
   saveUniversalCatalogCategory,
@@ -40,6 +42,19 @@ function UniversalStockAdjustment({ item, onUpdated }: { item: UniversalCatalogI
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<UniversalStockMovement[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  async function toggleHistory() {
+    const next=!historyOpen; setHistoryOpen(next);
+    if (next) {
+      setHistoryLoading(true);
+      try { setHistory(await listUniversalStockMovements(item.id)); }
+      catch (err) { setError(err instanceof Error ? err.message : 'Stock history could not be loaded.'); }
+      finally { setHistoryLoading(false); }
+    }
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,6 +65,7 @@ function UniversalStockAdjustment({ item, onUpdated }: { item: UniversalCatalogI
         idempotencyKey: `stock-${crypto.randomUUID()}`,
       });
       onUpdated(result.currentStock);
+      if (historyOpen) setHistory(await listUniversalStockMovements(item.id));
       setQuantity(''); setReason('');
       setMessage('Stock balance updated.');
     } catch (err) {
@@ -69,6 +85,8 @@ function UniversalStockAdjustment({ item, onUpdated }: { item: UniversalCatalogI
     </form>
     {error && <p role="alert" className="mt-2 text-xs text-red-600">{error}</p>}
     {message && <p role="status" className="mt-2 text-xs text-emerald-600">{message}</p>}
+    <button type="button" onClick={() => void toggleHistory()} className="mt-3 text-xs font-semibold text-violet-700 dark:text-violet-300">{historyOpen ? 'Hide movement history' : 'View movement history'}</button>
+    {historyOpen && <div className="mt-2 space-y-2">{historyLoading ? <p className="text-xs text-neutral-500">Loading history…</p> : history.length===0 ? <p className="text-xs text-neutral-500">No stock movements yet.</p> : history.map((movement) => <div key={movement.id} className="flex items-start justify-between gap-3 rounded-lg bg-neutral-50 px-3 py-2 text-[11px] dark:bg-neutral-800/70"><div><div className="font-semibold">{movement.type.replaceAll('_',' ')}</div><div className="mt-0.5 text-neutral-500">{movement.reason} · {movement.actorName}</div><div className="text-neutral-400">{new Date(movement.createdAt).toLocaleString()}</div></div><div className="shrink-0 text-right tabular-nums"><div className={movement.quantityDelta<0?'text-red-600':'text-emerald-600'}>{movement.quantityDelta>0?'+':''}{movement.quantityDelta}</div><div className="text-neutral-500">Balance {movement.resultingBalance}</div></div></div>)}</div>}
   </details>;
 }
 
@@ -104,6 +122,7 @@ export function UniversalBusinessPage() {
   const [itemUnit, setItemUnit] = useState('piece');
   const [trackStock, setTrackStock] = useState(false);
   const [stock, setStock] = useState('0');
+  const [lowStockThreshold, setLowStockThreshold] = useState('5');
 
   const refresh = useCallback(async () => {
     if (!user?.tenantId) return;
@@ -231,6 +250,7 @@ export function UniversalBusinessPage() {
         unit: itemUnit.trim() || 'piece', sellingPriceMinor: price, costPriceMinor: cost,
         trackStock: itemKind === 'PRODUCT' && trackStock,
         currentStock: itemKind === 'PRODUCT' && trackStock ? Number(stock) : null,
+        lowStockThreshold: itemKind === 'PRODUCT' && trackStock ? Number(lowStockThreshold) : null,
         customAttributes: attributes, isActive: true,
       };
       await saveUniversalCatalogItem(item);
@@ -238,7 +258,7 @@ export function UniversalBusinessPage() {
       if (newCategory.trim() && categoryId) {
         setCategories((current) => [...current, { id: categoryId!, tenantId: user.tenantId!, ownerUid: user.id, memberUids: [user.id], name: newCategory.trim(), description: '', sortOrder: current.length, isActive: true }]);
       }
-      setItemName(''); setItemDescription(''); setItemPrice(''); setItemCost(''); setNewCategory(''); setStock('0'); setCustomAttributes({});
+      setItemName(''); setItemDescription(''); setItemPrice(''); setItemCost(''); setNewCategory(''); setStock('0'); setLowStockThreshold('5'); setCustomAttributes({});
       setNotice(itemKind === 'PRODUCT' ? 'Product added to your catalog.' : 'Service added to your catalog.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Catalog item could not be saved.');
@@ -258,7 +278,7 @@ export function UniversalBusinessPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><BriefcaseBusiness className="h-4 w-4" /> Business profile</div><div className="mt-2 text-lg font-bold">{profile ? 'Configured' : 'Not configured'}</div><div className="mt-1 text-[11px] text-neutral-500">Custom category · currency · tax</div></div>
-        <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><Boxes className="h-4 w-4" /> Catalog items</div><div className="mt-2 text-lg font-bold tabular-nums">{activeItems.length}</div><div className="mt-1 text-[11px] text-neutral-500">Products and services</div></div>
+        <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><Boxes className="h-4 w-4" /> Catalog items</div><div className="mt-2 text-lg font-bold tabular-nums">{activeItems.length}</div><div className="mt-1 text-[11px] text-neutral-500">Products and services · {activeItems.filter((item) => item.trackStock && Number(item.currentStock||0) <= Number(item.lowStockThreshold||0)).length} low-stock alerts</div></div>
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex items-center gap-2 text-xs text-neutral-500"><Wrench className="h-4 w-4" /> Business model</div><div className="mt-2 text-lg font-bold">{profile?.businessModel || businessModel}</div><div className="mt-1 text-[11px] text-neutral-500">Locked after setup</div></div>
       </div>
 
@@ -284,7 +304,7 @@ export function UniversalBusinessPage() {
             <div><h2 className="font-display text-lg font-bold">Tax & charges</h2><p className="mt-1 text-xs text-neutral-500">Set percentages to apply in billing workflows.</p></div>
             <Field label="VAT / tax rate (%)"><input className={inputClass} type="number" min="0" max="300" step="0.01" value={vatPercent} onChange={(e) => setVatPercent(e.target.value)} /></Field>
             <Field label="Service charge (%)"><input className={inputClass} type="number" min="0" max="300" step="0.01" value={servicePercent} onChange={(e) => setServicePercent(e.target.value)} /></Field>
-            <div className="rounded-xl bg-neutral-50 p-4 text-xs leading-5 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300">This setup saves your business profile, currency, and tax defaults. The universal product/service catalog is currently managed separately from the existing POS counter and invoice workflows; availability of operational billing features depends on the enabled modules.</div>
+            <div className="rounded-xl bg-neutral-50 p-4 text-xs leading-5 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300">This setup saves your business profile, currency, and tax defaults. Universal catalog products and services are available to the POS counter; stock-tracked products use the inventory ledger for sale deductions and returned-stock reversals.</div>
             <button type="submit" disabled={saving || !businessName.trim()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><Save className="h-4 w-4" />{saving ? 'Saving…' : 'Save business setup'}</button>
           </section>
         </form>
@@ -300,13 +320,13 @@ export function UniversalBusinessPage() {
             <div className="grid grid-cols-2 gap-3"><Field label={`Selling price (${currency})`}><input className={inputClass} type="number" required min="0" step={1 / (10 ** currencyDigits)} value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /></Field><Field label={`Cost price (${currency})`}><input className={inputClass} type="number" min="0" step={1 / (10 ** currencyDigits)} value={itemCost} onChange={(e) => setItemCost(e.target.value)} /></Field></div>
             {customFields.length > 0 && <div className="space-y-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800"><div><h3 className="text-xs font-bold">Custom details</h3><p className="mt-1 text-[10px] text-neutral-500">Optional fields defined for this business.</p></div>{customFields.map((field) => <Field key={field.id} label={field.label}>{field.fieldType === 'SELECT' ? <select className={inputClass} value={String(customAttributes[field.id] ?? '')} onChange={(e) => setCustomAttributes((current) => ({ ...current, [field.id]: e.target.value }))}><option value="">Choose…</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.fieldType === 'BOOLEAN' ? <select className={inputClass} value={customAttributes[field.id] === true ? 'true' : customAttributes[field.id] === false ? 'false' : ''} onChange={(e) => setCustomAttributes((current) => ({ ...current, [field.id]: e.target.value }))}><option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option></select> : <input className={inputClass} type={field.fieldType === 'NUMBER' ? 'number' : field.fieldType === 'DATE' ? 'date' : 'text'} value={String(customAttributes[field.id] ?? '')} onChange={(e) => setCustomAttributes((current) => ({ ...current, [field.id]: e.target.value }))} />}</Field>)}</div>}
             <div className="grid grid-cols-2 gap-3"><Field label="Unit"><input className={inputClass} value={itemUnit} onChange={(e) => setItemUnit(e.target.value)} placeholder="piece, hour, visit…" /></Field>{itemKind === 'PRODUCT' && <Field label="Track stock"><select className={inputClass} value={trackStock ? 'yes' : 'no'} onChange={(e) => setTrackStock(e.target.value === 'yes')}><option value="no">No stock tracking</option><option value="yes">Track stock</option></select></Field>}</div>
-            {itemKind === 'PRODUCT' && trackStock && <Field label="Opening stock"><input className={inputClass} type="number" min="0" step="0.001" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
+            {itemKind === 'PRODUCT' && trackStock && <div className="grid grid-cols-2 gap-3"><Field label="Opening stock"><input className={inputClass} type="number" min="0" step="0.001" value={stock} onChange={(e) => setStock(e.target.value)} /></Field><Field label="Low-stock alert at"><input className={inputClass} type="number" min="0" step="0.001" value={lowStockThreshold} onChange={(e) => setLowStockThreshold(e.target.value)} /></Field></div>}
             <button type="submit" disabled={saving || !itemName.trim() || itemPrice === ''} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><CirclePlus className="h-4 w-4" />{saving ? 'Saving…' : 'Add to catalog'}</button>
           </form>
           <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Your catalog</h2><p className="mt-1 text-xs text-neutral-500">{activeItems.length} active items</p></div><span className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">{currency}</span></div>
-            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="py-3"><div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{formatMinorCurrency(item.sellingPriceMinor, currency, undefined)}</div></div>{item.kind === 'PRODUCT' && item.trackStock && <UniversalStockAdjustment item={item} onUpdated={(stockValue) => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, currentStock: stockValue } : entry))} />}</div>)}</div>}
-            <div className="mt-5 rounded-xl bg-violet-50 p-3 text-xs leading-5 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200">Catalog items are saved in the universal tenant-scoped collection. They are not yet connected to the existing restaurant POS counter or invoice flow.</div>
+            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="py-3"><div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}{item.trackStock && Number(item.currentStock||0) <= Number(item.lowStockThreshold||0) && <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">Low stock</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{formatMinorCurrency(item.sellingPriceMinor, currency, undefined)}</div></div>{item.kind === 'PRODUCT' && item.trackStock && <UniversalStockAdjustment item={item} onUpdated={(stockValue) => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, currentStock: stockValue } : entry))} />}</div>)}</div>}
+            <div className="mt-5 rounded-xl bg-violet-50 p-3 text-xs leading-5 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200">Universal products and services are shared with the POS counter. Stock-tracked products deduct inventory at sale; refunds can restore returned quantities.</div>
             <div className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800">
               <div className="mb-3"><h3 className="text-sm font-bold">Custom item fields</h3><p className="mt-1 text-xs text-neutral-500">Add business-specific details such as colour, duration, size or warranty.</p></div>
               <form onSubmit={(event) => void handleAddCustomField(event)} className="space-y-3 rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800/60">

@@ -247,13 +247,13 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     } });
     assert.equal(settlement.status, 200, await settlement.clone().text());
     assert.equal((await settlement.json()).paymentStatus, 'PAID');
-    const tracked = { ...item, id: 'universal-stock-1', kind: 'PRODUCT', trackStock: true, currentStock: 12, sku: 'RICE-01', name: 'Rice Bag' };
+    const tracked = { ...item, id: 'universal-stock-1', kind: 'PRODUCT', trackStock: true, currentStock: 12, lowStockThreshold: 5, sku: 'RICE-01', name: 'Rice Bag' };
     const trackedAdd = await call(env, '/api/records', { method: 'POST', ...headers, body: { type: 'catalogItems', id: tracked.id, data: tracked } });
     assert.equal(trackedAdd.status, 201);
     const trackedMirror = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id, tracked.id).first();
     const trackedProduct = JSON.parse(trackedMirror.data_json);
     assert.equal(trackedProduct.trackStock, true);
-    assert.equal(trackedProduct.isAvailable, false);
+    assert.equal(trackedProduct.isAvailable, true);
     const openingMovement = await env.DB.prepare("SELECT movement_type,quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=?")
       .bind(created.business.id,tracked.id).first();
     assert.equal(openingMovement.movement_type,'OPENING');
@@ -274,6 +274,53 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     assert.equal(JSON.parse(updatedPosMirror.data_json).currentStock,17);
     const forbiddenDirectStockWrite = await call(env,'/api/records',{method:'PUT',...headers,body:{type:'catalogItems',id:tracked.id,expectedVersion:2,data:{...tracked,currentStock:99}}});
     assert.equal(forbiddenDirectStockWrite.status,409);
+
+    const universalSale = await call(env,'/api/pos/orders',{method:'POST',...headers,body:{
+      clientUuid:'universal-stock-sale-001',orderType:'TAKEAWAY',items:[{productId:tracked.id,quantity:3,addonNames:[],itemDiscountMinor:0}],
+    }});
+    assert.equal(universalSale.status,201,await universalSale.clone().text());
+    const universalSaleResult=await universalSale.json();
+    const afterSale=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(afterSale.data_json).currentStock,14);
+    const mirrorAfterSale=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(mirrorAfterSale.data_json).currentStock,14);
+    const saleMovement=await env.DB.prepare("SELECT movement_type,quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='SALE'").bind(created.business.id,tracked.id).first();
+    assert.equal(saleMovement.movement_type,'SALE');
+    assert.equal(saleMovement.quantity_delta,-3);
+    assert.equal(saleMovement.previous_balance,17);
+    assert.equal(saleMovement.resulting_balance,14);
+    const repeatedSale=await call(env,'/api/pos/orders',{method:'POST',...headers,body:{clientUuid:'universal-stock-sale-001',orderType:'TAKEAWAY',items:[{productId:tracked.id,quantity:3,addonNames:[],itemDiscountMinor:0}]}});
+    assert.equal(repeatedSale.status,200);
+    assert.equal((await repeatedSale.json()).deduplicated,true);
+    const afterRetry=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(afterRetry.data_json).currentStock,14);
+    const insufficientSale=await call(env,'/api/pos/orders',{method:'POST',...headers,body:{clientUuid:'universal-stock-sale-002',orderType:'TAKEAWAY',items:[{productId:tracked.id,quantity:15}]}});
+    assert.equal(insufficientSale.status,409);
+
+    const partialRefund=await call(env,`/api/pos/orders/${universalSaleResult.orderId}/refund-void`,{method:'POST',...headers,body:{action:'REFUNDED',reverseStock:true,returnedItems:[{productId:tracked.id,quantity:2}],reason:'Two units returned'}});
+    assert.equal(partialRefund.status,200,await partialRefund.clone().text());
+    assert.deepEqual((await partialRefund.json()).universalStockRestored,[{productId:tracked.id,quantity:2}]);
+    const afterRefund=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(afterRefund.data_json).currentStock,16);
+    const refundMovement=await env.DB.prepare("SELECT movement_type,quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='SALE_REVERSAL'").bind(created.business.id,tracked.id).first();
+    assert.equal(refundMovement.movement_type,'SALE_REVERSAL');
+    assert.equal(refundMovement.quantity_delta,2);
+    assert.equal(refundMovement.previous_balance,14);
+    assert.equal(refundMovement.resulting_balance,16);
+    const duplicateRefund=await call(env,`/api/pos/orders/${universalSaleResult.orderId}/refund-void`,{method:'POST',...headers,body:{action:'REFUNDED',reverseStock:true,returnedItems:[{productId:tracked.id,quantity:2}]}});
+    assert.equal(duplicateRefund.status,409);
+    const history=await call(env,`/api/pos/inventory/universal-movements?itemId=${tracked.id}`,{token:created.token,businessId:created.business.id});
+    assert.equal(history.status,200,await history.clone().text());
+    const historyRows=(await history.json()).movements;
+    assert.ok(historyRows.some((row)=>row.type==='SALE'));
+    assert.ok(historyRows.some((row)=>row.type==='SALE_REVERSAL'));
+    const stockOutToZero=await call(env,'/api/pos/inventory/universal-adjust',{method:'POST',...headers,body:{itemId:tracked.id,movementType:'STOCK_OUT',quantity:16,idempotencyKey:'universal-stock-zero-0001',reason:'Count correction'}});
+    assert.equal(stockOutToZero.status,200,await stockOutToZero.clone().text());
+    const zeroMirror=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(zeroMirror.data_json).currentStock,0);
+    assert.equal(JSON.parse(zeroMirror.data_json).isAvailable,false);
+    const zeroStockSale=await call(env,'/api/pos/orders',{method:'POST',...headers,body:{clientUuid:'universal-stock-sale-zero-001',orderType:'TAKEAWAY',items:[{productId:tracked.id,quantity:1}]}});
+    assert.equal(zeroStockSale.status,409);
   } finally { env.DB.close(); }
 });
 

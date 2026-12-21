@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS universal_stock_movements (
   id TEXT PRIMARY KEY,
   business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
   catalog_item_id TEXT NOT NULL,
-  movement_type TEXT NOT NULL CHECK (movement_type IN ('OPENING','STOCK_IN','STOCK_OUT','ADJUSTMENT')),
+  movement_type TEXT NOT NULL CHECK (movement_type IN ('OPENING','STOCK_IN','STOCK_OUT','ADJUSTMENT','SALE','SALE_REVERSAL')),
   quantity_delta REAL NOT NULL CHECK (quantity_delta != 0),
   previous_balance REAL NOT NULL CHECK (previous_balance >= 0),
   resulting_balance REAL NOT NULL CHECK (resulting_balance >= 0),
