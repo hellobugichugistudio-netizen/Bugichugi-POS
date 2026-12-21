@@ -471,8 +471,8 @@ export function SuppliersPurchasingPage() {
                   <input
                     type="number"
                     required
-                    min={0.1}
-                    step="0.1"
+                    min={line.itemType === 'CATALOG_ITEM' ? 0.001 : 0.1}
+                    step={line.itemType === 'CATALOG_ITEM' ? 0.001 : 0.1}
                     value={line.quantity}
                     onChange={(e) => setPoLines((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)))}
                     className="col-span-2 px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
