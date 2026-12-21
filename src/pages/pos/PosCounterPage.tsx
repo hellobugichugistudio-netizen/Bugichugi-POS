@@ -21,7 +21,7 @@ import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
 import { bdtToMinor, calculateOrderTotals, formatBDT } from '../../utils/money';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
-import { listUniversalCashAccounts, type UniversalCashAccount } from '../../services/universalBusiness';
+import { listUniversalCashAccounts, listUniversalRefunds, type UniversalCashAccount, type UniversalRefundRecord } from '../../services/universalBusiness';
 import type { MenuProduct, OrderStatus, OrderType, PaymentMethod, PosOrder } from '../../types/domain';
 
 interface CartLine {
@@ -150,6 +150,11 @@ export function PosCounterPage() {
   const [refundAccountId, setRefundAccountId] = useState('');
   const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
   const [refundReturnQuantities, setRefundReturnQuantities] = useState<Record<string, string>>({});
+  const [refundRecords, setRefundRecords] = useState<UniversalRefundRecord[]>([]);
+  const [refundRecordsLoading, setRefundRecordsLoading] = useState(false);
+  const [refundRecordsError, setRefundRecordsError] = useState('');
+  const [refundHistorySearch, setRefundHistorySearch] = useState('');
+  const [refundAccountFilter, setRefundAccountFilter] = useState('ALL');
 
   const [refundSubmitting, setRefundSubmitting] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
@@ -177,6 +182,19 @@ export function PosCounterPage() {
       .finally(() => { if (active) setCashAccountsLoading(false); });
     return () => { active = false; };
   }, [tenant?.id]);
+
+
+  useEffect(() => {
+    if (!tenant?.id) { setRefundRecords([]); return; }
+    let active = true;
+    setRefundRecordsLoading(true);
+    setRefundRecordsError('');
+    void listUniversalRefunds(tenant.id)
+      .then((records) => { if (active) setRefundRecords(records.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); })
+      .catch((error) => { if (active) setRefundRecordsError(error instanceof Error ? error.message : 'Refund history could not be loaded.'); })
+      .finally(() => { if (active) setRefundRecordsLoading(false); });
+    return () => { active = false; };
+  }, [tenant?.id, viewTab, orders.length]);
 
   const accountTypeForMethod = (method: PaymentMethod): UniversalCashAccount['accountType'] =>
     method === 'CASH' ? 'CASH' : method === 'BKASH' || method === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
@@ -1191,7 +1209,70 @@ export function PosCounterPage() {
       ) : (
         /* Order History Tab */
         <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
-          <div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
+          
+          <section className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display font-bold text-sm">Refund History & Return Register</h2>
+                <p className="text-[11px] text-neutral-500 mt-1">Financial refunds, refund accounts and approved returned stock from this workspace.</p>
+              </div>
+              <span className="text-xs text-neutral-500">{refundRecords.length} refund records</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3">
+                <div className="text-[10px] uppercase tracking-wide text-neutral-500">Total refunded</div>
+                <div className="text-lg font-bold font-mono tabular-nums">{formatBDT(refundRecords.reduce((sum, item) => sum + Number(item.amountMinor || 0), 0))}</div>
+              </div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3">
+                <div className="text-[10px] uppercase tracking-wide text-neutral-500">Refund transactions</div>
+                <div className="text-lg font-bold font-mono tabular-nums">{refundRecords.length}</div>
+              </div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3">
+                <div className="text-[10px] uppercase tracking-wide text-neutral-500">Returned stock units</div>
+                <div className="text-lg font-bold font-mono tabular-nums">{refundRecords.reduce((sum, item) => sum + (item.returnedItems || []).reduce((lineSum, line) => lineSum + Number(line.quantity || 0), 0), 0).toLocaleString()}</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_220px] gap-2">
+              <input value={refundHistorySearch} onChange={(event) => setRefundHistorySearch(event.target.value)} placeholder="Search order, reason, reference or staff..." className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs" />
+              <select value={refundAccountFilter} onChange={(event) => setRefundAccountFilter(event.target.value)} aria-label="Filter refunds by account" className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
+                <option value="ALL">All refund accounts</option>
+                {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+            </div>
+            {refundRecordsError && <p className="text-xs text-red-600">{refundRecordsError}</p>}
+            {refundRecordsLoading ? <p className="py-5 text-center text-xs text-neutral-500">Loading refund history...</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-neutral-500 border-b border-neutral-200 dark:border-neutral-800">
+                    <tr><th className="py-2 pr-3">Date</th><th className="py-2 pr-3">Order</th><th className="py-2 pr-3">Refund method / account</th><th className="py-2 pr-3">Returned items</th><th className="py-2 pr-3 text-right">Amount</th><th className="py-2">Recorded by</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                    {refundRecords.filter((item) => refundAccountFilter === 'ALL' || item.accountId === refundAccountFilter).filter((item) => !refundHistorySearch.trim() || [item.orderNumber, item.orderId, item.reason, item.reference, item.createdBy].some((value) => String(value || '').toLowerCase().includes(refundHistorySearch.trim().toLowerCase()))).map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2.5 pr-3 whitespace-nowrap text-neutral-500">{new Date(item.createdAt).toLocaleString()}</td>
+                        <td className="py-2.5 pr-3 font-mono font-semibold">{item.orderNumber || item.orderId}</td>
+                        <td className="py-2.5 pr-3"><div className="font-medium">{item.method}</div><div className="text-[10px] text-neutral-500">{cashAccounts.find((account) => account.id === item.accountId)?.name || 'Account unavailable'}</div></td>
+                        <td className="py-2.5 pr-3">{(item.returnedItems || []).length ? item.returnedItems.map((line) => `${line.quantity} × ${products.find((product) => product.id === line.productId)?.name || line.productId}`).join(', ') : <span className="text-neutral-400">No stock returned</span>}</td>
+                        <td className="py-2.5 text-right font-mono font-semibold">{formatBDT(item.amountMinor)}</td>
+                        <td className="py-2.5 text-neutral-500">{item.createdBy || '—'}</td>
+                      </tr>
+                    ))}
+                    {!refundRecordsLoading && refundRecords.filter((item) => refundAccountFilter === 'ALL' || item.accountId === refundAccountFilter).filter((item) => !refundHistorySearch.trim() || [item.orderNumber, item.orderId, item.reason, item.reference, item.createdBy].some((value) => String(value || '').toLowerCase().includes(refundHistorySearch.trim().toLowerCase()))).length === 0 && <tr><td colSpan={6} className="py-6 text-center text-neutral-500">No refund records match this filter.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="border-t border-neutral-200 dark:border-neutral-800 pt-3">
+              <div className="text-xs font-semibold mb-2">Refund totals by account</div>
+              <div className="flex flex-wrap gap-2">
+                {cashAccounts.map((account) => {
+                  const total = refundRecords.filter((item) => item.accountId === account.id).reduce((sum, item) => sum + Number(item.amountMinor || 0), 0);
+                  return total > 0 ? <span key={account.id} className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-800 text-xs">{account.name}: <strong className="font-mono">{formatBDT(total)}</strong></span> : null;
+                })}
+              </div>
+            </div>
+          </section>
+<div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
               placeholder="Filter by order number, guest, or table..."
