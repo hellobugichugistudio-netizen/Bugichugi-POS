@@ -13,7 +13,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 const LandingPage = lazy(() => import('./pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
 const FeaturesPage = lazy(() => import('./pages/public/FeaturesPage').then((m) => ({ default: m.FeaturesPage })));
 const SolutionsPage = lazy(() => import('./pages/public/SolutionsPage').then((m) => ({ default: m.SolutionsPage })));
-const AiIntelligencePage = lazy(() => import('./pages/public/AiIntelligencePage').then((m) => ({ default: m.AiIntelligencePage })));
 const PricingPage = lazy(() => import('./pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
 const ProductDemoPage = lazy(() => import('./pages/public/ProductDemoPage').then((m) => ({ default: m.ProductDemoPage })));
 const SupportFaqPage = lazy(() => import('./pages/public/SupportFaqPage').then((m) => ({ default: m.SupportFaqPage })));
@@ -78,7 +77,7 @@ export default function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/features" element={<FeaturesPage />} />
               <Route path="/solutions" element={<SolutionsPage />} />
-              <Route path="/ai-intelligence" element={<AiIntelligencePage />} />
+              <Route path="/ai-intelligence" element={<Navigate to="/features" replace />} />
               <Route path="/pricing" element={<PricingPage />} />
               <Route path="/demo" element={<ProductDemoPage />} />
               <Route path="/faq" element={<SupportFaqPage />} />
