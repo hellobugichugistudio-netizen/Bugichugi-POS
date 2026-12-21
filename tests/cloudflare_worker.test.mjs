@@ -1490,6 +1490,6 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
     const foreignAttempt = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', token: other.token, businessId: other.business.id, body: { amountMinor: 1, idempotencyKey: 'supplier-fifo-foreign-01', method: 'CASH' } });
     assert.equal(foreignAttempt.status, 404);
   } finally {
-    env.dispose();
+    env.DB.close();
   }
 });
