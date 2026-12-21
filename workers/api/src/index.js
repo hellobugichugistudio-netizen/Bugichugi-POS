@@ -117,6 +117,10 @@ const canWriteRecordType = (role, type) =>
   type === "userPreferences" ||
   MANAGER_ROLES.has(String(role).toLowerCase()) ||
   (type === "customers" && ["cashier"].includes(String(role).toLowerCase()));
+const canReadRecordType = (role, type) =>
+  MANAGER_ROLES.has(String(role).toLowerCase()) ||
+  type === "userPreferences" ||
+  (type === "customers" && String(role).toLowerCase() === "cashier");
 const canAccessUserPreference = (actor,id,data={}) =>
   String(data.userId || data.user_id || id || "") === actor.user_id;
 
@@ -2609,7 +2613,7 @@ const handleRequest = async (request, env) => {
         if (path === "/api/records" && request.method === "GET") {
           const type = String(url.searchParams.get("type") || "").trim();
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
-          if (type === "staff" && !MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
+          if (!canReadRecordType(actor.role, type)) {
             return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           }
           const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") || 100)));
