@@ -373,18 +373,12 @@ export async function matchUniversalBankStatementTransaction(input: {
 }): Promise<void> {
   assertTenant(input.tenantId);
   assertTenantOwnership(input.tenantId, input.transaction);
-  await apiRequest('/records', {
-    method: 'PUT',
+  await apiRequest('/finance/bank-statement-matches', {
+    method: 'POST',
     body: JSON.stringify({
-      type: 'bankStatementTransactions',
-      id: input.transaction.id,
+      statementTransactionId: input.transaction.id,
+      ledgerEntryId: input.ledgerEntryId,
       expectedVersion: input.transaction.version,
-      data: {
-        ...input.transaction,
-        matchStatus: 'MATCHED',
-        matchedLedgerEntryId: input.ledgerEntryId,
-        matchedAt: new Date().toISOString(),
-      },
     }),
   });
 }
