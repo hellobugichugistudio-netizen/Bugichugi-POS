@@ -1253,10 +1253,15 @@ const handleRequest = async (request, env) => {
             updates.push({type:"products",id:catalogItemId,version:Number(mirrorRow.version),data:nextMirror});
             universalMovementRows.push({id:makeId(),catalogItemId,movementType:action==="receive"?"STOCK_IN":"STOCK_OUT",quantityDelta,previousBalance,resultingBalance,idempotencyKey:"PO-"+action.toUpperCase()+"-"+purchaseOrderId+"-"+catalogItemId,reason:action==="receive"?"Purchase receipt from "+String(po.supplierName || supplier.name):"Purchase return to "+String(po.supplierName || supplier.name),actorUserId:actor.user_id,actorName:String(actor.display_name || actor.email).slice(0,120)});
           }
-          const balance=Number(supplier.outstandingBalanceMinor || 0),totalMinor=Number(po.totalMinor || 0);
-          if (!Number.isSafeInteger(balance) || balance<0 || !Number.isSafeInteger(totalMinor) || totalMinor<0) return respond(request,env,{error:"Supplier balance or purchase total is invalid."},409);
-          const paidMinor=Number(po.paidMinor || 0);if(!Number.isSafeInteger(paidMinor)||paidMinor<0||paidMinor>totalMinor)return respond(request,env,{error:"Purchase payment allocation is invalid."},409);const outstandingDelta=action==="receive"?totalMinor:-(totalMinor-paidMinor);updates.push({type:"suppliers",id:String(po.supplierId),version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:Math.max(0,balance+outstandingDelta),creditBalanceMinor:Number(supplier.creditBalanceMinor||0)+(action==="return"?paidMinor:0)}});
-          updates.push({type:"purchaseOrders",id:purchaseOrderId,version:Number(poRow.version),data:{...po,status:action==="receive"?"RECEIVED":"RETURNED",...(action==="receive"?{receivedAt:new Date().toISOString()}:{}),updatedAt:new Date().toISOString()}});
+          const balance=Number(supplier.outstandingBalanceMinor || 0),totalMinor=Number(po.totalMinor || 0),creditBalance=Number(supplier.creditBalanceMinor || 0);
+          if (!Number.isSafeInteger(balance) || balance<0 || !Number.isSafeInteger(totalMinor) || totalMinor<0 || !Number.isSafeInteger(creditBalance) || creditBalance<0) return respond(request,env,{error:"Supplier balance, credit or purchase total is invalid."},409);
+          const paidMinor=Number(po.paidMinor || 0);if(!Number.isSafeInteger(paidMinor)||paidMinor<0||paidMinor>totalMinor)return respond(request,env,{error:"Purchase payment allocation is invalid."},409);
+          const creditAppliedMinor=action==="receive"?Math.min(totalMinor-paidMinor,creditBalance):0;
+          const nextCreditBalance=action==="receive"?creditBalance-creditAppliedMinor:creditBalance+paidMinor;
+          const outstandingDelta=action==="receive"?totalMinor-creditAppliedMinor:-(totalMinor-paidMinor);
+          const nextOutstanding=Math.max(0,balance+outstandingDelta);
+          updates.push({type:"suppliers",id:String(po.supplierId),version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:nextOutstanding,creditBalanceMinor:nextCreditBalance}});
+          updates.push({type:"purchaseOrders",id:purchaseOrderId,version:Number(poRow.version),data:{...po,paidMinor:paidMinor+creditAppliedMinor,status:action==="receive"?"RECEIVED":"RETURNED",...(action==="receive"?{receivedAt:new Date().toISOString(),creditAppliedMinor}:{}),updatedAt:new Date().toISOString()}});
           const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
           const whereSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
           const bindValues=updates.flatMap(update=>[`${update.type}:${update.id}`,JSON.stringify({...update.data,id:update.id,tenantId:actor.business_id})]);
@@ -1277,7 +1282,7 @@ const handleRequest = async (request, env) => {
           if (Number(results[0]?.meta?.changes || 0)!==updates.length || Number(results[1]?.meta?.changes || 0)!==movementRows.length || Number(results[2]?.meta?.changes || 0)!==universalMovementRows.length) {
             return respond(request,env,{error:"Purchase order or inventory changed concurrently. Refresh and retry."},409);
           }
-          return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length+universalMovementRows.length});
+          return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length+universalMovementRows.length,...(action==="receive"?{creditAppliedMinor}: {})});
         }
 
         if (request.method === "POST" && path === "/api/pos/staff") {
