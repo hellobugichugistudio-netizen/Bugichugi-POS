@@ -373,7 +373,7 @@ export function UniversalBusinessPage() {
             <button type="submit" disabled={saving || !businessName.trim()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-violet-600 dark:hover:bg-violet-700"><Save className="h-4 w-4" />{saving ? 'Saving…' : 'Save business setup'}</button>
           </section>
         </form>
-      ) : (
+      ) : panel === 'catalog' ? (
         <div className="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
           <form onSubmit={(event) => void handleAddItem(event)} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
             <div><h2 className="font-display text-lg font-bold">Add catalog item</h2><p className="mt-1 text-xs text-neutral-500">Create a product or service with a price and optional cost.</p></div>
