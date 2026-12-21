@@ -2639,6 +2639,33 @@ const handleRequest = async (request, env) => {
             return respond(request, env, { error: "A valid record ID and object data are required." }, 400);
           }
           const data = { ...body.data, id, tenantId: actor.business_id };
+          if (type === "bankStatementTransactions") {
+            const dateValue = String(data.transactionDate || "");
+            if (data.matchStatus !== "UNMATCHED" || data.matchedLedgerEntryId || data.matchedAt) {
+              return respond(request, env, { error: "Imported statement rows must start unmatched. Use the reconciliation endpoint to create matches." }, 400);
+            }
+            if (!data.accountId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(dateValue) ||
+                !Number.isSafeInteger(Number(data.amountMinor)) || Number(data.amountMinor) <= 0 ||
+                !["IN", "OUT"].includes(data.direction) ||
+                !String(data.importBatchId || "").trim() || String(data.importBatchId).length > 128) {
+              return respond(request, env, { error: "Statement rows require a valid account, ISO date, positive minor-unit amount, direction and import batch." }, 400);
+            }
+            const statementDate = Date.parse(dateValue + "T00:00:00Z");
+            if (!Number.isFinite(statementDate) || new Date(statementDate).toISOString().slice(0, 10) !== dateValue) {
+              return respond(request, env, { error: "Statement transaction date is invalid." }, 400);
+            }
+            const accountRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashAccounts' AND id=?")
+              .bind(actor.business_id, String(data.accountId)).first();
+            if (!accountRow) return respond(request, env, { error: "Statement account is not part of this workspace." }, 422);
+            let statementAccount = {};
+            try { statementAccount = JSON.parse(accountRow.data_json || "{}"); } catch { statementAccount = {}; }
+            if (statementAccount.isActive === false || !["BANK", "MOBILE_WALLET"].includes(String(statementAccount.accountType || "").toUpperCase())) {
+              return respond(request, env, { error: "Statement imports require an active bank or mobile wallet account." }, 422);
+            }
+            data.accountName = String(statementAccount.name || data.accountName || "").slice(0, 120);
+            data.description = String(data.description || "Bank statement transaction").slice(0, 500);
+            if (data.reference !== undefined) data.reference = String(data.reference).slice(0, 200);
+          }
           if (type === "userPreferences" && !canAccessUserPreference(actor,id,data)) return respond(request,env,{error:"User preferences may only be managed by their owner."},403);
           const dataJson = JSON.stringify(data);
           if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
@@ -2715,6 +2742,14 @@ const handleRequest = async (request, env) => {
             return respond(request, env, { error: "type, id and expectedVersion are required." }, 400);
           }
           if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (type === "bankStatementTransactions") {
+            const row = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type=? AND id=?")
+              .bind(actor.business_id, type, id).first();
+            let statement = {}; try { statement = JSON.parse(row?.data_json || "{}"); } catch { statement = {}; }
+            if (statement.matchStatus === "MATCHED" || statement.matchedLedgerEntryId) {
+              return respond(request, env, { error: "Matched statement transactions are immutable and cannot be deleted." }, 409);
+            }
+          }
           if (type === "userPreferences") {
             const existingPreference=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type=? AND id=?").bind(actor.business_id,type,id).first();
             let preference={}; try { preference=JSON.parse(existingPreference?.data_json || "{}"); } catch { preference={}; }
