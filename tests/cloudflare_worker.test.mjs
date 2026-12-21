@@ -1574,21 +1574,27 @@ test('cash accounts support opening balance, account-scoped expense and immutabl
     assert.equal(expense.status, 201, await expense.clone().text());
 
     const closing = await call(env, `/api/pos/cash-accounts/${accountId}/close`, { method: 'POST', ...auth, body: {
-      businessDate: new Date().toISOString().slice(0, 10), countedBalanceMinor: 75000, idempotencyKey: 'cash-day-close-001',
+      businessDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), countedBalanceMinor: 77000, idempotencyKey: 'cash-day-close-001',
     }});
     assert.equal(closing.status, 201, await closing.clone().text());
     const closeData = await closing.json();
     assert.equal(closeData.expectedBalanceMinor, 75000);
-    assert.equal(closeData.varianceMinor, 0);
+    assert.equal(closeData.countedBalanceMinor, 77000);
+    assert.equal(closeData.varianceMinor, 2000);
 
     const duplicate = await call(env, `/api/pos/cash-accounts/${accountId}/close`, { method: 'POST', ...auth, body: {
-      businessDate: new Date().toISOString().slice(0, 10), countedBalanceMinor: 75000, idempotencyKey: 'cash-day-close-002',
+      businessDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), countedBalanceMinor: 77000, idempotencyKey: 'cash-day-close-002',
     }});
     assert.equal(duplicate.status, 200);
     assert.equal((await duplicate.json()).duplicate, true);
 
     const ledger = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.accountId')=?").bind(owner.business.id, accountId).first();
-    assert.equal(Number(ledger.count), 2);
+    assert.equal(Number(ledger.count), 3);
+    const adjustment = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.sourceType')='cashClosings'").bind(owner.business.id).first();
+    assert.ok(adjustment);
+    assert.equal(JSON.parse(adjustment.data_json).entryType, 'CASH_RECONCILIATION');
+    assert.equal(JSON.parse(adjustment.data_json).direction, 'IN');
+    assert.equal(JSON.parse(adjustment.data_json).amountMinor, 2000);
   } finally {
     env.DB.close();
   }
