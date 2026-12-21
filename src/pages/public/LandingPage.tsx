@@ -15,9 +15,7 @@ import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
 import { HeroProductPreview, ProductShowcase } from '../../components/public/ProductShowcase';
 import {
-  AI_CAPABILITY_MODULES,
   BUSINESS_CHALLENGES,
-  COMMERCIAL_PREVIEW_PLANS,
   CORE_BENEFITS,
   FAQ_ITEMS,
   INDUSTRY_SOLUTIONS,
@@ -30,7 +28,7 @@ const HOME_JSON_LD = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   description:
-    'Offline-first Restaurant POS and business management platform by BUGICHUGI DIGITAL, with additional industry modules on the roadmap.',
+    'A flexible business management platform by BUGICHUGI DIGITAL for organizing business operations, products, services, and teams.',
   publisher: {
     '@type': 'Organization',
     name: 'BUGICHUGI DIGITAL (Bugichugi Studio)',
@@ -49,8 +47,8 @@ export function LandingPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="BUGICHUGI POS — Offline-First Business POS & Management Platform"
-        description="Business Never Stops. One Platform. Every Business. Offline-first Restaurant POS with recipe inventory and Kitchen Display workflows by BUGICHUGI DIGITAL. Additional industry modules are on the roadmap."
+        title="BUGICHUGI POS — Business Management Platform"
+        description="Manage your business from one flexible workspace. Organize business details, products, services, team access, customers, and operational records with BUGICHUGI POS."
         path="/"
         jsonLd={HOME_JSON_LD}
       />
@@ -67,7 +65,7 @@ export function LandingPage() {
                   BUGICHUGI DIGITAL PRESENTS
                 </p>
                 <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                  AI-Powered Solutions. Smarter Technology.
+                  Business Management · One Flexible Workspace
                 </p>
               </div>
 
@@ -79,7 +77,7 @@ export function LandingPage() {
               </h1>
 
               <p className="text-base sm:text-lg text-neutral-600 dark:text-neutral-300 leading-relaxed max-w-xl">
-                An offline-first business POS and operational management platform designed to unify billing, recipe-level inventory, kitchen workflows, customer ledgers, and upcoming AI intelligence—beginning with live Restaurant POS.
+                A flexible business management workspace to organize your business profile, products and services, team access, customer records, and day-to-day operations. Available workflows depend on the modules enabled for your workspace.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -100,7 +98,7 @@ export function LandingPage() {
 
               <div className="pt-5 border-t border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-neutral-600 dark:text-neutral-400">
                 <div>Works offline via IndexedDB</div>
-                <div>Restaurant POS current focus</div>
+                <div>For product and service businesses</div>
                 <div>BDT (৳) minor-unit ledger</div>
               </div>
             </div>
@@ -236,51 +234,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 5. AI-Powered Business Intelligence */}
-        <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div className="max-w-2xl space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  AI Intelligence Roadmap · Coming Soon
-                </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
-                  Don&apos;t Just Manage Your Business. Understand It.
-                </h2>
-                <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Our historical recipe-costing foundation is active in production today so future AI assistants evaluate real operational ledgers—never fabricated estimates.
-                </p>
-              </div>
-              <Link
-                to="/ai-intelligence"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA] whitespace-nowrap"
-              >
-                Explore AI Architecture
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {AI_CAPABILITY_MODULES.map((ai) => (
-                <div
-                  key={ai.id}
-                  className="p-5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-[#111113] flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono text-neutral-500">{ai.layer.split(' — ')[0]}</span>
-                      <span className="font-mono font-semibold text-[#6D28D9] dark:text-[#A78BFA]">{ai.status}</span>
-                    </div>
-                    <h3 className="font-display font-bold text-base text-neutral-950 dark:text-white">{ai.title}</h3>
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">{ai.summary}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 6. Industry Solutions (Asymmetric Grid honoring Current Focus vs Expansion Roadmap) */}
+        {/* Business Types & Flexible Workspaces */}
         <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -292,7 +246,7 @@ export function LandingPage() {
                   Built for Businesses of Every Kind.
                 </h2>
                 <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Restaurant &amp; Food Business is live today. Additional verticals extend the same tenant-isolated SaaS foundation on a transparent expansion schedule.
+                  Set up a workspace around your business category and choose whether you manage products, services, or both. Specialized workflows vary by business type and rollout stage.
                 </p>
               </div>
               <Link
@@ -306,7 +260,7 @@ export function LandingPage() {
 
             <div className="grid lg:grid-cols-12 gap-5">
               {INDUSTRY_SOLUTIONS.map((ind, idx) => {
-                const isLive = ind.status === 'Current Focus';
+                const isLive = false;
                 return (
                   <div
                     key={ind.slug}
@@ -409,12 +363,12 @@ export function LandingPage() {
                 {
                   step: '02',
                   title: 'Set Up Your Business',
-                  desc: 'Add your restaurant menu items, variations, recipes, tables, and BDT VAT settings.',
+                  desc: 'Add your business profile, choose products, services, or both, and organize your catalog.',
                 },
                 {
                   step: '03',
                   title: 'Start Selling & Growing',
-                  desc: 'Run dine-in and takeaway billing online or offline while syncing inventory and revenue cleanly.',
+                  desc: 'Invite your team and begin organizing your business in one workspace.',
                 },
               ].map((item) => (
                 <div key={item.step} className="p-6 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113] space-y-3">
@@ -427,77 +381,17 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 9. Pricing Preview (Commercial Preview — Honest non-checkout notice) */}
+        {/* 9. Start with a Trial */}
         <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div className="max-w-2xl space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  Transparent Pricing · Commercial Preview
-                </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
-                  Why Pay More to Manage Your Business?
-                </h2>
-                <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Proposed launch tiers designed for growing businesses in Bangladesh. Self-serve online billing checkout is not yet enabled—new accounts start inside a 14-day trial workspace.
-                </p>
-              </div>
-              <Link
-                to="/pricing"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA] whitespace-nowrap"
-              >
-                View All Plans &amp; Matrix
-                <ArrowRight className="w-4 h-4" />
-              </Link>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-8">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">Get Started</p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Start with a 14-Day Trial.</h2>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">Explore the workspace before making a commitment. Pricing and paid billing options will be published when they are finalized and activated.</p>
             </div>
-
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-5">
-              {COMMERCIAL_PREVIEW_PLANS.map((plan) => (
-                <div
-                  key={plan.id}
-                  className={`p-6 rounded-lg border flex flex-col justify-between gap-6 ${
-                    plan.highlighted
-                      ? 'border-neutral-950 dark:border-white bg-[#FAFAFA] dark:bg-[#111113]'
-                      : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#09090B]'
-                  }`}
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display font-bold text-lg text-neutral-950 dark:text-white">{plan.name}</h3>
-                      <span className="text-[11px] font-mono text-[#6D28D9] dark:text-[#A78BFA] font-semibold">
-                        {plan.statusLabel}
-                      </span>
-                    </div>
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400">{plan.targetAudience}</p>
-                    <div>
-                      <div className="font-display text-2xl font-bold font-mono tabular-nums text-neutral-950 dark:text-white">
-                        {plan.monthlyPriceLabel}
-                      </div>
-                      <div className="text-xs text-neutral-500 mt-0.5">{plan.monthlySubLabel}</div>
-                    </div>
-                    <ul className="space-y-2 text-xs text-neutral-700 dark:text-neutral-300 pt-2 border-t border-neutral-200 dark:border-neutral-800">
-                      {plan.features.slice(0, 4).map((feat) => (
-                        <li key={feat} className="flex items-start gap-2">
-                          <Check className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#A78BFA] shrink-0 mt-0.5" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <Link
-                    to="/pricing"
-                    className={`w-full text-center px-4 py-2.5 rounded-md text-xs font-semibold transition-colors ${
-                      plan.highlighted
-                        ? 'bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950'
-                        : 'border border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white hover:border-neutral-950 dark:hover:border-white'
-                    }`}
-                  >
-                    Compare Plan Details
-                  </Link>
-                </div>
-              ))}
-            </div>
+            <Link to="/auth/register" className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap">
+              Start Free Trial <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </section>
 
@@ -526,7 +420,7 @@ export function LandingPage() {
                 {
                   icon: ShieldCheck,
                   title: 'Tenant Isolation',
-                  desc: 'Tenant-scoped queries and role verification enforced at database rules alongside Google Authentication.',
+                  desc: 'Tenant-scoped access and server-side role verification alongside Google Sign-In.',
                 },
                 {
                   icon: Database,
