@@ -494,7 +494,7 @@ export function PosCounterPage() {
       setCart([]);
       setBillDiscountInput('0');
       setOrderNotes('');
-      setPayments([{ method: 'CASH', amountBdt: '', reference: '' }]);
+      setPayments([{ method: 'CASH', amountBdt: '', reference: '', accountId: cashAccounts.find((account) => account.accountType === 'CASH')?.id || '' }]);
       setActiveTableForPos(null);
       setReceiptMode('RECEIPT');
       setReceiptOrder(order);
