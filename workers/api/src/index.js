@@ -2127,6 +2127,57 @@ const handleRequest = async (request, env) => {
           });
         }
 
+        if (request.method === "POST" && path === "/api/pos/inventory/universal-adjust") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Only owners, admins or managers can adjust universal product stock." }, 403);
+          const body = await readJson(request);
+          const itemId = String(body?.itemId || "").trim();
+          const movementType = String(body?.movementType || "").toUpperCase();
+          const quantity = Number(body?.quantity);
+          const idempotencyKey = String(body?.idempotencyKey || "").trim();
+          const reason = String(body?.reason || movementType).trim().slice(0, 240);
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(itemId) || !["STOCK_IN","STOCK_OUT","ADJUSTMENT"].includes(movementType) || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000 || !/^[A-Za-z0-9_-]{8,128}$/.test(idempotencyKey)) {
+            return respond(request, env, { error: "A valid item, movement type, positive quantity and idempotency key are required." }, 400);
+          }
+          const prior = await env.DB.prepare("SELECT catalog_item_id,movement_type,quantity_delta,resulting_balance FROM universal_stock_movements WHERE business_id=? AND idempotency_key=?")
+            .bind(actor.business_id,idempotencyKey).first();
+          if (prior) {
+            const expectedDelta = movementType === "STOCK_OUT" ? -quantity : quantity;
+            if (prior.catalog_item_id !== itemId || prior.movement_type !== movementType || Number(prior.quantity_delta) !== expectedDelta) return respond(request,env,{error:"This idempotency key was already used for a different stock movement."},409);
+            return respond(request,env,{ok:true,deduplicated:true,currentStock:Number(prior.resulting_balance)});
+          }
+          const itemRow = await readBusinessRecord(env,actor.business_id,"catalogItems",itemId);
+          if (!itemRow) return respond(request,env,{error:"Universal catalog item not found."},404);
+          let item={}; try { item=JSON.parse(itemRow.data_json); } catch { return respond(request,env,{error:"Catalog item data is invalid."},500); }
+          if (item.kind !== "PRODUCT" || item.trackStock !== true) return respond(request,env,{error:"Only stock-tracked products can receive stock movements."},409);
+          const previousBalance=Number(item.currentStock);
+          if (!Number.isFinite(previousBalance) || previousBalance < 0) return respond(request,env,{error:"Stored product stock balance is invalid."},409);
+          const quantityDelta=movementType === "STOCK_OUT" ? -quantity : quantity;
+          const resultingBalance=Number((previousBalance+quantityDelta).toFixed(6));
+          if (resultingBalance < 0) return respond(request,env,{error:"Insufficient stock. Stock cannot become negative."},409);
+          const nextItem={...item,currentStock:resultingBalance};
+          const nextMirror=universalCatalogPosMirror(nextItem,actor.business_id);
+          const movementId=makeId(),auditId=makeId();
+          let results;
+          try {
+            results=await env.DB.batch([
+              env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type='catalogItems' AND id=? AND version=?")
+                .bind(JSON.stringify(nextItem),actor.business_id,itemId,Number(itemRow.version)),
+              env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type='products' AND id=? AND EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=? AND version=?)")
+                .bind(JSON.stringify(nextMirror),actor.business_id,itemId,actor.business_id,itemId,Number(itemRow.version)+1),
+              env.DB.prepare("INSERT INTO universal_stock_movements (id,business_id,catalog_item_id,movement_type,quantity_delta,previous_balance,resulting_balance,idempotency_key,reason,actor_user_id,actor_name) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=? AND version=?)")
+                .bind(movementId,actor.business_id,itemId,movementType,quantityDelta,previousBalance,resultingBalance,idempotencyKey,reason,actor.user_id,String(actor.display_name||actor.email).slice(0,120),actor.business_id,itemId,Number(itemRow.version)+1),
+              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'universal_inventory.adjusted','catalog_item',?,? WHERE EXISTS (SELECT 1 FROM universal_stock_movements WHERE business_id=? AND id=?)")
+                .bind(auditId,actor.business_id,actor.user_id,itemId,JSON.stringify({movementType,quantityDelta,previousBalance,resultingBalance,reason}),actor.business_id,movementId),
+            ]);
+          } catch (error) {
+            const message=String(error?.message||error);
+            if (message.includes("UNIQUE constraint failed")) return respond(request,env,{error:"Stock movement conflicts with an existing request. Refresh and retry."},409);
+            throw error;
+          }
+          if (Number(results[0]?.meta?.changes||0)!==1 || Number(results[1]?.meta?.changes||0)!==1 || Number(results[2]?.meta?.changes||0)!==1) return respond(request,env,{error:"Product stock changed concurrently. Refresh and retry."},409);
+          return respond(request,env,{ok:true,movementId,currentStock:resultingBalance});
+        }
+
         if (path === "/api/records" && request.method === "GET") {
           const type = String(url.searchParams.get("type") || "").trim();
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
@@ -2172,6 +2223,11 @@ const handleRequest = async (request, env) => {
             const mirror = universalCatalogPosMirror(data, actor.business_id);
             createStatements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,'products',?)")
               .bind(id, actor.business_id, JSON.stringify(mirror)));
+            const openingStock=Number(data.currentStock || 0);
+            if (data.kind === "PRODUCT" && data.trackStock === true && openingStock > 0) {
+              createStatements.push(env.DB.prepare("INSERT INTO universal_stock_movements (id,business_id,catalog_item_id,movement_type,quantity_delta,previous_balance,resulting_balance,idempotency_key,reason,actor_user_id,actor_name) VALUES (?,?,?,'OPENING',?,0,?,?, 'Opening stock',?,?)")
+                .bind(makeId(),actor.business_id,id,openingStock,openingStock,`OPENING-${id}`,actor.user_id,String(actor.display_name||actor.email).slice(0,120)));
+            }
           }
           createStatements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = ? AND id = ?)")
             .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type }), actor.business_id, type, id));
@@ -2196,6 +2252,9 @@ const handleRequest = async (request, env) => {
           if (Number(existing.version) !== expectedVersion) return respond(request, env, { error: "Record was changed by another request. Refresh before saving." }, 409);
           let previous = {};
           try { previous = JSON.parse(existing.data_json); } catch { return respond(request, env, { error: "Stored record is invalid." }, 500); }
+          if (type === "catalogItems" && Object.hasOwn(body.data,"currentStock") && previous.kind === "PRODUCT" && previous.trackStock === true && Number(body.data.currentStock) !== Number(previous.currentStock)) {
+            return respond(request,env,{error:"Stock balances can only be changed through the inventory movement endpoint."},409);
+          }
           const data = request.method === "PATCH" ? { ...previous, ...body.data } : { ...body.data };
           data.id = id;
           data.tenantId = actor.business_id;
