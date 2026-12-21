@@ -19,6 +19,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0011_universal_stock_ledger.sql', import.meta.url),
   new URL('../workers/api/migrations/0012_supplier_payment_idempotency.sql', import.meta.url),
   new URL('../workers/api/migrations/0013_cash_ledger_accounting.sql', import.meta.url),
+  new URL('../workers/api/migrations/0014_cash_accounts_daily_closing.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -1549,6 +1550,45 @@ test('purchase returns create supplier credit that is automatically reconciled a
   }
 });
 
+
+
+test('cash accounts support opening balance, account-scoped expense and immutable daily closing', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'cash-close-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const created = await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: {
+      name: 'Main Cash Drawer', accountType: 'CASH', openingBalanceMinor: 100000, idempotencyKey: 'cash-account-open-001',
+    }});
+    assert.equal(created.status, 201, await created.clone().text());
+    const { id: accountId } = await created.json();
+
+    const expense = await call(env, '/api/pos/expenses', { method: 'POST', ...auth, body: {
+      title: 'Daily supplies', category: 'OPERATING', amountMinor: 25000, method: 'CASH',
+      accountId, idempotencyKey: 'cash-account-expense-001',
+    }});
+    assert.equal(expense.status, 201, await expense.clone().text());
+
+    const closing = await call(env, `/api/pos/cash-accounts/${accountId}/close`, { method: 'POST', ...auth, body: {
+      businessDate: new Date().toISOString().slice(0, 10), countedBalanceMinor: 75000, idempotencyKey: 'cash-day-close-001',
+    }});
+    assert.equal(closing.status, 201, await closing.clone().text());
+    const closeData = await closing.json();
+    assert.equal(closeData.expectedBalanceMinor, 75000);
+    assert.equal(closeData.varianceMinor, 0);
+
+    const duplicate = await call(env, `/api/pos/cash-accounts/${accountId}/close`, { method: 'POST', ...auth, body: {
+      businessDate: new Date().toISOString().slice(0, 10), countedBalanceMinor: 75000, idempotencyKey: 'cash-day-close-002',
+    }});
+    assert.equal(duplicate.status, 200);
+    assert.equal((await duplicate.json()).duplicate, true);
+
+    const ledger = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.accountId')=?").bind(owner.business.id, accountId).first();
+    assert.equal(Number(ledger.count), 2);
+  } finally {
+    env.DB.close();
+  }
+});
 
 test('expense posting creates one tenant-scoped cash ledger entry atomically', async () => {
   const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
