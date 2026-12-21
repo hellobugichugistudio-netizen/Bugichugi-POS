@@ -1112,7 +1112,7 @@ const handleRequest = async (request, env) => {
           const balance=Number(supplier.outstandingBalanceMinor || 0);
           if (!Number.isSafeInteger(balance)||balance<0) return respond(request,env,{error:"Supplier balance is invalid."},409);
           if (amountMinor>balance) return respond(request,env,{error:"Payment exceeds the supplier's outstanding balance."},409);
-          const poRows=await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND json_extract(data_json,'$.supplierId')=? AND json_extract(data_json,'$.status')='RECEIVED' ORDER BY json_extract(data_json,'$.createdAt') ASC,id ASC").bind(actor.business_id,supplierPaymentMatch[1]).all();
+          const poRows=await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND json_extract(data_json,'$.supplierId')=? AND json_extract(data_json,'$.status')='RECEIVED' ORDER BY json_extract(data_json,'$.createdAt') ASC,id ASC LIMIT 50").bind(actor.business_id,supplierPaymentMatch[1]).all();
           let remaining=amountMinor;const allocations=[],updates=[];
           for(const row of poRows.results || []) {
             if(remaining<=0)break;
