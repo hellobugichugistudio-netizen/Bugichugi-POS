@@ -340,21 +340,16 @@ export function DashboardPage() {
                 cta: 'Review Store Profile',
               },
               {
-                label: '2. Menu & Recipe BOMs',
-                done: products.length > 0 && hasLinkedRecipes,
+                label: '2. Product Catalog',
+                done: products.length > 0,
                 to: '/pos/menu',
-                cta:
-                  products.length > 0
-                    ? hasLinkedRecipes
-                      ? `${products.length} items · BOM ready`
-                      : `${products.length} items (link recipes)`
-                    : 'Add Menu Items',
+                cta: products.length > 0 ? `${products.length} items added` : 'Add Catalog Items',
               },
               {
-                label: '3. Dining Floor Tables',
-                done: tables.length > 0,
-                to: '/pos/tables',
-                cta: tables.length > 0 ? `${tables.length} tables active` : 'Configure Tables',
+                label: '3. Business Profile',
+                done: Boolean(tenant?.name),
+                to: '/pos/business',
+                cta: tenant?.name ? 'Review Business Setup' : 'Set Up Business',
               },
               {
                 label: '4. Team Staff Invites',
@@ -363,10 +358,10 @@ export function DashboardPage() {
                 cta: staff.length > 1 ? `${staff.length} team records` : 'Invite Staff',
               },
               {
-                label: '5. First Live / Offline Order',
+                label: '5. First Transaction',
                 done: orders.length > 0,
                 to: '/pos/counter',
-                cta: orders.length > 0 ? `${orders.length} orders synced` : 'Open POS Counter',
+                cta: orders.length > 0 ? `${orders.length} transactions recorded` : 'Open POS Counter',
               },
             ].map((step) => (
               <Link
@@ -396,12 +391,12 @@ export function DashboardPage() {
       {/* 8 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "Today's Sales", value: formatBDT(metrics.todaySalesMinor), sub: `${metrics.todayOrdersCount} orders today` },
-          { label: "Today's Orders", value: String(metrics.todayOrdersCount), sub: 'Dine-In, Takeaway & Delivery' },
-          { label: 'Monthly Revenue', value: formatBDT(metrics.monthlyRevenueMinor), sub: 'Last 30 days valid orders' },
+          { label: "Today's Recorded Sales", value: formatBDT(metrics.todaySalesMinor), sub: `${metrics.todayOrdersCount} transactions today` },
+          { label: "Today's Transactions", value: String(metrics.todayOrdersCount), sub: 'Recorded sales activity' },
+          { label: 'Monthly Sales', value: formatBDT(metrics.monthlyRevenueMinor), sub: 'Last 30 days recorded sales' },
           { label: 'Total Customers', value: String(metrics.totalCustomers), sub: 'Active CRM profiles' },
-          { label: 'Average Order Value', value: formatBDT(metrics.avgOrderValueMinor), sub: `Selected range (${dateRange.toLowerCase()})` },
-          { label: 'Pending Orders', value: String(metrics.pendingOrdersCount), sub: 'Active in Kitchen Display' },
+          { label: 'Average Transaction Value', value: formatBDT(metrics.avgOrderValueMinor), sub: `Selected range (${dateRange.toLowerCase()})` },
+          { label: 'Pending Orders', value: String(metrics.pendingOrdersCount), sub: 'Awaiting operational processing' },
           {
             label: 'Inventory Alerts',
             value: String(metrics.lowStockCount),
@@ -479,7 +474,7 @@ export function DashboardPage() {
         <div className="lg:col-span-5 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
           <div>
             <h2 className="font-display font-semibold text-base">Order Channel Mix</h2>
-            <p className="text-xs text-neutral-500">Dine-In vs Takeaway vs Delivery in selected range</p>
+            <p className="text-xs text-neutral-500">Transaction channel mix in selected range</p>
           </div>
           <HorizontalBreakdown rows={metrics.channelBreakdown} emptyLabel="No channel activity recorded yet." />
         </div>
@@ -487,7 +482,7 @@ export function DashboardPage() {
         <div className="lg:col-span-7 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
           <div>
             <h2 className="font-display font-semibold text-base">Hourly Order Volume (Today)</h2>
-            <p className="text-xs text-neutral-500">Peak dining traffic across 2-hour kitchen windows</p>
+            <p className="text-xs text-neutral-500">Hourly transaction volume</p>
           </div>
           <RevenueBarChart data={metrics.hourlyVolumeSeries} height={175} formatMode="COUNT" />
         </div>
