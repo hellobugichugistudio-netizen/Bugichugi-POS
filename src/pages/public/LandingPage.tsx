@@ -270,11 +270,7 @@ export function LandingPage() {
                       <div className="flex items-center justify-between gap-3 text-xs">
                         <span className="font-mono text-neutral-500">{ind.index}</span>
                         <span
-                          className={`font-mono font-semibold ${
-                            isLive
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-neutral-500 dark:text-neutral-400'
-                          }`}
+                          className="font-mono font-semibold text-neutral-500 dark:text-neutral-400"
                         >
                           Business fit
                         </span>
