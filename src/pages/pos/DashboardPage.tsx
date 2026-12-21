@@ -8,6 +8,7 @@ import { calculateFinancialReport } from '../../services/financialReports';
 import { formatBDT } from '../../utils/money';
 import { RevenueBarChart, HorizontalBreakdown } from '../../components/ui/Charts';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
+import { BusinessTemplateStatusCard } from '../../components/dashboard/BusinessTemplateStatusCard';
 import type { PosOrder } from '../../types/domain';
 
 export function DashboardPage() {
@@ -254,6 +255,8 @@ export function DashboardPage() {
           </button>
         </div>
       </div>
+
+      <BusinessTemplateStatusCard tenantId={tenant?.id} />
 
       {/* First-Run Workspace Setup Checklist (Real Empty/New Workspaces) */}
       {showOnboardingChecklist && (
