@@ -18,6 +18,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0010_order_history_pagination.sql', import.meta.url),
   new URL('../workers/api/migrations/0011_universal_stock_ledger.sql', import.meta.url),
   new URL('../workers/api/migrations/0012_supplier_payment_idempotency.sql', import.meta.url),
+  new URL('../workers/api/migrations/0013_cash_ledger_accounting.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -1534,6 +1535,35 @@ test('purchase returns create supplier credit that is automatically reconciled a
     const secondPO = JSON.parse(poRow.data_json);
     assert.equal(secondPO.paidMinor, 600);
     assert.equal(secondPO.creditAppliedMinor, 600);
+  } finally {
+    env.DB.close();
+  }
+});
+
+
+test('expense posting and supplier payments create one tenant-scoped cash ledger entry atomically', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'cash-ledger-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const expenseBody = { title: 'Shop rent', category: 'RENT', amountMinor: 125000, method: 'BANK_TRANSFER', idempotencyKey: 'rent-expense-2026-001' };
+    const first = await call(env, '/api/pos/expenses', { method: 'POST', ...auth, body: expenseBody });
+    assert.equal(first.status, 201, await first.clone().text());
+    const duplicate = await call(env, '/api/pos/expenses', { method: 'POST', ...auth, body: expenseBody });
+    assert.equal(duplicate.status, 200, await duplicate.clone().text());
+    assert.equal((await duplicate.json()).duplicate, true);
+    const ledgerRows = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashLedger'").bind(owner.business.id).all();
+    assert.equal(ledgerRows.results.length, 1);
+    const entry = JSON.parse(ledgerRows.results[0].data_json);
+    assert.equal(entry.entryType, 'EXPENSE');
+    assert.equal(entry.direction, 'OUT');
+    assert.equal(entry.amountMinor, 125000);
+    assert.equal(entry.method, 'BANK_TRANSFER');
+    assert.equal(entry.sourceType, 'expenses');
+
+    const other = await createAccount(env, 'cash-ledger-other@example.com');
+    const crossTenant = await call(env, '/api/records', { method: 'GET', token: other.token, businessId: other.business.id, path: '/api/records?type=cashLedger' });
+    assert.notEqual(crossTenant.status, 200);
   } finally {
     env.DB.close();
   }
