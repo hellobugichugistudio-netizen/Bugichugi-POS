@@ -149,7 +149,6 @@ export function PosCounterPage() {
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH');
   const [refundAccountId, setRefundAccountId] = useState('');
   const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
-  const eligibleRefundAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(refundMethod));
 
   const [refundSubmitting, setRefundSubmitting] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
@@ -182,6 +181,7 @@ export function PosCounterPage() {
     method === 'CASH' ? 'CASH' : method === 'BKASH' || method === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
 
   const eligibleSettlementAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(settleMethod));
+  const eligibleRefundAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(refundMethod));
 
   useEffect(() => {
     if (cashAccounts.length === 0) return;
