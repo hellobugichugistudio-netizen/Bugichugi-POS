@@ -103,8 +103,8 @@ export function GuidedWalkthroughPage() {
     ]);
     setBannerNote(
       simulatedOnline
-        ? `${orderNum} (${formatBDT(totals.totalMinor)}, ${paymentMethod} Manual Record) queued to Kitchen Display & simulated Cloud sync.`
-        : `${orderNum} (${formatBDT(totals.totalMinor)}) saved in local IndexedDB simulation while offline.`
+        ? `${orderNum} (${formatBDT(totals.totalMinor)}, ${paymentMethod} Manual Record) added to the sample Kitchen Display and marked for simulated sync.`
+        : `${orderNum} (${formatBDT(totals.totalMinor)}) saved in this page's offline demonstration state.`
     );
     setCart({});
   };
@@ -124,7 +124,7 @@ export function GuidedWalkthroughPage() {
   const flushSampleQueue = () => {
     setSimulatedOnline(true);
     setSampleQueue((prev) => prev.map((q) => ({ ...q, synced: true })));
-    setBannerNote('All queued offline sample orders replayed deterministically using idempotency keys.');
+    setBannerNote('All sample queue items have been marked as replayed in this demonstration.');
   };
 
   const unsyncedCount = sampleQueue.filter((q) => !q.synced).length;
@@ -139,7 +139,7 @@ export function GuidedWalkthroughPage() {
             </Link>
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1 rounded-md">
               <Info className="w-3.5 h-3.5 shrink-0" />
-              Interactive Sample Preview — Read-Only Sample Data
+              Interactive Sample Preview — Illustrative POS Workflow
             </span>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
@@ -154,7 +154,7 @@ export function GuidedWalkthroughPage() {
               to="/demo#book-demo"
               className="hidden sm:inline-flex px-3.5 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-900 whitespace-nowrap"
             >
-              Book a Free Demo
+              Book a Demo
             </Link>
             <Link
               to="/auth/register"
@@ -171,13 +171,13 @@ export function GuidedWalkthroughPage() {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 dark:border-neutral-800 pb-6">
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-violet-700 dark:text-violet-400">
-              BUGICHUGI POS · Powered by BUGICHUGI DIGITAL · Interactive Sample Preview
+              BUGICHUGI POS · Developed by Bugichugi Studio · Interactive Sample Preview
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
               {SAMPLE_OUTLET.name}
             </h1>
             <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 max-w-2xl">
-              Explore how Counter billing (BDT paisa math + 5% VAT + 5% Service Charge), Kitchen Display progression, and IndexedDB Offline Queue operate without touching production tenant data.
+              This illustrative restaurant-style POS workflow demonstrates sample counter billing, kitchen order progression, and an offline queue. It uses sample data only and does not connect to a live business or production records.
             </p>
           </div>
 
@@ -271,7 +271,7 @@ export function GuidedWalkthroughPage() {
 
             <div className="lg:col-span-5 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display font-bold text-base">Sample Order Cart</h2>
+                <h2 className="font-display font-bold text-base">Sample POS Order</h2>
                 <div className="flex gap-1.5 text-xs">
                   {(['DINE_IN', 'TAKEAWAY'] as const).map((t) => (
                     <button
@@ -292,7 +292,7 @@ export function GuidedWalkthroughPage() {
 
               {cartLines.length === 0 ? (
                 <div className="py-8 text-center text-xs text-neutral-500 border border-dashed border-neutral-200 dark:border-neutral-800 rounded-lg">
-                  Select sample dishes on the left to test deterministic BDT calculations.
+                  Add sample items to test the example POS calculation flow.
                 </div>
               ) : (
                 <div className="divide-y divide-neutral-200 dark:divide-neutral-800 text-xs">
@@ -348,7 +348,7 @@ export function GuidedWalkthroughPage() {
 
               <div className="space-y-2">
                 <div className="text-[11px] font-medium text-neutral-500">
-                  Manual Counter Tender Record (bKash/Nagad/Card recorded for reconciliation)
+                  Sample payment method selection (no real payment is processed).
                 </div>
                 <div className="grid grid-cols-4 gap-1.5 text-xs">
                   {(['CASH', 'BKASH', 'NAGAD', 'CARD'] as const).map((m) => (
@@ -374,7 +374,7 @@ export function GuidedWalkthroughPage() {
                 onClick={handlePlaceSampleOrder}
                 className="w-full py-3 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-50"
               >
-                {simulatedOnline ? 'Place Sample Order & Send to KDS' : 'Save Sample Order Offline (IndexedDB)'}
+                {simulatedOnline ? 'Place Sample Order & Send to Kitchen Display' : 'Save Sample Order in Offline Demo Queue'}
               </button>
             </div>
           </div>
@@ -430,9 +430,9 @@ export function GuidedWalkthroughPage() {
           <div className="p-6 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-display font-bold text-base">Simulated Offline Idempotency Queue</h2>
+                <h2 className="font-display font-bold text-base">Illustrative Offline Queue</h2>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Toggle "Network: Offline Simulated" above, place a sample order on the Counter tab, then replay sync here.
+                  Switch the simulated network offline, place a sample order, then replay the sample queue here. This is a demonstration, not a live sync operation.
                 </p>
               </div>
               <button
