@@ -348,7 +348,11 @@ export interface UniversalBankStatementTransaction {
   reference?: string;
   importBatchId: string;
   importedAt: string;
-  matchStatus: 'UNMATCHED' | 'MATCHED';
+  matchStatus: 'UNMATCHED' | 'MATCHED' | 'RESOLVED';
+  resolution?: 'BANK_FEE' | 'IGNORED';
+  resolutionReason?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
   matchedLedgerEntryId?: string;
   matchedAt?: string;
 }
@@ -381,6 +385,21 @@ export async function matchUniversalBankStatementTransaction(input: {
       expectedVersion: input.transaction.version,
     }),
   });
+}
+
+export async function resolveUniversalBankStatementTransaction(input: {
+  tenantId: string;
+  transaction: UniversalBankStatementTransaction & { version: number };
+  resolution: 'BANK_FEE' | 'IGNORED';
+  reason: string;
+}): Promise<void> {
+  assertTenant(input.tenantId);
+  assertTenantOwnership(input.tenantId, input.transaction);
+  if (!['BANK_FEE', 'IGNORED'].includes(input.resolution) || input.reason.trim().length < 3 || input.reason.trim().length > 300) throw new Error('Choose a valid review outcome and enter a reason (3–300 characters).');
+  await apiRequest('/finance/bank-statement-resolutions', { method: 'POST', body: JSON.stringify({
+    statementTransactionId: input.transaction.id, expectedVersion: input.transaction.version,
+    resolution: input.resolution, reason: input.reason.trim(),
+  }) });
 }
 
 export interface UniversalRefundRecord {
