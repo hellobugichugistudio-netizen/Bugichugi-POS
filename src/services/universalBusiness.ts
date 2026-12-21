@@ -194,6 +194,7 @@ export interface UniversalSupplier {
   email?: string;
   address?: string;
   outstandingBalanceMinor: number;
+  creditBalanceMinor?: number;
 }
 
 export interface UniversalPurchaseOrderItem {
