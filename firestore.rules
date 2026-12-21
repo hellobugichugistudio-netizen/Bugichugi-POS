@@ -632,7 +632,7 @@ service cloud.firestore {
         && data.tenantId is string && data.tenantId.size() <= 128
         && data.ownerUid is string && data.ownerUid.size() <= 128
         && data.tenantName is string && data.tenantName.size() <= 160
-        && data.planId in ['starter', 'growth', 'professional', 'enterprise']
+        && data.planId in ['free', 'starter', 'growth', 'professional', 'enterprise']
         && data.billingCycle in ['MONTHLY', 'YEARLY']
         && data.amountMinor is number && data.amountMinor >= 0
         && data.status in ['TRIAL', 'PAID', 'PENDING', 'DUE']

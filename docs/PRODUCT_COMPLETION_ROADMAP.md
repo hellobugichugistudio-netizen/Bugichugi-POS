@@ -105,3 +105,10 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 3. Complete Retail + Grocery operational acceptance and fix workflow gaps.
 4. Run authenticated role/security/tenant/offline regression, including mobile and accessibility review.
 5. Reconcile live staging migration/Worker state, then request approval before any staging deployment requiring data or service changes.
+
+
+## 2026-12-21 — Cloudflare staging release and production isolation
+- Applied and verified staging D1 migrations `0012`–`0016`; exported D1 SQL before schema changes.
+- Deployed Worker version `31` (source commit `f34a6cce`) to the staging Worker at 100%; post-deploy auth, registration, D1 health, Pages proxy and CORS smoke checks passed.
+- Production Cloudflare Worker/D1 resources are not provisioned. Vercel remains on the Firebase backend until a separate production cutover is approved and accepted.
+- PR #34 must be merged only after its `main` conflicts are resolved and the Vercel deployment is explicitly skipped; Cloudflare preview success is not production acceptance.

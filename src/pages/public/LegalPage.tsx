@@ -25,17 +25,17 @@ const LEGAL_COPY: Record<
   privacy: {
     title: 'Privacy Policy',
     seoTitle: 'Privacy Policy — BUGICHUGI POS',
-    seoDescription: 'How BUGICHUGI POS handles business accounts, Google Authentication, Cloudflare D1 operational records, and local browser persistence.',
+    seoDescription: 'How BUGICHUGI POS handles business accounts, Google Authentication, Cloud Firestore operational records, and local browser persistence.',
     path: '/privacy',
     updated: '2026',
     sections: [
       {
         heading: '1. Information Processed',
-        body: 'When you sign in via verified Google Authentication and create a business workspace on BUGICHUGI POS, we store your business identity (business name, category, address, phone, owner contact email) and operational POS data (menus, orders, inventory, staff emails, and customer records) scoped strictly to your tenant ID.',
+        body: 'When you sign in via verified Google Authentication and create a business workspace on BUGICHUGI POS, we store your business identity (outlet name, address, phone, owner contact email) and operational POS data (menus, orders, inventory, staff emails, and customer records) scoped strictly to your tenant ID.',
       },
       {
         heading: '2. Local Browser Storage & Offline Sync',
-        body: 'To support uninterrupted billing during connectivity loss, BUGICHUGI POS stores menu catalogs and pending offline transactions inside your browser IndexedDB storage until synchronization completes with Cloudflare D1.',
+        body: 'To support uninterrupted billing during connectivity loss, BUGICHUGI POS stores menu catalogs and pending offline transactions inside your browser IndexedDB storage until synchronization completes with Cloud Firestore.',
       },
       {
         heading: '3. Inquiry Submissions',
@@ -46,38 +46,38 @@ const LEGAL_COPY: Record<
   terms: {
     title: 'Terms & Conditions',
     seoTitle: 'Terms & Conditions — BUGICHUGI POS',
-    seoDescription: 'Operational terms covering trial workspaces, available business tools, manual payment logging, and product capability boundaries for BUGICHUGI POS.',
+    seoDescription: 'Operational terms covering permanent free workspaces, proposed commercial pricing previews, manual payment logging, and roadmap disclosures for BUGICHUGI POS.',
     path: '/terms',
     updated: '2026',
     sections: [
       {
         heading: '1. Service Scope & Honest Capability Boundaries',
-        body: 'BUGICHUGI POS provides a flexible business workspace, product and service catalog, team access, and operational tools where enabled. Some specialized POS workflows are industry-specific and may not be available for every business type. The universal product/service catalog is currently managed separately from legacy POS counter and invoice workflows.',
+        body: 'BUGICHUGI POS provides live Restaurant POS functionality (counter billing, KDS, tables, recipe costing, and offline IndexedDB queuing). Vertical modules labeled Expansion Roadmap or Future Expansion, as well as AI capabilities labeled Coming Soon, are informational previews and are not guaranteed active features until officially launched.',
       },
       {
         heading: '2. Payment Settlement Verification',
         body: 'Counter tenders recorded as Cash, bKash, Nagad, Card, or Bank Transfer operate as manual reconciliation records unless dedicated merchant gateway integrations are explicitly configured and approved.',
       },
       {
-        heading: '3. Trial & Subscription Availability',
-        body: 'New signups currently begin with a 14-day trial workspace. Paid subscription plans and self-serve online billing are not currently activated. Any future prices and plan limits will be published after final approval.',
+        heading: '3. Commercial Preview Pricing',
+        body: 'Publicly listed commercial preview tiers (Starter, Grow, Growth+, Enterprise) represent proposed launch pricing and remain subject to final confirmation before live billing activation.',
       },
     ],
   },
   'data-protection': {
     title: 'Data Protection & Security',
     seoTitle: 'Data Protection — BUGICHUGI POS',
-    seoDescription: 'Tenant isolation, Cloudflare Worker authorization, role-based access control, and immutable cost snapshots inside BUGICHUGI POS.',
+    seoDescription: 'Tenant isolation, Firestore Security Rules, role-based access control, and immutable cost snapshots inside BUGICHUGI POS.',
     path: '/data-protection',
     updated: '2026',
     sections: [
       {
         heading: '1. Strict Tenant Isolation',
-        body: 'Business records are stored within workspace-scoped data boundaries. Cloudflare Worker endpoints authenticate requests and enforce server-side authorization checks for workspace membership and access.',
+        body: 'Every restaurant business operates inside a segregated tenant boundary in Cloud Firestore. Database Security Rules verify Firebase Authentication tokens and tenant membership before allowing read or write access.',
       },
       {
         heading: '2. Role-Based Access Control (RBAC)',
-        body: 'Workspace permissions separate Super Admin, Owner, Manager, Cashier, and Kitchen Staff privileges. Sensitive operations are guarded through server-side role checks; interface controls are not treated as the sole security boundary.',
+        body: 'Workspace permissions separate Super Admin, Owner, Manager, Cashier, and Kitchen Staff privileges. Sensitive financial settings and staff privilege assignments are guarded both in the interface and at Cloud Firestore Security Rule evaluation.',
       },
       {
         heading: '3. Accounting & Sync Integrity',

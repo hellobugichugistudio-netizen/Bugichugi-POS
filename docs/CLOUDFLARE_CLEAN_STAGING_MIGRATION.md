@@ -1,42 +1,35 @@
 # Cloudflare clean staging (migration)
 
-This branch starts a clean Cloudflare backend for Bugichugi POS. It does not import Firebase staging or production data.
-
 ## Resources
-- Cloudflare D1: `bugichugi-pos-clean-staging` (APAC)
-- Database ID: `3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`
 - Git branch: `migration/cloudflare-clean-staging`
+- Cloudflare Pages preview project: `bugichugi-pos-preview`
+- Preview branch allowlist: `migration/cloudflare-clean-staging`
+- Production Pages deployments: disabled
+- Staging Worker: `bugichugi-pos-clean-staging-api`
+- Staging D1: `bugichugi-pos-clean-staging` (`3a7a84eb-caad-4dbb-912e-37b1a5cb68dc`)
 
-## Scope
-- Keep the current Cloudflare Pages frontend.
-- Add one Cloudflare Worker API backed by this D1 database.
-- Keep browser offline data in IndexedDB.
-- Do not enable R2, paid Workers plans, Firebase Blaze, or production changes.
+## Environment isolation
+- Cloudflare Pages preview builds use the Cloudflare/D1 AuthContext and Pages Function `/api/*` proxy.
+- Vercel builds select the Firebase AuthContext/AuthPages compatibility modules by default (`VERCEL_ENV` is set by Vercel). The existing Firebase production backend remains the production path until a separately approved and acceptance-tested cutover.
+- The Vercel project is not deployed by this migration workflow. Do not infer production readiness from a passing Cloudflare preview.
+- The Cloudflare Pages project has `production_deployments_enabled=false`; only the authorized migration branch is allowlisted for preview builds.
+- Public registration remains disabled on the staging Worker.
 
-## Data model
-The initial schema keeps common tenant records in `business_records` to avoid creating a large table for every POS feature. Orders, payment ledger, users, memberships, sessions, sync idempotency, and audit events have dedicated tables.
+## Data safety
+- The clean D1 database was created separately and contains no imported Firebase production or staging business data.
+- D1 migrations `0001` through `0016` are applied on the staging database.
+- A D1 SQL export was completed before applying migrations `0012` through `0016`.
+- Firebase legacy files and data remain intact. No destructive migration or production Firebase mutation is part of this work.
 
-Financial amounts are stored as integer minor units (poisha for BDT). Client-supplied payment status must never be treated as verified.
+## Implemented staging backend scope
+- Tenant-scoped authentication and records, workspace membership, POS orders and payment settlement primitives.
+- Universal catalog and stock ledger, supplier purchase/payment records, expenses and cash ledger, cash accounts/daily closing, customer refunds, bank statement import/matching/review.
+- Role dashboards and business-template readiness are covered by regression tests.
+- The Worker is still not a claim that every business template or workflow is production-ready. Remaining roadmap items include partial/split bank matching, reconciliation period locks, a dedicated audit-review surface, authenticated end-to-end workspace acceptance, and further template-specific acceptance.
 
-## Frontend transport groundwork
-- Added `src/services/cloudflareTransport.ts` with isolated login/register/me/logout helpers and an `apiRequest` transport adapter. It is deliberately not registered in `AuthContext` yet because the existing login, onboarding, workspace and admin flows still depend on Firebase and the Worker does not implement their complete contracts.
-
-## Local Worker tests
-- Added `tests/cloudflare_worker.test.mjs` for health, disabled registration, unknown routes and CORS behavior.
-- Added `npm run test:worker` and a GitHub Actions workflow. The workflow has not yet reported a run; do not treat the tests as passed until CI executes successfully.
-
-## Worker endpoint
-- `https://bugichugi-pos-clean-staging-api.hello-bugichugistudio.workers.dev`
-- Public registration is disabled by default until the staging onboarding flow and abuse controls are ready. Set `ALLOW_PUBLIC_REGISTRATION=true` only after those controls are verified.
-- The current Worker is an initial API slice, not a complete POS backend. Orders, authoritative settlement, sync replay, public catalog, platform administration, and Firebase removal are not implemented yet.
-
-## Status
-- [x] Clean migration branch created
-- [x] Empty D1 database created
-- [x] Schema applied and verified
-- [x] Initial Worker API deployed (health, email/password auth endpoints, tenant-scoped records API); runtime smoke test and security hardening still pending
-- [ ] Frontend transport switched on staging branch (isolated client added; AuthContext still uses Firebase until full auth mapping is ready)
-- [ ] Existing POS feature regression tests pass
-- [ ] Preview deployed and smoke-tested
-
-Do not merge to `main` or change production until the staging acceptance tests pass.
+## Latest verified staging release
+- Worker version `31`, deployed at 100% to `bugichugi-pos-clean-staging-api`.
+- Source commit: `f34a6ccecff26be4be248977d28d5505f1f867f4`.
+- D1 migrations `0012`–`0016` applied and migration table/indexes verified.
+- Post-deploy smoke checks passed: Worker health/D1 binding, unauthenticated route protection, payment-settlement authentication, registration disabled, Pages `/api/health` proxy, and preview CORS.
+- The preview deployment is a staging environment only; no production Cloudflare Worker/D1 resources are provisioned in this account yet.

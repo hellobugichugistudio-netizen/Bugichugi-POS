@@ -4,14 +4,15 @@ import { ArrowRight, Check } from 'lucide-react';
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
+import { ProductShowcase } from '../../components/public/ProductShowcase';
 import { FEATURE_CATEGORIES } from '../../data/publicSiteData';
 
 export function FeaturesPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="Features — BUGICHUGI POS | Business Management Tools"
-        description="Explore business setup, product and service catalogs, team access, customer records, operational tools, and supported offline workflows in BUGICHUGI POS."
+        title="Features — BUGICHUGI POS | Business POS & Management"
+        description="Explore BUGICHUGI POS capabilities and check what is available now, supported for selected workflows, or still in development."
         path="/features"
       />
 
@@ -25,17 +26,17 @@ export function FeaturesPage() {
               Platform Capabilities
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight max-w-3xl [text-wrap:balance]">
-              Practical Tools to Organize Your Business.
+              Business Tools Designed to Work Better Together.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              Set up your business profile, organize products or services, manage team access, and use the operational tools enabled for your workspace. Some specialized workflows are business-specific and may require separate onboarding.
+              Explore the capabilities represented in BUGICHUGI POS. Availability varies by workflow: some features are available now, some apply only to supported setups, and others remain in development.
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               <Link
                 to="/auth/register"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors"
               >
-                Start 14-Day Trial
+                Get Started Free
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
@@ -48,7 +49,7 @@ export function FeaturesPage() {
           </div>
         </section>
 
-        {/* Core Platform Capabilities */}
+        {/* Six Feature Categories A-F */}
         <section className="py-16 sm:py-20 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid md:grid-cols-2 gap-6">
             {FEATURE_CATEGORIES.map((category) => (
@@ -64,6 +65,7 @@ export function FeaturesPage() {
                     <h2 className="font-display text-xl font-bold text-neutral-950 dark:text-white">
                       {category.title}
                     </h2>
+                    <p className="text-[11px] font-semibold text-[#6D28D9] dark:text-[#A78BFA]">{category.availability}</p>
                     <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400">{category.subtitle}</p>
                   </div>
                 </div>
@@ -81,6 +83,20 @@ export function FeaturesPage() {
           </div>
         </section>
 
+        {/* Visual UI Showcase */}
+        <section className="py-16 sm:py-20">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
+                Interface Walkthrough
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+                Inspect Workspace Screens Directly
+              </h2>
+            </div>
+            <ProductShowcase />
+          </div>
+        </section>
       </main>
 
       <PublicFooter />

@@ -6,17 +6,41 @@ import { MemoryRouter } from 'react-router-dom';
 import { LandingPage } from '../src/pages/public/LandingPage';
 import { PricingPage } from '../src/pages/public/PricingPage';
 import { SolutionsPage } from '../src/pages/public/SolutionsPage';
-import { RegisterBusinessPage } from '../src/pages/auth/AuthPages';
+import { RegisterBusinessPage } from '../src/pages/auth/AuthPages.firebase';
+import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
 import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
 import { NotFoundPage } from '../src/pages/public/NotFoundPage';
 import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage';
 import { FeaturesPage } from '../src/pages/public/FeaturesPage';
 import { ProductDemoPage } from '../src/pages/public/ProductDemoPage';
 import { LegalPage } from '../src/pages/public/LegalPage';
-import { LoginPage } from '../src/pages/auth/AuthPages';
+import { LoginPage } from '../src/pages/auth/AuthPages.firebase';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
 
 const mockApiRequest = vi.fn();
+
+vi.mock('../src/context/AuthContext.firebase', () => ({
+  useAuth: () => ({
+    user: null,
+    firebaseUser: null,
+    workspaces: [],
+    isSuperAdmin: false,
+    workspaceError: null,
+    hasClaimedAdmin: true,
+    backendConnected: true,
+    isAuthLoading: false,
+    isAuthReady: true,
+    signInWithGoogle: vi.fn(async () => ({ user: null, isSuperAdmin: false, workspacesCount: 0, needsOnboarding: false })),
+    retryWorkspaceSync: vi.fn(async () => {}),
+    logout: vi.fn(async () => {}),
+    publicProducts: DEFAULT_SAAS_PRODUCTS,
+    publicPlans: DEFAULT_SUBSCRIPTION_PLANS,
+    platformSettings: DEFAULT_PLATFORM_SETTINGS,
+    theme: 'light',
+    toggleTheme: vi.fn(),
+  }),
+}));
+
 
 vi.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({
@@ -40,9 +64,10 @@ vi.mock('../src/context/AuthContext', () => ({
   }),
 }));
 
-vi.mock('../src/services/api', () => ({
-  apiRequest: (...args: unknown[]) => mockApiRequest(...args),
-}));
+vi.mock('../src/services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/services/api')>();
+  return { ...actual, apiRequest: (...args: unknown[]) => mockApiRequest(...args) };
+});
 
 describe('Public BUGICHUGI POS Website', () => {
   beforeEach(() => {
@@ -53,72 +78,67 @@ describe('Public BUGICHUGI POS Website', () => {
     cleanup();
   });
 
-  it('renders LandingPage with universal business positioning and honest offline boundaries', () => {
+  it('renders LandingPage with updated business positioning, honest offline boundaries, and AI Coming Soon disclosure', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <LandingPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/A BUGICHUGI STUDIO PRODUCT/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Business Never Stops\./i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/One Platform\. Every Business\./i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/BUGICHUGI DIGITAL PRESENTS/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /One Platform\.Smarter Business\./i })).toBeInTheDocument();
+    expect(screen.getByText(/Start Free\. Upgrade Only When You Need More\./i)).toBeInTheDocument();
     expect(screen.getByText(/Your Business Doesn't Stop When the Internet Does\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Business Management · One Flexible Workspace/i)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /One Flexible Workspace\. Different Ways to Do Business\./i })).toBeInTheDocument();
-    expect(screen.queryByText(/Coming Soon/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Different Businesses\. One Platform in Progress\./i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Coming Soon/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/© 2026 BUGICHUGI POS\. All Rights Reserved\./i)).toBeInTheDocument();
   });
 
-  it('renders PricingPage with the currently available 14-day trial and no unapproved prices', () => {
-    render(
-      <MemoryRouter initialEntries={['/pricing']}>
-        <PricingPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByRole('heading', { name: /Explore Before You Commit\./i })).toBeInTheDocument();
-    expect(screen.getAllByText(/14-day trial workspace/i).length).toBeGreaterThan(0);
-    expect(screen.getByRole('link', { name: /Start Your Trial/i })).toHaveAttribute('href', '/auth/register');
-    expect(screen.queryByText(/৳499|৳999|Commercial Preview/i)).not.toBeInTheDocument();
+  it('renders PricingPage with free-to-start messaging and no unapproved public prices', () => {
+    render(<MemoryRouter initialEntries={['/pricing']}><PricingPage /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: /Why Pay More to Manage Your Business/i })).toBeInTheDocument();
+    expect(screen.getByText(/Start Free\. Upgrade Only When You Need More\./i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Get Started Free/i })).toHaveAttribute('href', '/auth/register');
+    expect(screen.queryByText('৳499')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳999')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳3,990')).not.toBeInTheDocument();
   });
 
-  it('renders SolutionsPage for multiple business types without a single-industry focus', () => {
-    render(
-      <MemoryRouter initialEntries={['/solutions']}>
-        <SolutionsPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByRole('heading', { name: /One Flexible Workspace\. Different Ways to Do Business\./i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Product-Based Businesses/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Service Businesses/i })).toBeInTheDocument();
-    expect(screen.queryByText(/Current Focus|Expansion Roadmap|Future Expansion/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/fully operational now/i)).not.toBeInTheDocument();
+  it('renders SolutionsPage with honest industry availability boundaries', () => {
+    render(<MemoryRouter initialEntries={['/solutions']}><SolutionsPage /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: /One Flexible Foundation\. Different Ways to Do Business/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Availability varies/i)).toHaveLength(4);
+    expect(screen.getByText(/not every industry workflow is fully integrated or available today/i)).toBeInTheDocument();
   });
 
-  it('keeps public workspace registration closed during Cloudflare staging acceptance', () => {
+  it('renders registration as a permanent free workspace without exposing conflicting paid plan prices', () => {
     render(
       <MemoryRouter initialEntries={['/auth/register']}>
         <RegisterBusinessPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('heading', { name: /Workspace registration is closed/i })).toBeInTheDocument();
-    expect(screen.getByText(/Public registration remains disabled while the Cloudflare staging migration is under acceptance testing/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Return to Sign In/i })).toHaveAttribute('href', '/auth/login');
-    expect(screen.queryByText('14-Day Trial Workspace')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Register Your Business/i })).toBeInTheDocument();
+    expect(screen.getByText('Permanent Free Workspace')).toBeInTheDocument();
+    expect(screen.getByText(/permanent free workspace with no trial countdown, expiry date, or payment required/i)).toBeInTheDocument();
+    expect(screen.queryByText(/14-Day Free Trial/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('৳499/mo')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳999/mo')).not.toBeInTheDocument();
+    expect(screen.queryByText('৳1,999/mo')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue with Google & Start Free/i })).toBeInTheDocument();
   });
 
-  it('keeps unavailable AI feature claims out of the public landing page', () => {
+  it('renders AiIntelligencePage with three roadmap layers and honest release notice', () => {
     render(
-      <MemoryRouter initialEntries={['/']}>
-        <LandingPage />
+      <MemoryRouter initialEntries={['/ai-intelligence']}>
+        <AiIntelligencePage />
       </MemoryRouter>
     );
 
-    expect(screen.queryByRole('link', { name: /AI Intelligence/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/AI roadmap|AI Coming Soon|AI Intelligence Roadmap/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Meet the Intelligence Behind Your Business\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Honest Release Notice:/i)).toBeInTheDocument();
+    expect(screen.getByText('Ask Your Business')).toBeInTheDocument();
+    expect(screen.getByText('AI Profit Intelligence')).toBeInTheDocument();
   });
 
   it('filters FAQ items and submits valid contact inquiry on SupportFaqPage', async () => {
@@ -179,8 +199,8 @@ describe('Public BUGICHUGI POS Website', () => {
         <FeaturesPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: /Practical Tools to Organize Your Business\./i })).toBeInTheDocument();
-    expect(screen.getAllByText(/^Category [A-E]$/)).toHaveLength(5);
+    expect(screen.getByRole('heading', { name: /Business Tools Designed to Work Better Together\./i })).toBeInTheDocument();
+    expect(screen.getAllByText(/^Category [A-F]$/)).toHaveLength(6);
 
     const menuToggle = screen.getByRole('button', { name: /Open navigation menu/i });
     fireEvent.click(menuToggle);
@@ -193,7 +213,7 @@ describe('Public BUGICHUGI POS Website', () => {
         <ProductDemoPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: /Explore the Workspace and Supported POS Workflows\./i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /See How Counter, Kitchen, and Offline Sync Work Together\./i })).toBeInTheDocument();
     expect(document.getElementById('book-demo')).not.toBeNull();
     demo.unmount();
 

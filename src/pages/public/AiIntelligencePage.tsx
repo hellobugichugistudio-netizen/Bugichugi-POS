@@ -34,8 +34,8 @@ export function AiIntelligencePage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="AI Intelligence Roadmap — BUGICHUGI POS | BUGICHUGI DIGITAL"
-        description="Meet the three-layer AI Intelligence roadmap behind BUGICHUGI POS: AI Assistant, AI Intelligence, and AI Automation built atop deterministic historical recipe costing."
+        title="AI-Powered Business Intelligence — BUGICHUGI POS"
+        description="Explore the AI-powered direction of BUGICHUGI POS. Conversational assistance, business insights and automation remain in development and will be released only when ready."
         path="/ai-intelligence"
       />
 
@@ -51,10 +51,10 @@ export function AiIntelligencePage() {
               Meet the Intelligence Behind Your Business.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              Most POS tools bolt generic chatbots on top of unreliable numbers. BUGICHUGI POS takes the opposite engineering path: we built deterministic historical recipe costing first, and are layering verified AI intelligence on top.
+              Our goal is to make business information easier to understand and act on. We are developing AI capabilities around reliable business records, with clear availability labels and human oversight.
             </p>
             <div className="p-4 rounded-md border border-neutral-300 dark:border-neutral-700 bg-[#FAFAFA] dark:bg-neutral-950 max-w-2xl text-xs sm:text-sm text-neutral-700 dark:text-neutral-300">
-              <strong className="text-neutral-950 dark:text-white">Honest Release Notice:</strong> Conversational AI, predictive stock forecasts, and automated business digests are currently marked <strong>Coming Soon / Roadmap</strong>. Live POS operations today already capture verified historical recipe cost snapshots for future AI analysis.
+              <strong className="text-neutral-950 dark:text-white">Honest Release Notice:</strong> Conversational AI, predictive stock forecasts, and automated business digests are currently marked <strong>Coming Soon / Roadmap</strong>. Existing product workflows provide a foundation for future AI analysis; the AI capabilities described here are not live yet.
             </div>
           </div>
         </section>

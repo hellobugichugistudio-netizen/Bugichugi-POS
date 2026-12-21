@@ -6,7 +6,7 @@ export type UserRole =
   | 'CASHIER'
   | 'KITCHEN_STAFF';
 
-export type SubscriptionPlanId = 'starter' | 'growth' | 'professional' | 'enterprise';
+export type SubscriptionPlanId = 'free' | 'starter' | 'growth' | 'professional' | 'enterprise';
 export type BillingCycle = 'MONTHLY' | 'YEARLY';
 export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED';
 

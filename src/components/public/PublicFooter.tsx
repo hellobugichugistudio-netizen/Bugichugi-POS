@@ -15,10 +15,10 @@ export function PublicFooter() {
           <div className="md:col-span-5 space-y-4">
             <BrandLogo showSubtext compact />
             <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-              Business Never Stops. One Platform. Every Business.
+              One Platform. Smarter Business.
             </p>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-sm">
-              A flexible business management workspace. Set up your business, organize products and services, and bring your team together.
+              A flexible business POS and management platform developed by BUGICHUGI DIGITAL. Start free, explore supported workflows and grow as more capabilities become available.
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <a
@@ -48,8 +48,9 @@ export function PublicFooter() {
             <ul className="space-y-2.5 text-sm text-neutral-700 dark:text-neutral-300">
               <li><Link to="/" className="hover:text-neutral-950 dark:hover:text-white">Home</Link></li>
               <li><Link to="/features" className="hover:text-neutral-950 dark:hover:text-white">Features</Link></li>
-              <li><Link to="/solutions" className="hover:text-neutral-950 dark:hover:text-white">Business Solutions</Link></li>
-              <li><Link to="/pricing" className="hover:text-neutral-950 dark:hover:text-white">Free Trial</Link></li>
+              <li><Link to="/solutions" className="hover:text-neutral-950 dark:hover:text-white">Industry Solutions</Link></li>
+              <li><Link to="/ai-intelligence" className="hover:text-neutral-950 dark:hover:text-white">AI Intelligence</Link></li>
+              <li><Link to="/pricing" className="hover:text-neutral-950 dark:hover:text-white">Pricing</Link></li>
               <li><Link to="/demo" className="hover:text-neutral-950 dark:hover:text-white">Product Demo</Link></li>
             </ul>
           </div>
@@ -63,7 +64,7 @@ export function PublicFooter() {
               <li><Link to="/faq" className="hover:text-neutral-950 dark:hover:text-white">FAQ</Link></li>
               <li><Link to="/support" className="hover:text-neutral-950 dark:hover:text-white">Contact Support</Link></li>
               <li><Link to="/support#help-center" className="hover:text-neutral-950 dark:hover:text-white">Help Center</Link></li>
-              <li><Link to="/walkthrough" className="hover:text-neutral-950 dark:hover:text-white">POS Workflow Sample</Link></li>
+              <li><Link to="/walkthrough" className="hover:text-neutral-950 dark:hover:text-white">Interactive Preview</Link></li>
               <li><Link to="/auth/login" className="hover:text-neutral-950 dark:hover:text-white">Account Login</Link></li>
             </ul>
           </div>
@@ -84,7 +85,7 @@ export function PublicFooter() {
         <div className="pt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-neutral-500 dark:text-neutral-400">
           <div>© 2026 BUGICHUGI POS. All Rights Reserved.</div>
           <div>
-            Bugichugi POS is the first live owned SaaS product developed by Bugichugi Studio.
+            Powered by <span className="font-semibold text-neutral-800 dark:text-neutral-200">BUGICHUGI DIGITAL</span>. AI-Powered Solutions. Smarter Technology.
           </div>
         </div>
       </div>

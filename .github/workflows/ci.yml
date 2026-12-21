@@ -50,8 +50,11 @@ jobs:
       - name: Run Vitest component & route guard tests
         run: bun run test:vitest
 
-      - name: Run Vite production build
-        run: bun run build
+      - name: Run Cloudflare staging production build
+        run: VITE_POS_BACKEND=cloudflare bun run build
+
+      - name: Verify Firebase compatibility build for Vercel production
+        run: VITE_POS_BACKEND=firebase bun run build
 
   verify-functions-typecheck:
     name: Cloud Functions TypeScript Check

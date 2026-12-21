@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  Check,
   ChevronDown,
   ChevronUp,
   WifiOff,
@@ -13,12 +12,12 @@ import {
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
-
+import { HeroProductPreview, ProductShowcase } from '../../components/public/ProductShowcase';
 import {
+  AI_CAPABILITY_MODULES,
   BUSINESS_CHALLENGES,
   CORE_BENEFITS,
   FAQ_ITEMS,
-  INDUSTRY_SOLUTIONS,
 } from '../../data/publicSiteData';
 
 const HOME_JSON_LD = {
@@ -28,10 +27,10 @@ const HOME_JSON_LD = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   description:
-    'A flexible business management platform for organizing business operations, products, services, and teams.',
+    'A flexible business POS and management platform by BUGICHUGI DIGITAL, with AI capabilities in development and selected offline-first workflows.',
   publisher: {
     '@type': 'Organization',
-    name: 'Bugichugi Studio',
+    name: 'BUGICHUGI DIGITAL (Bugichugi Studio)',
   },
 };
 
@@ -42,8 +41,8 @@ export function LandingPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="BUGICHUGI POS — Business Management Platform"
-        description="Manage your business from one flexible workspace. Organize business details, products, services, team access, customers, and operational records with BUGICHUGI POS."
+        title="BUGICHUGI POS — One Platform. Smarter Business."
+        description="Manage your business smarter with BUGICHUGI POS. Start free with a flexible business POS and management workspace. AI capabilities are in development by BUGICHUGI DIGITAL."
         path="/"
         jsonLd={HOME_JSON_LD}
       />
@@ -57,22 +56,22 @@ export function LandingPage() {
             <div className="lg:col-span-6 min-w-0 space-y-6">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  A BUGICHUGI STUDIO PRODUCT
+                  BUGICHUGI DIGITAL PRESENTS
                 </p>
                 <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                  Business Management · One Flexible Workspace
+                  AI-Powered Solutions. Smarter Technology.
                 </p>
               </div>
 
               <h1 className="font-display font-bold tracking-tight text-neutral-950 dark:text-white leading-[1.06] text-[clamp(2.35rem,4.5vw,3.85rem)] [text-wrap:balance]">
-                Business Never Stops.
+                One Platform.
                 <span className="block text-neutral-500 dark:text-neutral-400 font-semibold mt-1 text-[clamp(1.5rem,2.6vw,2.25rem)]">
-                  One Platform. Every Business.
+                  Smarter Business.
                 </span>
               </h1>
 
               <p className="text-base sm:text-lg text-neutral-600 dark:text-neutral-300 leading-relaxed max-w-xl">
-                A flexible business management workspace to organize your business profile, products and services, team access, customer records, and day-to-day operations. Available workflows depend on the modules enabled for your workspace.
+                Manage supported sales, products, services and business records in one flexible workspace—with a free-to-start approach and a clear path to smarter, AI-assisted decisions.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -80,7 +79,7 @@ export function LandingPage() {
                   to="/auth/register"
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap"
                 >
-                  Start 14-Day Trial
+                  Start Free
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
@@ -92,32 +91,14 @@ export function LandingPage() {
               </div>
 
               <div className="pt-5 border-t border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-neutral-600 dark:text-neutral-400">
-                <div>Works offline via IndexedDB</div>
-                <div>For product and service businesses</div>
-                <div>BDT (৳) minor-unit ledger</div>
+                <div>Selected offline-first workflows</div>
+                <div>Flexible business workspace</div>
+                <div>AI capabilities in development</div>
               </div>
             </div>
 
             <div className="lg:col-span-6 min-w-0">
-              <div className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113] shadow-sm overflow-hidden">
-                <div className="flex items-center justify-between gap-3 border-b border-neutral-200 dark:border-neutral-800 px-5 py-4">
-                  <div><div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-violet-600 dark:text-violet-300">Workspace Preview</div><div className="mt-1 text-sm font-bold">Your Business</div></div>
-                  <span className="rounded-full border border-neutral-200 dark:border-neutral-700 px-2.5 py-1 text-[10px] text-neutral-500">Illustrative layout</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 p-4 sm:p-5">
-                  {[
-                    { label: 'Business Profile', value: 'Your details', detail: 'Name · Category · Currency' },
-                    { label: 'Product & Service Catalog', value: 'One flexible catalog', detail: 'Products · Services · Both' },
-                    { label: 'Team Workspace', value: 'Shared access', detail: 'Owners · Managers · Staff' },
-                    { label: 'Business Records', value: 'Organized activity', detail: 'Customers · Suppliers · Operations' },
-                  ].map((item) => <div key={item.label} className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950 p-4 space-y-2">
-                    <div className="text-[10px] font-medium text-neutral-500">{item.label}</div>
-                    <div className="text-sm font-bold text-neutral-950 dark:text-white">{item.value}</div>
-                    <div className="text-[10px] text-neutral-500">{item.detail}</div>
-                  </div>)}
-                </div>
-                <div className="border-t border-neutral-200 dark:border-neutral-800 px-5 py-3 text-[10px] text-neutral-500">A flexible workspace concept · available tools depend on enabled modules</div>
-              </div>
+              <HeroProductPreview />
             </div>
           </div>
         </section>
@@ -195,13 +176,13 @@ export function LandingPage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-12 items-start">
             <div className="lg:col-span-6 space-y-5">
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#A78BFA]">
-                Primary Operational Advantage
+                Selected Operational Advantage
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
                 Your Business Doesn&apos;t Stop When the Internet Does.
               </h2>
               <p className="text-sm sm:text-base text-neutral-300 leading-relaxed">
-                Eligible POS workflows can use locally cached workspace data and queue supported transactions during connectivity interruptions. Sync status remains visible, and cloud confirmation resumes when the connection returns.
+                Selected POS data and workflows are designed to remain usable during connectivity interruptions. Cloud-dependent actions, cross-device updates and payment verification still require a connection. Check sync status before assuming an offline action is complete across devices.
               </p>
               <div className="pt-2">
                 <Link
@@ -219,7 +200,7 @@ export function LandingPage() {
                 {
                   step: '01 · Offline Cache',
                   title: 'Local IndexedDB Persistence',
-                  desc: 'Supported catalog and workspace settings remain readable offline without page reload data loss.',
+                  desc: 'Catalog items, table layouts, and tenant rates remain readable offline without page reload data loss.',
                 },
                 {
                   step: '02 · Counter Continuity',
@@ -229,12 +210,12 @@ export function LandingPage() {
                 {
                   step: '03 · Honest Boundaries',
                   title: 'Transparent Sync Status',
-                  desc: 'Cloud settlement verification and cross-terminal sync wait cleanly until Cloudflare API connectivity returns.',
+                  desc: 'Cloud settlement verification and cross-terminal sync wait cleanly until Firestore connectivity returns.',
                 },
                 {
                   step: '04 · Atomic Replay',
                   title: 'Verified Reconciliation',
-                  desc: 'Queued transaction snapshots are validated server-side against active catalog versions when connectivity resumes.',
+                  desc: 'Offline snapshots are validated server-side against active catalog versions when connectivity resumes.',
                 },
               ].map((card) => (
                 <div key={card.step} className="p-5 rounded-lg border border-neutral-800 bg-neutral-900/70 space-y-2">
@@ -247,68 +228,94 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Business Types & Flexible Workspaces */}
-        <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950">
+        {/* 5. AI-Powered Business Intelligence */}
+        <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
               <div className="max-w-2xl space-y-3">
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  Multi-Industry Architecture
+                  AI-Powered Direction · Coming Soon
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
-                  One Flexible Workspace. Different Ways to Do Business.
+                  Don&apos;t Just Manage Your Business. Understand It.
                 </h2>
                 <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Set up a workspace around your business category and choose whether you manage products, services, or both. Specialized workflows vary by business type and rollout stage.
+                  Our historical recipe-costing foundation is active in production today so future AI assistants evaluate real operational ledgers—never fabricated estimates.
                 </p>
               </div>
               <Link
-                to="/solutions"
+                to="/ai-intelligence"
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA] whitespace-nowrap"
               >
-                View All Solutions
+                Explore AI Architecture
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
 
-            <div className="grid lg:grid-cols-12 gap-5">
-              {INDUSTRY_SOLUTIONS.map((ind, idx) => {
-                return (
-                  <div
-                    key={ind.slug}
-                    className={`p-6 rounded-lg border flex flex-col justify-between gap-5 ${
-                      idx === 0
-                        ? 'lg:col-span-6 border-neutral-950 dark:border-neutral-600 bg-white dark:bg-[#111113]'
-                        : idx === 1
-                          ? 'lg:col-span-6 border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113]'
-                          : 'lg:col-span-4 border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113]'
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-3 text-xs">
-                        <span className="font-mono text-neutral-500">{ind.index}</span>
-                        <span
-                          className="font-mono font-semibold text-neutral-500 dark:text-neutral-400"
-                        >
-                          Business fit
-                        </span>
-                      </div>
-                      <h3 className="font-display text-xl font-bold text-neutral-950 dark:text-white">{ind.name}</h3>
-                      <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">{ind.description}</p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {AI_CAPABILITY_MODULES.map((ai) => (
+                <div
+                  key={ai.id}
+                  className="p-5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-[#111113] flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono text-neutral-500">{ai.layer.split(' — ')[0]}</span>
+                      <span className="font-mono font-semibold text-[#6D28D9] dark:text-[#A78BFA]">{ai.status}</span>
                     </div>
-
-                    <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-neutral-700 dark:text-neutral-300">
-                      {ind.capabilities.slice(0, 3).map((cap) => (
-                        <span key={cap} className="inline-flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#A78BFA] shrink-0" />
-                          {cap}
-                        </span>
-                      ))}
-                    </div>
+                    <h3 className="font-display font-bold text-base text-neutral-950 dark:text-white">{ai.title}</h3>
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">{ai.summary}</p>
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
+          </div>
+        </section>
+
+        {/* 6. Business Types & Availability */}
+        <section className="py-16 sm:py-20 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">ONE FLEXIBLE FOUNDATION</p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Different Businesses. One Platform in Progress.</h2>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">BUGICHUGI POS is being developed for flexible business models. These examples describe intended direction—not a claim that every industry module is available today.</p>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {['Retail & Grocery', 'Restaurant & Food', 'Wholesale & Distribution', 'Service Businesses'].map((name) => (
+                <div key={name} className="p-5 border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111113]">
+                  <h3 className="font-display font-semibold">{name}</h3>
+                  <p className="text-xs text-neutral-500 mt-2">Industry-specific workflows: in development or subject to supported setup.</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 7. Product Experience Section */}
+        <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+              <div className="max-w-2xl space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
+                  Product Experience
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
+                  Powerful Tools. Simple Experience.
+                </h2>
+                <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
+                  Switch across active workspace views built around clean hierarchy, tabular BDT numbers, and fast counter ergonomics.
+                </p>
+              </div>
+              <Link
+                to="/demo"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA] whitespace-nowrap"
+              >
+                Open Product Demo
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <ProductShowcase />
           </div>
         </section>
 
@@ -328,7 +335,7 @@ export function LandingPage() {
                 to="/auth/register"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap self-start md:self-auto"
               >
-                Start 14-Day Trial
+                Start Free Today
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -343,12 +350,12 @@ export function LandingPage() {
                 {
                   step: '02',
                   title: 'Set Up Your Business',
-                  desc: 'Add your business profile, choose products, services, or both, and organize your catalog.',
+                  desc: 'Configure your business profile, supported products or services, and the settings available in your workspace.',
                 },
                 {
                   step: '03',
                   title: 'Start Selling & Growing',
-                  desc: 'Invite your team and begin organizing your business in one workspace.',
+                  desc: 'Start using the supported tools in your workspace and review sync status for any offline activity.',
                 },
               ].map((item) => (
                 <div key={item.step} className="p-6 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113] space-y-3">
@@ -361,17 +368,15 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 9. Start with a Trial */}
-        <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-8">
+        {/* 9. Free-to-Start Access */}
+        <section className="py-16 sm:py-20 border-b border-neutral-200 dark:border-neutral-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">Get Started</p>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Start with a 14-Day Trial.</h2>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">Explore the workspace before making a commitment. Pricing and paid billing options will be published when they are finalized and activated.</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">FREE TO GET STARTED</p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Start Free. Upgrade Only When You Need More.</h2>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">Explore the product with a free-start workspace. Paid plans, prices and usage limits will be communicated clearly before any upgrade applies.</p>
             </div>
-            <Link to="/auth/register" className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap">
-              Start Free Trial <ArrowRight className="w-4 h-4" />
-            </Link>
+            <Link to="/pricing" className="inline-flex items-center gap-2 px-5 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 transition-colors whitespace-nowrap">Explore Pricing <ArrowRight className="w-4 h-4" /></Link>
           </div>
         </section>
 
@@ -383,7 +388,7 @@ export function LandingPage() {
                 Architecture &amp; Governance
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
-                A Clear, Connected Workspace.
+                Built with Reliability in Mind.
               </h2>
               <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
                 Every workflow in BUGICHUGI POS prioritizes verified accounting math, explicit state handling, and tenant data boundaries.
@@ -399,8 +404,8 @@ export function LandingPage() {
                 },
                 {
                   icon: ShieldCheck,
-                  title: 'Tenant Isolation',
-                  desc: 'Tenant-scoped access and server-side role verification alongside Google Sign-In.',
+                  title: 'Firestore Rule Isolation',
+                  desc: 'Tenant-scoped queries and role verification enforced at database rules alongside Google Authentication.',
                 },
                 {
                   icon: Database,
@@ -409,7 +414,7 @@ export function LandingPage() {
                 },
                 {
                   icon: Layers,
-                  title: 'Developed by Bugichugi Studio',
+                  title: 'Built by BUGICHUGI DIGITAL',
                   desc: 'Designed for Bangladeshi operational realities with clear separation between live features and future modules.',
                 },
               ].map((item) => {
@@ -435,7 +440,7 @@ export function LandingPage() {
               </p>
               <h2 className="font-display text-3xl font-bold tracking-tight">Answers Without Guesswork.</h2>
               <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                Clear answers about business setup, supported tools, team access, and trial availability.
+                Straightforward explanations of what is live today, how offline queuing protects orders, and what remains on our expansion roadmap.
               </p>
               <Link
                 to="/faq"
@@ -484,7 +489,7 @@ export function LandingPage() {
               Your Business Deserves a Smarter Way to Grow.
             </h2>
             <p className="text-sm sm:text-base text-neutral-300 max-w-2xl mx-auto leading-relaxed">
-              Start a 14-day trial workspace for your business or schedule a guided product walkthrough with the Bugichugi Studio team.
+              Start with the tools available today. Upgrade only when you need more as the platform grows.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <Link

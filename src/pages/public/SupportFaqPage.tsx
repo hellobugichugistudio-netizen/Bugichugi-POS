@@ -12,12 +12,12 @@ const HELP_TOPICS = [
   {
     code: 'GUIDE 01',
     title: 'Creating Your Business Workspace',
-    summary: 'Sign in with Google, enter your Bangladesh business profile and VAT/service charge settings, and enter your 14-day trial workspace.',
+    summary: 'Sign in with Google, enter your Bangladesh business profile and VAT/service charge settings, and create your permanent free workspace.',
   },
   {
     code: 'GUIDE 02',
-    title: 'Setting Up Your Products & Services',
-    summary: 'Create product or service entries, organize categories, and add prices, units, optional costs, and custom details.',
+    title: 'Configuring Menus, Variations & Recipes',
+    summary: 'Add dishes with base prices, size variations, and exact ingredient unit quantities so inventory deducts automatically per sale.',
   },
   {
     code: 'GUIDE 03',
@@ -26,8 +26,8 @@ const HELP_TOPICS = [
   },
   {
     code: 'GUIDE 04',
-    title: 'Inviting Team Members',
-    summary: 'Create an invitation in Staff Management. Email delivery is not yet automated, so share the invite instructions separately; invitees must sign in with the same verified Google email.',
+    title: 'Inviting Cashiers, Managers & Kitchen Staff',
+    summary: 'Add team emails in Staff Management and instruct staff to sign in with their invited Google accounts for role-verified access.',
   },
 ];
 
@@ -64,7 +64,7 @@ export function SupportFaqPage() {
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
         title="FAQ & Support — BUGICHUGI POS | Help Center & Contact"
-        description="Answers about flexible business setup, product and service catalogs, team access, supported operational workflows, and trial availability."
+        description="Answers about BUGICHUGI POS current capabilities, free-to-start pricing direction, offline boundaries, AI development status and support."
         path="/faq"
         jsonLd={faqJsonLd}
       />
@@ -83,7 +83,7 @@ export function SupportFaqPage() {
                 Frequently Asked Questions &amp; Support
               </h1>
               <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl">
-                Search clear answers on offline sync, BDT minor-unit billing, security boundaries, and upcoming expansion modules.
+                Search clear answers about current product capabilities, free-to-start access, offline sync boundaries, security and features in development.
               </p>
             </div>
 
@@ -92,7 +92,7 @@ export function SupportFaqPage() {
               <input
                 type="search"
                 aria-label="Search FAQ questions"
-                placeholder="Search questions (e.g., business setup, products, staff, offline)..."
+                placeholder="Filter questions (e.g., offline, bKash, AI, pricing)..."
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -178,7 +178,7 @@ export function SupportFaqPage() {
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold">Contact Support</h2>
               <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                Need help configuring your workspace, verifying staff roles, or planning a multi-branch launch? Contact the Bugichugi Studio team.
+                Need help configuring your workspace, verifying staff roles, or planning a multi-branch launch? Reach BUGICHUGI DIGITAL directly.
               </p>
               <a
                 href={`mailto:${platformSettings.supportEmail}`}
@@ -189,7 +189,7 @@ export function SupportFaqPage() {
               </a>
               <div className="pt-2">
                 <Link to="/pricing" className="text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white underline">
-                  View Trial Information →
+                  Review Commercial Preview Pricing →
                 </Link>
               </div>
             </div>
@@ -197,7 +197,7 @@ export function SupportFaqPage() {
               <BookDemoContactForm
                 defaultTopic="Technical Support"
                 heading="Send a Support or Onboarding Message"
-                subheading="Include your workspace email and business name so our team can assist accurately."
+                subheading="Include your workspace email and a short description of your business requirements so our team can assist accurately."
               />
             </div>
           </div>
