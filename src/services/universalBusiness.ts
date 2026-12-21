@@ -13,7 +13,9 @@ type RecordType =
   | 'businessCategories'
   | 'catalogCategories'
   | 'catalogItems'
-  | 'customFieldDefinitions';
+  | 'customFieldDefinitions'
+  | 'suppliers'
+  | 'purchaseOrders';
 
 type Versioned<T> = T & { id: string; tenantId: string; version: number };
 
@@ -179,4 +181,74 @@ export async function saveCustomFieldDefinition(field: CustomFieldDefinition): P
 export async function listCustomFieldDefinitions(tenantId: string, entity: CustomFieldDefinition['entity']): Promise<CustomFieldDefinition[]> {
   return (await listRecords<CustomFieldDefinition>(tenantId, 'customFieldDefinitions'))
     .filter((item) => item.entity === entity && item.isActive);
+}
+
+
+export interface UniversalSupplier {
+  id: string;
+  tenantId: string;
+  name: string;
+  contactPerson?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  outstandingBalanceMinor: number;
+}
+
+export interface UniversalPurchaseOrderItem {
+  itemType: 'CATALOG_ITEM' | 'INGREDIENT';
+  catalogItemId?: string;
+  ingredientId?: string;
+  ingredientName: string;
+  unit: string;
+  quantity: number;
+  unitCostMinor: number;
+  totalMinor: number;
+}
+
+export interface UniversalPurchaseOrder {
+  id: string;
+  tenantId: string;
+  poNumber: string;
+  supplierId: string;
+  supplierName: string;
+  items: UniversalPurchaseOrderItem[];
+  totalMinor: number;
+  paidMinor: number;
+  status: 'ORDERED' | 'RECEIVED' | 'RETURNED';
+  createdAt: string;
+  receivedAt?: string;
+}
+
+export async function listUniversalSuppliers(tenantId: string): Promise<UniversalSupplier[]> {
+  return listRecords<UniversalSupplier>(tenantId, 'suppliers');
+}
+
+export async function listUniversalPurchaseOrders(tenantId: string): Promise<UniversalPurchaseOrder[]> {
+  return listRecords<UniversalPurchaseOrder>(tenantId, 'purchaseOrders');
+}
+
+export async function createUniversalSupplier(input: {
+  name: string; contactPerson?: string; phone?: string; email?: string; address?: string;
+}): Promise<void> {
+  if (!input.name.trim()) throw new Error('Supplier name is required.');
+  await apiRequest('/pos/suppliers', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function createUniversalPurchaseOrder(input: {
+  supplierId: string;
+  items: Array<{ catalogItemId: string; quantity: number; unitCostMinor: number }>;
+}): Promise<{ id: string; poNumber: string; totalMinor: number }> {
+  if (!input.supplierId || !input.items.length) throw new Error('Choose a supplier and at least one stock item.');
+  return apiRequest('/pos/purchase-orders', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function receiveUniversalPurchaseOrder(id: string): Promise<void> {
+  if (!id) throw new Error('Purchase order is required.');
+  await apiRequest(`/pos/purchase-orders/${encodeURIComponent(id)}/receive`, { method: 'POST' });
+}
+
+export async function returnUniversalPurchaseOrder(id: string): Promise<void> {
+  if (!id) throw new Error('Purchase order is required.');
+  await apiRequest(`/pos/purchase-orders/${encodeURIComponent(id)}/return`, { method: 'POST' });
 }
