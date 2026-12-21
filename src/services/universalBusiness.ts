@@ -16,7 +16,9 @@ type RecordType =
   | 'customFieldDefinitions'
   | 'suppliers'
   | 'purchaseOrders'
-  | 'supplierPayments';
+  | 'supplierPayments'
+  | 'expenses'
+  | 'cashLedger';
 
 type Versioned<T> = T & { id: string; tenantId: string; version: number };
 
