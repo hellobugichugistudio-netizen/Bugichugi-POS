@@ -58,3 +58,19 @@ test('template recommendations contain only registered capabilities', () => {
     }
   }
 });
+
+test('all business templates keep every planned capability unavailable', () => {
+  for (const templateId of Object.keys(BUSINESS_TEMPLATES) as BusinessTemplateId[]) {
+    const result = resolveBusinessTemplate(templateId);
+    const planned = result.template.recommendedCapabilities.filter(
+      (id) => BUSINESS_CAPABILITIES[id].readiness === 'planned',
+    );
+    for (const capabilityId of planned) {
+      assert.ok(result.unavailableCapabilities.includes(capabilityId), `${templateId} should mark ${capabilityId} as planned`);
+      assert.ok(!result.enabledCapabilities.includes(capabilityId), `${templateId} must not enable ${capabilityId}`);
+    }
+    for (const capabilityId of result.enabledCapabilities) {
+      assert.equal(BUSINESS_CAPABILITIES[capabilityId].readiness, 'available');
+    }
+  }
+});
