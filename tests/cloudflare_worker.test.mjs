@@ -1483,6 +1483,14 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
     const payment = await paid.json();
     assert.equal(payment.outstandingBalanceMinor, 300);
     assert.deepEqual(payment.allocations.map(item => item.amountMinor), [1000, 200]);
+    const ledger = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.sourceId')=?")
+      .bind(owner.business.id, payment.paymentId).first();
+    assert.ok(ledger);
+    const cashEntry = JSON.parse(ledger.data_json);
+    assert.equal(cashEntry.entryType, 'SUPPLIER_PAYMENT');
+    assert.equal(cashEntry.direction, 'OUT');
+    assert.equal(cashEntry.amountMinor, 1200);
+    assert.equal(cashEntry.sourceType, 'supplierPayments');
     const rows = await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id IN (?,?) ORDER BY json_extract(data_json,'$.createdAt') ASC,id ASC")
       .bind(owner.business.id, first.id, second.id).all();
     const amounts = new Map(rows.results.map(row => [row.id, JSON.parse(row.data_json).paidMinor]));
@@ -1541,7 +1549,7 @@ test('purchase returns create supplier credit that is automatically reconciled a
 });
 
 
-test('expense posting and supplier payments create one tenant-scoped cash ledger entry atomically', async () => {
+test('expense posting creates one tenant-scoped cash ledger entry atomically', async () => {
   const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
   try {
     const owner = await createAccount(env, 'cash-ledger-owner@example.com');
