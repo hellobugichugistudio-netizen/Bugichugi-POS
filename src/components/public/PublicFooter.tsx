@@ -18,7 +18,7 @@ export function PublicFooter() {
               Business Never Stops. One Platform. Every Business.
             </p>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-sm">
-              A flexible business management workspace developed under BUGICHUGI DIGITAL. Set up your business, organize products and services, and bring your team together.
+              A flexible business management workspace. Set up your business, organize products and services, and bring your team together.
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <a
@@ -84,7 +84,7 @@ export function PublicFooter() {
         <div className="pt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-neutral-500 dark:text-neutral-400">
           <div>© 2026 BUGICHUGI POS. All Rights Reserved.</div>
           <div>
-            Powered by <span className="font-semibold text-neutral-800 dark:text-neutral-200">BUGICHUGI DIGITAL</span>. AI-Powered Solutions. Smarter Technology.
+            Bugichugi POS is the first live owned SaaS product developed by Bugichugi Studio.
           </div>
         </div>
       </div>
