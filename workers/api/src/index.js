@@ -106,7 +106,7 @@ const makeToken = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(3
 
 const RECORD_TYPES = new Set([
   "categories", "products", "tables", "ingredients", "movements", "suppliers",
-  "purchaseOrders", "supplierPayments", "cashLedger", "customers", "staff", "expenses", "businessProfiles",
+  "purchaseOrders", "supplierPayments", "cashLedger", "cashAccounts", "cashClosings", "customers", "staff", "expenses", "businessProfiles",
   "businessCategories", "catalogCategories", "catalogItems", "customFieldDefinitions",
   "userPreferences", "discounts", "taxes",
 ]);
@@ -1101,6 +1101,10 @@ const handleRequest = async (request, env) => {
         if (supplierPaymentMatch && request.method === "POST") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Insufficient workspace permissions."},403);
           const body=await readJson(request),amountMinor=Number(body?.amountMinor),idempotencyKey=String(body?.idempotencyKey || "").trim(),method=String(body?.method || "CASH");
+          const accountId=String(body?.accountId||"").trim(),accountRow=await readBusinessRecord(env,actor.business_id,"cashAccounts",accountId);
+          if(!accountRow)return respond(request,env,{error:"Select a valid cash or bank account for this payment."},400);
+          let cashAccount={};try{cashAccount=JSON.parse(accountRow.data_json)}catch{return respond(request,env,{error:"Cash account data is invalid."},500);}
+          if(cashAccount.isActive!==true)return respond(request,env,{error:"Selected cash account is inactive."},409);
           if (!Number.isSafeInteger(amountMinor) || amountMinor<=0) return respond(request,env,{error:"A positive integer payment amount is required."},400);
           if (idempotencyKey.length<8 || idempotencyKey.length>120) return respond(request,env,{error:"A unique payment reference (8–120 characters) is required."},400);
           if (!["CASH","BANK_TRANSFER","MOBILE_BANKING","CARD","OTHER"].includes(method)) return respond(request,env,{error:"Payment method is invalid."},400);
@@ -1136,7 +1140,7 @@ const handleRequest = async (request, env) => {
               env.DB.prepare(`UPDATE business_records SET data_json=CASE record_type || ':' || id ${caseSql} END,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND (${whereSql}) AND (SELECT COUNT(*) FROM business_records WHERE business_id=? AND (${whereSql}))=?`).bind(...bindValues,actor.business_id,...whereValues,actor.business_id,...whereValues,updates.length),
               env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'supplierPayments',? WHERE changes()=?").bind(paymentId,actor.business_id,JSON.stringify(paymentData),updates.length),
               env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'supplier.payment.recorded','supplier',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND id=?)").bind(auditId,actor.business_id,actor.user_id,supplierPaymentMatch[1],JSON.stringify({amountMinor,allocations,idempotencyKey}),actor.business_id,paymentId),
-              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND id=?)").bind(cashLedgerId,actor.business_id,JSON.stringify({id:cashLedgerId,tenantId:actor.business_id,entryType:"SUPPLIER_PAYMENT",direction:"OUT",amountMinor,method,category:"SUPPLIER",description:"Payment to "+String(supplier.name||"Supplier"),reference:String(body.reference||"").slice(0,120),sourceType:"supplierPayments",sourceId:paymentId,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)}),actor.business_id,paymentId),
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND id=?)").bind(cashLedgerId,actor.business_id,JSON.stringify({id:cashLedgerId,tenantId:actor.business_id,entryType:"SUPPLIER_PAYMENT",direction:"OUT",amountMinor,method,accountId,category:"SUPPLIER",description:"Payment to "+String(supplier.name||"Supplier"),reference:String(body.reference||"").slice(0,120),sourceType:"supplierPayments",sourceId:paymentId,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)}),actor.business_id,paymentId),
             ]);
             if(Number(results[0]?.meta?.changes||0)!==updates.length||Number(results[1]?.meta?.changes||0)!==1||Number(results[3]?.meta?.changes||0)!==1)return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
           }catch(error){
@@ -1472,6 +1476,46 @@ const handleRequest = async (request, env) => {
           return respond(request, env, { ok: true });
         }
 
+        if (request.method === "POST" && path === "/api/pos/cash-accounts") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Insufficient workspace permissions."},403);
+          const body=await readJson(request),name=String(body?.name||"").trim(),accountType=String(body?.accountType||"CASH"),openingBalanceMinor=Number(body?.openingBalanceMinor||0),idempotencyKey=String(body?.idempotencyKey||"").trim();
+          if(!name||name.length>100||!["CASH","BANK","MOBILE_WALLET"].includes(accountType)||!Number.isSafeInteger(openingBalanceMinor)||openingBalanceMinor<0||idempotencyKey.length<8||idempotencyKey.length>120)return respond(request,env,{error:"Account name, type, non-negative opening balance and unique request reference are required."},400);
+          const existing=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='cashAccounts' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();
+          if(existing){let data={};try{data=JSON.parse(existing.data_json)}catch{}if(String(data.name)!==name||String(data.accountType)!==accountType||Number(data.openingBalanceMinor)!==openingBalanceMinor)return respond(request,env,{error:"Account reference was already used for different details."},409);return respond(request,env,{ok:true,duplicate:true,id:existing.id});}
+          const id=makeId(),now=new Date().toISOString(),ledgerId=makeId();
+          const account={id,tenantId:actor.business_id,name,accountType,openingBalanceMinor,isActive:true,idempotencyKey,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
+          const statements=[env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,'cashAccounts',?)").bind(id,actor.business_id,JSON.stringify(account))];
+          if(openingBalanceMinor>0)statements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='cashAccounts' AND id=?)").bind(ledgerId,actor.business_id,JSON.stringify({id:ledgerId,tenantId:actor.business_id,entryType:"OPENING_BALANCE",direction:"IN",amountMinor:openingBalanceMinor,method:accountType,category:"OPENING",description:"Opening balance · "+name,accountId:id,sourceType:"cashAccounts",sourceId:id,createdAt:now,createdBy:account.createdBy}),actor.business_id,id));
+          statements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'cash.account.created','cashAccount',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='cashAccounts' AND id=?)").bind(makeId(),actor.business_id,actor.user_id,id,JSON.stringify({accountType,openingBalanceMinor}),actor.business_id,id));
+          try{const results=await env.DB.batch(statements);if(Number(results[0]?.meta?.changes||0)!==1||(openingBalanceMinor>0&&Number(results[1]?.meta?.changes||0)!==1))return respond(request,env,{error:"Cash account could not be created atomically."},409);}
+          catch(error){if(String(error?.message||error).includes("UNIQUE constraint failed"))return respond(request,env,{error:"This account request or opening balance already exists."},409);throw error;}
+          return respond(request,env,{ok:true,id,version:1},201);
+        }
+
+        const cashCloseMatch=path.match(/^\\/api\\/pos\\/cash-accounts\\/([^/]+)\\/close$/);
+        if(cashCloseMatch&&request.method==="POST"){
+          if(!MANAGER_ROLES.has(String(actor.role).toLowerCase()))return respond(request,env,{error:"Insufficient workspace permissions."},403);
+          const body=await readJson(request),accountId=cashCloseMatch[1],businessDate=String(body?.businessDate||"").trim(),countedBalanceMinor=Number(body?.countedBalanceMinor),idempotencyKey=String(body?.idempotencyKey||"").trim();
+          if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(businessDate)||!Number.isSafeInteger(countedBalanceMinor)||countedBalanceMinor<0||idempotencyKey.length<8||idempotencyKey.length>120)return respond(request,env,{error:"A valid business date, non-negative counted balance and unique close reference are required."},400);
+          const accountRow=await readBusinessRecord(env,actor.business_id,"cashAccounts",accountId);if(!accountRow)return respond(request,env,{error:"Cash account not found."},404);
+          let account={};try{account=JSON.parse(accountRow.data_json)}catch{return respond(request,env,{error:"Cash account data is invalid."},500);}
+          if(account.isActive!==true)return respond(request,env,{error:"This cash account is inactive."},409);
+          const duplicate=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='cashClosings' AND json_extract(data_json,'$.accountId')=? AND json_extract(data_json,'$.businessDate')=?").bind(actor.business_id,accountId,businessDate).first();
+          if(duplicate){let saved={};try{saved=JSON.parse(duplicate.data_json)}catch{}return respond(request,env,{ok:true,duplicate:true,id:duplicate.id,expectedBalanceMinor:saved.expectedBalanceMinor,countedBalanceMinor:saved.countedBalanceMinor,varianceMinor:saved.varianceMinor});}
+          const rows=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.accountId')=? AND json_extract(data_json,'$.createdAt')<=?").bind(actor.business_id,accountId,businessDate+"T23:59:59.999Z").all();
+          let cashInMinor=0,cashOutMinor=0;
+          for(const row of rows.results||[]){let entry={};try{entry=JSON.parse(row.data_json)}catch{}if(entry.entryType==="OPENING_BALANCE")continue;const amount=Number(entry.amountMinor);if(!Number.isSafeInteger(amount)||amount<0)continue;if(entry.direction==="IN")cashInMinor+=amount;else if(entry.direction==="OUT")cashOutMinor+=amount;}
+          const expectedBalanceMinor=Number(account.openingBalanceMinor||0)+cashInMinor-cashOutMinor,varianceMinor=countedBalanceMinor-expectedBalanceMinor;
+          if(!Number.isSafeInteger(expectedBalanceMinor)||!Number.isSafeInteger(varianceMinor))return respond(request,env,{error:"Calculated balance exceeds safe currency limits."},409);
+          const id=makeId(),now=new Date().toISOString(),close={id,tenantId:actor.business_id,accountId,accountName:String(account.name),accountType:String(account.accountType),businessDate,openingBalanceMinor:Number(account.openingBalanceMinor||0),cashInMinor,cashOutMinor,expectedBalanceMinor,countedBalanceMinor,varianceMinor,idempotencyKey,closedAt:now,closedBy:String(actor.display_name||actor.email).slice(0,120)};
+          try{const result=await env.DB.batch([
+            env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,'cashClosings',?)").bind(id,actor.business_id,JSON.stringify(close)),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'cash.day.closed','cashClosing',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='cashClosings' AND id=?)").bind(makeId(),actor.business_id,actor.user_id,id,JSON.stringify({accountId,businessDate,expectedBalanceMinor,countedBalanceMinor,varianceMinor}),actor.business_id,id)
+          ]);if(Number(result[0]?.meta?.changes||0)!==1)return respond(request,env,{error:"Daily closing could not be saved."},409);}
+          catch(error){if(String(error?.message||error).includes("UNIQUE constraint failed"))return respond(request,env,{error:"This account has already been closed for that date."},409);throw error;}
+          return respond(request,env,{ok:true,id,expectedBalanceMinor,countedBalanceMinor,varianceMinor},201);
+        }
+
         if (request.method === "POST" && path === "/api/pos/expenses") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request), title = String(body?.title || "").trim(), amountMinor = Number(body?.amountMinor);
@@ -1481,9 +1525,13 @@ const handleRequest = async (request, env) => {
           if (!["CASH","BANK_TRANSFER","MOBILE_BANKING","CARD","OTHER"].includes(method)) return respond(request, env, { error: "Expense payment method is invalid." }, 400);
           const duplicate = await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id=? AND record_type='expenses' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();
           if (duplicate) { let saved={};try{saved=JSON.parse(duplicate.data_json);}catch{} if(Number(saved.amountMinor)!==amountMinor||String(saved.title)!==title)return respond(request,env,{error:"Expense reference was already used for a different expense."},409);return respond(request,env,{ok:true,duplicate:true,id:duplicate.id,version:duplicate.version}); }
+          const accountId=String(body?.accountId||"").trim(),accountRow=await readBusinessRecord(env,actor.business_id,"cashAccounts",accountId);
+          if(!accountRow)return respond(request,env,{error:"Select a valid cash or bank account before recording this expense."},400);
+          let account={};try{account=JSON.parse(accountRow.data_json)}catch{return respond(request,env,{error:"Cash account data is invalid."},500);}
+          if(account.isActive!==true)return respond(request,env,{error:"Selected cash account is inactive."},409);
           const id = makeId(), ledgerId = makeId(), now = new Date().toISOString();
-          const expenseData = { id, tenantId:actor.business_id, title, category:String(body.category || "OTHER").slice(0,40), amountMinor, method, idempotencyKey, notes:String(body.notes || "").slice(0,500), recordedBy:actor.display_name || actor.email, incurredAt:String(body.incurredAt || now), createdAt:now };
-          const ledgerData = { id:ledgerId,tenantId:actor.business_id,entryType:"EXPENSE",direction:"OUT",amountMinor,method,category:expenseData.category,description:title,sourceType:"expenses",sourceId:id,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120) };
+          const expenseData = { id, tenantId:actor.business_id, title, category:String(body.category || "OTHER").slice(0,40), amountMinor, method, accountId, idempotencyKey, notes:String(body.notes || "").slice(0,500), recordedBy:actor.display_name || actor.email, incurredAt:String(body.incurredAt || now), createdAt:now };
+          const ledgerData = { id:ledgerId,tenantId:actor.business_id,entryType:"EXPENSE",direction:"OUT",amountMinor,method,accountId,category:expenseData.category,description:title,sourceType:"expenses",sourceId:id,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120) };
           try {
             const results = await env.DB.batch([
               env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,'expenses',?)").bind(id,actor.business_id,JSON.stringify(expenseData)),
