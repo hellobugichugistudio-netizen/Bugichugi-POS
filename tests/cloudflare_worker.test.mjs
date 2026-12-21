@@ -566,7 +566,7 @@ test('order creation is server-priced, idempotent and atomic across stock and ta
     const orderBody = {
       clientUuid: 'offline-order-001', orderType: 'DINE_IN', tableId: table.id, guestCount: 2,
       items: [{ productId: product.id, quantity: 2, addonNames: [], itemDiscountMinor: 0 }],
-      payments: [{ method: 'CASH', amountMinor: 5000 }],
+      payments: [{ method: 'CASH', amountMinor: 5000, accountId: cashAccount.id }],
     };
     const created = await call(env, '/api/pos/orders', { method: 'POST', ...auth, body: orderBody });
     const createdText = await created.text();
@@ -608,6 +608,9 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
   try {
     const owner = await createAccount(env, 'payments-owner@example.com');
     const auth = { token: owner.token, businessId: owner.business.id };
+    const cashAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'POS Cash Drawer', accountType: 'CASH', openingBalanceMinor: 0, idempotencyKey: 'pos-cash-account-001' } })).json();
+    const walletAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Merchant Wallet', accountType: 'MOBILE_WALLET', openingBalanceMinor: 0, idempotencyKey: 'pos-wallet-account-001' } })).json();
+    const bankAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Settlement Bank', accountType: 'BANK', openingBalanceMinor: 0, idempotencyKey: 'pos-bank-account-001' } })).json();
     const category = await (await call(env, '/api/pos/categories', { method: 'POST', ...auth, body: { name: 'Meals' } })).json();
     const customer = await (await call(env, '/api/pos/customers', { method: 'POST', ...auth, body: { name: 'Loyal Customer' } })).json();
     const table = await (await call(env, '/api/pos/tables', { method: 'POST', ...auth, body: { tableNumber: 'P-01' } })).json();
@@ -622,7 +625,7 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
     const order = await orderResponse.json();
     const requestBody = {
       tenantId: owner.business.id, orderId: order.orderId, idempotencyKey: 'settle-key-001',
-      payments: [{ method: 'BKASH', amountMinor: 1000, reference: 'TX-001' }],
+      payments: [{ method: 'BKASH', amountMinor: 1000, reference: 'TX-001', accountId: walletAccount.id }],
     };
     const unverified = await call(env, '/api/payments/settle', { method: 'POST', ...auth, body: requestBody });
     assert.equal(unverified.status, 403);
@@ -637,13 +640,13 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
     const duplicate = await call(env, `/api/pos/orders/${order.orderId}/settle`, { method: 'POST', ...auth, body: { idempotencyKey: requestBody.idempotencyKey, payments: requestBody.payments } });
     assert.equal((await duplicate.json()).deduplicated, true);
     const conflict = await call(env, '/api/payments/settle', {
-      method: 'POST', ...auth, body: { ...requestBody, payments: [{ method: 'BKASH', amountMinor: 2000, reference: 'TX-002' }] },
+      method: 'POST', ...auth, body: { ...requestBody, payments: [{ method: 'BKASH', amountMinor: 2000, reference: 'TX-002', accountId: walletAccount.id }] },
     });
     assert.equal(conflict.status, 409);
 
     const overDigital = await call(env, '/api/payments/settle', {
       method: 'POST', ...auth,
-      body: { ...requestBody, idempotencyKey: 'settle-key-002', payments: [{ method: 'CARD', amountMinor: 5000 }] },
+      body: { ...requestBody, idempotencyKey: 'settle-key-002', payments: [{ method: 'CARD', amountMinor: 5000, accountId: bankAccount.id }] },
     });
     assert.equal(overDigital.status, 400);
 
@@ -663,6 +666,14 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
     assert.equal(ledgerData.payments[1].appliedMinor, 4500);
     assert.equal(ledgerData.payments[1].changeMinor, 500);
     assert.equal(ledgerData.payments[0].status, 'manual_recorded');
+    const cashCollections = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.entryType')='SALE_COLLECTION' ORDER BY created_at")
+      .bind(owner.business.id).all();
+    assert.equal(cashCollections.results.length, 2);
+    const collectionRows = cashCollections.results.map((row) => JSON.parse(row.data_json));
+    assert.deepEqual(collectionRows.map((entry) => entry.amountMinor).sort((a,b)=>a-b), [1000,4500]);
+    assert.ok(collectionRows.some((entry) => entry.accountId === walletAccount.id && entry.method === 'BKASH'));
+    assert.ok(collectionRows.some((entry) => entry.accountId === cashAccount.id && entry.method === 'CASH'));
+    assert.ok(collectionRows.every((entry) => entry.orderId === order.orderId));
 
     const tableRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='tables' AND id=?")
       .bind(owner.business.id,table.id).first();
