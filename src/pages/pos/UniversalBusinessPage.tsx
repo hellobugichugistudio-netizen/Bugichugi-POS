@@ -458,7 +458,7 @@ export function UniversalBusinessPage() {
               </div>)}</div>
               <button type="button" disabled={purchaseLines.length >= 100} onClick={() => setPurchaseLines((current) => [...current, { rowId: crypto.randomUUID(), itemId: '', quantity: '1', unitCost: '' }])} className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold disabled:opacity-50 dark:border-neutral-700">+ Add another item</button>
               <button type="submit" disabled={saving || !suppliers.length || !purchaseLines.length || purchaseLines.some((line) => !line.itemId || !line.quantity || !line.unitCost)} className="block w-full rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-violet-600">{saving ? 'Saving…' : 'Create purchase order'}</button>
-            </form>     </form>
+            </form>
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
             <form onSubmit={(event) => void handleSupplierPayment(event)} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
