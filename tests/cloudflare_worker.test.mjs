@@ -21,6 +21,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0013_cash_ledger_accounting.sql', import.meta.url),
   new URL('../workers/api/migrations/0014_cash_accounts_daily_closing.sql', import.meta.url),
   new URL('../workers/api/migrations/0015_customer_refund_reconciliation.sql', import.meta.url),
+  new URL('../workers/api/migrations/0016_bank_statement_match_uniqueness.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -213,6 +214,82 @@ test('record CRUD is tenant-scoped, role-checked and optimistic-versioned', asyn
     });
     assert.equal(remove.status, 200);
   } finally { env.DB.close(); }
+});
+
+test('bank statement matching validates tenant account amount direction date and prevents duplicate ledger links', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'bank-match-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const accountResponse = await call(env, '/api/pos/cash-accounts', {
+      method: 'POST', ...auth,
+      body: { name: 'Reconciliation Bank', accountType: 'BANK', openingBalanceMinor: 0, idempotencyKey: 'bank-match-account-001' },
+    });
+    assert.equal(accountResponse.status, 201, await accountResponse.clone().text());
+    const account = await accountResponse.json();
+    const today = new Date().toISOString().slice(0, 10);
+    const ledgerEntry = {
+      id: 'bank-ledger-entry-001', tenantId: owner.business.id, entryType: 'EXPENSE',
+      direction: 'OUT', amountMinor: 24500, accountId: account.id, method: 'BANK_TRANSFER',
+      category: 'OPERATING', description: 'Office supplies', sourceType: 'expenses',
+      sourceId: 'expense-source-001', createdAt: new Date().toISOString(),
+    };
+    const ledgerCreate = await call(env, '/api/records', {
+      method: 'POST', ...auth, body: { type: 'cashLedger', id: ledgerEntry.id, data: ledgerEntry },
+    });
+    assert.equal(ledgerCreate.status, 201, await ledgerCreate.clone().text());
+
+    const makeStatement = async (id, overrides = {}) => {
+      const statement = {
+        id, tenantId: owner.business.id, accountId: account.id, accountName: account.name,
+        transactionDate: today, description: 'Office supplies debit', amountMinor: 24500,
+        direction: 'OUT', importBatchId: 'bank-batch-001', importedAt: new Date().toISOString(),
+        matchStatus: 'UNMATCHED', ...overrides,
+      };
+      const response = await call(env, '/api/records', {
+        method: 'POST', ...auth, body: { type: 'bankStatementTransactions', id, data: statement },
+      });
+      assert.equal(response.status, 201, await response.clone().text());
+      return statement;
+    };
+
+    await makeStatement('bank-statement-001');
+    const matched = await call(env, '/api/finance/bank-statement-matches', {
+      method: 'POST', ...auth,
+      body: { statementTransactionId: 'bank-statement-001', ledgerEntryId: ledgerEntry.id, expectedVersion: 1 },
+    });
+    assert.equal(matched.status, 200, await matched.clone().text());
+    const matchedBody = await matched.json();
+    assert.equal(matchedBody.transaction.matchStatus, 'MATCHED');
+    assert.equal(matchedBody.transaction.matchedLedgerEntryId, ledgerEntry.id);
+    assert.equal(matchedBody.version, 2);
+
+    const secondStatement = { ...(await makeStatement('bank-statement-002')), id: 'bank-statement-002' };
+    const duplicate = await call(env, '/api/finance/bank-statement-matches', {
+      method: 'POST', ...auth,
+      body: { statementTransactionId: secondStatement.id, ledgerEntryId: ledgerEntry.id, expectedVersion: 1 },
+    });
+    assert.equal(duplicate.status, 409);
+
+    const genericUpdate = await call(env, '/api/records', {
+      method: 'PUT', ...auth,
+      body: { type: 'bankStatementTransactions', id: 'bank-statement-002', expectedVersion: 1, data: { matchStatus: 'MATCHED', matchedLedgerEntryId: ledgerEntry.id } },
+    });
+    assert.equal(genericUpdate.status, 405);
+
+    const mismatchStatement = await makeStatement('bank-statement-mismatch', { amountMinor: 24501 });
+    const mismatch = await call(env, '/api/finance/bank-statement-matches', {
+      method: 'POST', ...auth,
+      body: { statementTransactionId: mismatchStatement.id, ledgerEntryId: ledgerEntry.id, expectedVersion: 1 },
+    });
+    assert.equal(mismatch.status, 422);
+
+    const audit = await env.DB.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE business_id=? AND action='bank_statement.matched' AND entity_id='bank-statement-001'")
+      .bind(owner.business.id).first();
+    assert.equal(Number(audit.count), 1);
+  } finally {
+    env.DB.close();
+  }
 });
 
 test('universal catalog records are mirrored into the POS sales catalog atomically', async () => {
