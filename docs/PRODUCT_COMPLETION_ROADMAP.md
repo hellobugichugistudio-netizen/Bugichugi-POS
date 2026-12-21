@@ -40,13 +40,26 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 | Expenses, cashbook & accounts | IMPLEMENTED FOUNDATION | Verify expense and supplier payment cash-ledger atomicity; verify cash/bank/mobile account opening balances, transfers, daily close, variance and duplicate close. Do not call this a full double-entry general ledger. |
 | Customer refunds & returns | CODE IMPLEMENTED / STAGING VERIFY PENDING | Apply migration 0015 only after checking actual staging migration history; deploy staging Worker only after CI and explicit staging release decision; verify partial/full refund, returned stock, cash-ledger reversal and audit. |
 | Refund history & return register | CODE IMPLEMENTED | Authenticated list/filter/amount totals and return quantities; test refresh after refund, account filtering and permissions. |
-| Bank statement import & matching | SERVER-SIDE MATCH HARDENED / STAGING VERIFY PENDING | Dedicated manager-only match endpoint validates same-tenant statement/ledger, active bank or wallet account, exact amount/direction, date tolerance and optimistic version; audit event; unique partial index prevents ledger entry reuse; generic record updates blocked for match state; imported rows must be created unmatched and matched rows cannot be deleted. CSV partial-import recovery reloads persisted rows for safe retry. Remaining: partial/split allocations; unmatched resolution and review workflow; reconciliation period locks; audit review UI. Current UI provides possible bank-charge hints only (no automatic ledger posting) and filtered CSV export. |
+| Bank statement import & matching | SERVER-SIDE MATCH HARDENED / CSV IMPORT HARDENED / STAGING VERIFY PENDING | Dedicated manager-only match endpoint validates same-tenant statement/ledger, active bank or wallet account, exact amount/direction, date tolerance and optimistic version; audit event; unique partial index prevents ledger entry reuse; generic record updates blocked for match state; imported rows must be created unmatched and matched rows cannot be deleted. CSV partial-import recovery reloads persisted rows for safe retry. Remaining: partial/split allocations; unmatched resolution and review workflow; reconciliation period locks; audit review UI. Current UI provides possible bank-charge hints only (no automatic ledger posting) and filtered CSV export. |
 | Finance reports | PARTIAL | Reconcile sales collection, supplier payments, refunds, expenses, daily closing and bank statement against cash ledger; test date filters, account balances and export arithmetic. |
 | Offline-first & sync | PARTIAL | Browser reload/offline/reconnect/replay/conflict E2E; duplicate replay prevention; stale catalog and settlement recovery; failed queue retry and observability. |
 | Frontend migration | PARTIAL | Authenticated journey parity, responsive QA, accessibility, error boundaries, and no active Firebase runtime imports. Retain legacy Firebase files until approved rollback window ends. |
 | Cloudflare staging & Pages preview | PARTIAL | Confirm current Worker version and D1 migrations from live staging; deploy latest approved staging Worker/migrations only after checks; authenticated browser acceptance. |
 | Public product website & legal | PARTIAL | Verify product claims against actually available capabilities, pricing/plan gates, support/legal content and walkthrough accuracy. |
 | Security, audit & reliability | PARTIAL | Full tenant-isolation and role-negative suite, idempotency races, audit completeness, input limits, backup/restore drill, load/CPU/subrequest checks. |
+
+
+
+### Bank statement CSV hardening — 2026-12-21
+- Extracted CSV parsing into `src/utils/bankStatementCsv.ts` so parsing can be tested independently of the React page.
+- Added BOM removal; delimiter detection for comma, semicolon and tab; quoted fields and escaped quotes; CRLF handling; unclosed-quote and inconsistent-column rejection.
+- Enforced a strict 500-row ceiling in the parser itself (not only in the upload handler).
+- Validates real calendar dates for supported ISO/year-first and day-first formats; impossible dates are rejected rather than normalized.
+- Validates positive debit/credit values, rejects rows containing both debit and credit, requires both debit and credit headers when either is used, and rejects conflicting Amount vs Debit/Credit values.
+- Finance reconciliation UI now shows a separate Reviewed count and exposes review reason, reviewer ID and review timestamp for resolved statement rows.
+- New focused tests: `npx tsx --test tests/bank_statement_csv.test.ts` — 7/7 passed.
+- Local validation on this commit: `npm run lint` passed; `npm run build` passed; `npm run test:worker` passed (38/38); `npm test` passed (54 passed, 1 skipped). The skipped check is the live Firestore Rules Emulator integration, which requires the emulator/Java environment.
+- These are local branch checks only. No Worker deployment, Pages deployment, Vercel deployment, D1 migration, authenticated browser acceptance or production change was performed.
 
 ## Release gates
 
