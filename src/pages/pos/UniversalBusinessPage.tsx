@@ -14,6 +14,14 @@ import {
   saveUniversalCatalogItem,
   listCustomFieldDefinitions,
   saveCustomFieldDefinition,
+  listUniversalSuppliers,
+  listUniversalPurchaseOrders,
+  createUniversalSupplier,
+  createUniversalPurchaseOrder,
+  receiveUniversalPurchaseOrder,
+  returnUniversalPurchaseOrder,
+  type UniversalSupplier,
+  type UniversalPurchaseOrder,
 } from '../../services/universalBusiness';
 import { formatMinorCurrency, getCurrencyFractionDigits, toMinorCurrencyUnits } from '../../types/universalBusiness';
 import { BUSINESS_TEMPLATES } from '../../types/businessTemplates';
@@ -27,7 +35,7 @@ import type {
   CustomFieldType,
 } from '../../types/universalBusiness';
 
-type Panel = 'business' | 'catalog';
+type Panel = 'business' | 'catalog' | 'purchases';
 const inputClass = 'w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-3 text-sm outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-100 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:ring-violet-950';
 const labelClass = 'mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300';
 
@@ -123,17 +131,27 @@ export function UniversalBusinessPage() {
   const [trackStock, setTrackStock] = useState(false);
   const [stock, setStock] = useState('0');
   const [lowStockThreshold, setLowStockThreshold] = useState('5');
+  const [suppliers, setSuppliers] = useState<UniversalSupplier[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<UniversalPurchaseOrder[]>([]);
+  const [supplierName, setSupplierName] = useState('');
+  const [supplierPhone, setSupplierPhone] = useState('');
+  const [purchaseSupplierId, setPurchaseSupplierId] = useState('');
+  const [purchaseItemId, setPurchaseItemId] = useState('');
+  const [purchaseQuantity, setPurchaseQuantity] = useState('1');
+  const [purchaseUnitCost, setPurchaseUnitCost] = useState('');
 
   const refresh = useCallback(async () => {
     if (!user?.tenantId) return;
     setLoading(true);
     setError('');
     try {
-      const [savedProfile, savedCategories, savedItems, savedCustomFields] = await Promise.all([
+      const [savedProfile, savedCategories, savedItems, savedCustomFields, savedSuppliers, savedPurchaseOrders] = await Promise.all([
         getBusinessProfile(user.tenantId),
         listUniversalCatalogCategories(user.tenantId),
         listUniversalCatalogItems(user.tenantId),
         listCustomFieldDefinitions(user.tenantId, 'CATALOG_ITEM'),
+        listUniversalSuppliers(user.tenantId),
+        listUniversalPurchaseOrders(user.tenantId),
       ]);
       setProfile(savedProfile);
       if (savedProfile) {
@@ -149,12 +167,16 @@ export function UniversalBusinessPage() {
       setCategories(savedCategories);
       setItems(savedItems);
       setCustomFields(savedCustomFields);
+      setSuppliers(savedSuppliers);
+      setPurchaseOrders(savedPurchaseOrders);
+      if (!purchaseSupplierId && savedSuppliers[0]) setPurchaseSupplierId(savedSuppliers[0].id);
+      if (!purchaseItemId && savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)) setPurchaseItemId(savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)!.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load business data.');
     } finally {
       setLoading(false);
     }
-  }, [user?.tenantId]);
+  }, [user?.tenantId, purchaseSupplierId, purchaseItemId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -285,6 +307,7 @@ export function UniversalBusinessPage() {
       <div className="flex gap-2 border-b border-neutral-200 dark:border-neutral-800">
         <button type="button" onClick={() => { setPanel('business'); setError(''); setNotice(''); }} className={`border-b-2 px-3 py-3 text-sm font-semibold ${panel === 'business' ? 'border-violet-600 text-violet-700 dark:text-violet-300' : 'border-transparent text-neutral-500'}`}>Business setup</button>
         <button type="button" disabled={!profile} onClick={() => { setPanel('catalog'); setError(''); setNotice(''); }} className={`border-b-2 px-3 py-3 text-sm font-semibold ${panel === 'catalog' ? 'border-violet-600 text-violet-700 dark:text-violet-300' : 'border-transparent text-neutral-500'}`}>Universal catalog</button>
+        <button type="button" disabled={!profile} onClick={() => { setPanel('purchases'); setError(''); setNotice(''); }} className={`border-b-2 px-3 py-3 text-sm font-semibold ${panel === 'purchases' ? 'border-violet-600 text-violet-700 dark:text-violet-300' : 'border-transparent text-neutral-500'}`}>Suppliers & purchases</button>
       </div>
 
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">{error}</div>}
