@@ -316,7 +316,7 @@ export function LandingPage() {
                   Powerful Tools. Simple Experience.
                 </h2>
                 <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
-                  Switch across active workspace views built around clean hierarchy, tabular BDT numbers, and fast counter ergonomics.
+                  Explore the workspace interface and the operational tools available for your business.
                 </p>
               </div>
               <Link
@@ -403,7 +403,7 @@ export function LandingPage() {
                 Architecture &amp; Governance
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
-                Built with Reliability in Mind.
+                A Clear, Connected Workspace.
               </h2>
               <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
                 Every workflow in BUGICHUGI POS prioritizes verified accounting math, explicit state handling, and tenant data boundaries.
@@ -455,7 +455,7 @@ export function LandingPage() {
               </p>
               <h2 className="font-display text-3xl font-bold tracking-tight">Answers Without Guesswork.</h2>
               <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                Straightforward explanations of what is live today, how offline queuing protects orders, and what remains on our expansion roadmap.
+                Clear answers about business setup, supported tools, team access, and trial availability.
               </p>
               <Link
                 to="/faq"
@@ -504,7 +504,7 @@ export function LandingPage() {
               Your Business Deserves a Smarter Way to Grow.
             </h2>
             <p className="text-sm sm:text-base text-neutral-300 max-w-2xl mx-auto leading-relaxed">
-              Launch a 14-day free trial Restaurant POS workspace today or schedule a guided product walkthrough with the BUGICHUGI DIGITAL team.
+              Start a 14-day trial workspace for your business or schedule a guided product walkthrough with the BUGICHUGI DIGITAL team.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <Link
