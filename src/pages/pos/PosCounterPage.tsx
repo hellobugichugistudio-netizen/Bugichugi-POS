@@ -149,6 +149,7 @@ export function PosCounterPage() {
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH');
   const [refundAccountId, setRefundAccountId] = useState('');
   const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
+  const [refundReturnQuantities, setRefundReturnQuantities] = useState<Record<string, string>>({});
 
   const [refundSubmitting, setRefundSubmitting] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
@@ -182,6 +183,15 @@ export function PosCounterPage() {
 
   const eligibleSettlementAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(settleMethod));
   const eligibleRefundAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(refundMethod));
+  const refundStockLines = refundTarget ? refundTarget.items.reduce<Array<{ productId: string; name: string; quantity: number }>>((lines, item) => {
+    const product = products.find((candidate) => candidate.id === item.productId);
+    if (!product?.sourceUniversalCatalog || product.universalKind !== 'PRODUCT' || product.trackStock !== true) return lines;
+    const existing = lines.find((line) => line.productId === item.productId);
+    if (existing) existing.quantity += item.quantity;
+    else lines.push({ productId: item.productId, name: item.productName, quantity: item.quantity });
+    return lines;
+  }, []) : [];
+  const remainingRefundableMinor = Math.max(0, refundTarget ? refundTarget.paidMinor - (refundTarget.refundedMinor || 0) : 0);
 
   useEffect(() => {
     if (cashAccounts.length === 0) return;
@@ -521,7 +531,7 @@ export function PosCounterPage() {
     try {
       if (refundAction === 'REFUNDED') {
         const amountMinor = bdtToMinor(Number(refundAmountBdt) || 0);
-        const refundableMinor = Math.max(0, refundTarget.paidMinor);
+        const refundableMinor = Math.max(0, refundTarget.paidMinor - (refundTarget.refundedMinor || 0));
         if (amountMinor <= 0 || amountMinor > refundableMinor) {
           setFeedback({ type: 'error', text: `Refund must be greater than zero and no more than collected amount (${formatBDT(refundableMinor)}).` });
           return;
@@ -539,6 +549,7 @@ export function PosCounterPage() {
             accountId: refundAccountId,
             idempotencyKey: refundIdempotencyKey,
             reason: refundReason,
+            returnedItems: refundStockLines.map((line) => ({ productId: line.productId, quantity: Number(refundReturnQuantities[line.productId] || 0) })).filter((line) => line.quantity > 0),
           }),
         });
         setFeedback({ type: 'success', text: `Refund of ${formatBDT(amountMinor)} recorded for ${refundTarget.orderNumber}.` });
@@ -1300,7 +1311,8 @@ export function PosCounterPage() {
                             type="button"
                             onClick={() => {
                               setRefundAction('REFUNDED');
-                              setRefundAmountBdt(String((Math.max(0, o.paidMinor) / 100).toFixed(2)));
+                              setRefundAmountBdt(String((Math.max(0, o.paidMinor - (o.refundedMinor || 0)) / 100).toFixed(2)));
+                              setRefundReturnQuantities({});
                               setRefundMethod('CASH');
                               setRefundAccountId(cashAccounts.find((account) => account.accountType === 'CASH')?.id || '');
                               setRefundIdempotencyKey(`rfd_${o.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`);
@@ -1444,10 +1456,10 @@ export function PosCounterPage() {
             </div>
             {refundAction === 'REFUNDED' && (
               <div className="space-y-3 rounded-lg border border-neutral-200 dark:border-neutral-800 p-3">
-                <div className="text-xs text-neutral-500">Collected: <strong className="text-neutral-900 dark:text-white">{formatBDT(refundTarget.paidMinor)}</strong></div>
+                <div className="text-xs text-neutral-500">Collected: <strong className="text-neutral-900 dark:text-white">{formatBDT(refundTarget.paidMinor)}</strong> · Previously refunded: <strong>{formatBDT(refundTarget.refundedMinor || 0)}</strong> · Remaining: <strong>{formatBDT(remainingRefundableMinor)}</strong></div>
                 <div>
                   <label className="text-xs font-medium text-neutral-500">Refund Amount (BDT)</label>
-                  <input type="number" min="0.01" step="0.01" max={(refundTarget.paidMinor / 100).toFixed(2)} value={refundAmountBdt} onChange={(e) => setRefundAmountBdt(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
+                  <input type="number" min="0.01" step="0.01" max={(remainingRefundableMinor / 100).toFixed(2)} value={refundAmountBdt} onChange={(e) => setRefundAmountBdt(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -1469,6 +1481,21 @@ export function PosCounterPage() {
                   </div>
                 </div>
                 {eligibleRefundAccounts.length === 0 && <p className="text-xs text-red-600">No active account matches this refund method. Add an account before refunding.</p>}
+                {refundStockLines.length > 0 && (
+                  <div className="space-y-2 border-t border-neutral-200 dark:border-neutral-800 pt-3">
+                    <div className="text-xs font-semibold">Returned Stock (optional)</div>
+                    <p className="text-[11px] text-neutral-500">Enter only the quantities physically received back and approved for resale. Leave zero for damaged, consumed or unreturned items.</p>
+                    {refundStockLines.map((line) => (
+                      <div key={line.productId} className="grid grid-cols-[1fr_100px] items-center gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate">{line.name}</div>
+                          <div className="text-[11px] text-neutral-500">Sold: {line.quantity}</div>
+                        </div>
+                        <input type="number" min="0" max={line.quantity} step="0.000001" value={refundReturnQuantities[line.productId] || ''} onChange={(e) => setRefundReturnQuantities((current) => ({ ...current, [line.productId]: e.target.value }))} placeholder="Qty back" className="w-full px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs" />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             <label className="flex items-start gap-2.5 text-xs p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 cursor-pointer">
