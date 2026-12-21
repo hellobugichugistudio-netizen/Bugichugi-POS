@@ -2271,7 +2271,7 @@ const handleRequest = async (request, env) => {
           return respond(request, env, {
             tenant, categories: grouped.categories, products: grouped.products, tables: grouped.tables,
             orders: Array.from(orderMap.values()), ingredients: grouped.ingredients, movements: grouped.movements,
-            suppliers: grouped.suppliers, purchaseOrders: grouped.purchaseOrders, customers: grouped.customers,
+            suppliers: grouped.suppliers, purchaseOrders: grouped.purchaseOrders, supplierPayments: grouped.supplierPayments, customers: grouped.customers,
             staff, expenses: grouped.expenses,
             businessProfiles: grouped.businessProfiles, businessCategories: grouped.businessCategories,
             catalogCategories: grouped.catalogCategories, catalogItems: grouped.catalogItems,
