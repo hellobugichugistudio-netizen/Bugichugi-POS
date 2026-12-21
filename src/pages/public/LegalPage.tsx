@@ -31,7 +31,7 @@ const LEGAL_COPY: Record<
     sections: [
       {
         heading: '1. Information Processed',
-        body: 'When you sign in via verified Google Authentication and create a business workspace on BUGICHUGI POS, we store your business identity (outlet name, address, phone, owner contact email) and operational POS data (menus, orders, inventory, staff emails, and customer records) scoped strictly to your tenant ID.',
+        body: 'When you sign in via verified Google Authentication and create a business workspace on BUGICHUGI POS, we store your business identity (business name, category, address, phone, owner contact email) and operational POS data (menus, orders, inventory, staff emails, and customer records) scoped strictly to your tenant ID.',
       },
       {
         heading: '2. Local Browser Storage & Offline Sync',
