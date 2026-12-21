@@ -447,6 +447,18 @@ test('cashier membership cannot read staff records or write product catalog reco
     env.DB.exec("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?, 'cashier')", owner.business.id, cashier.user.id);
     const staffRead = await call(env, '/api/records?type=staff', { token: cashier.token, businessId: owner.business.id });
     assert.equal(staffRead.status, 403);
+    for (const type of ['expenses', 'cashLedger', 'refunds', 'cashAccounts', 'cashClosings', 'bankStatementTransactions', 'purchaseOrders', 'supplierPayments']) {
+      const deniedRead = await call(env, '/api/records?type=' + type, { token: cashier.token, businessId: owner.business.id });
+      assert.equal(deniedRead.status, 403, 'cashier must not read ' + type);
+    }
+    const kitchen = await createAccount(env, 'kitchen-record-reader@example.com');
+    env.DB.exec("INSERT INTO memberships (business_id,user_id,role) VALUES (?,?, 'staff')", owner.business.id, kitchen.user.id);
+    for (const type of ['customers', 'expenses', 'cashLedger', 'bankStatementTransactions']) {
+      const deniedRead = await call(env, '/api/records?type=' + type, { token: kitchen.token, businessId: owner.business.id });
+      assert.equal(deniedRead.status, 403, 'kitchen staff must not read ' + type);
+    }
+    const managerRead = await call(env, '/api/records?type=cashLedger', { token: owner.token, businessId: owner.business.id });
+    assert.equal(managerRead.status, 200);
     const productWrite = await call(env, '/api/records', {
       method: 'POST', token: cashier.token, businessId: owner.business.id,
       body: { type: 'products', id: 'forbidden-product', data: { name: 'Forbidden' } },
@@ -457,6 +469,8 @@ test('cashier membership cannot read staff records or write product catalog reco
       body: { type: 'customers', id: 'cashier-customer', data: { name: 'Walk-in' } },
     });
     assert.equal(customerWrite.status, 201);
+    const cashierCustomers = await call(env, '/api/records?type=customers', { token: cashier.token, businessId: owner.business.id });
+    assert.equal(cashierCustomers.status, 200);
   } finally { env.DB.close(); }
 });
 
