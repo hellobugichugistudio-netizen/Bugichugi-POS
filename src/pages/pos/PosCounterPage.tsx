@@ -145,6 +145,12 @@ export function PosCounterPage() {
   const [refundAction, setRefundAction] = useState<'REFUNDED' | 'VOIDED'>('REFUNDED');
   const [reverseStock, setReverseStock] = useState<boolean>(true);
   const [refundReason, setRefundReason] = useState<string>('');
+  const [refundAmountBdt, setRefundAmountBdt] = useState('');
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH');
+  const [refundAccountId, setRefundAccountId] = useState('');
+  const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
+  const eligibleRefundAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(refundMethod));
+
   const [refundSubmitting, setRefundSubmitting] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
@@ -513,15 +519,36 @@ export function PosCounterPage() {
     if (!refundTarget || refundSubmitting) return;
     setRefundSubmitting(true);
     try {
-      await apiRequest(`/pos/orders/${refundTarget.id}/refund-void`, {
-        method: 'POST',
-        body: JSON.stringify({
-          action: refundAction,
-          reverseStock,
-          reason: refundReason,
-        }),
-      });
-      setFeedback({ type: 'success', text: `Order ${refundTarget.orderNumber} marked ${refundAction}.` });
+      if (refundAction === 'REFUNDED') {
+        const amountMinor = bdtToMinor(Number(refundAmountBdt) || 0);
+        const refundableMinor = Math.max(0, refundTarget.paidMinor);
+        if (amountMinor <= 0 || amountMinor > refundableMinor) {
+          setFeedback({ type: 'error', text: `Refund must be greater than zero and no more than collected amount (${formatBDT(refundableMinor)}).` });
+          return;
+        }
+        if (!refundAccountId || !eligibleRefundAccounts.some((account) => account.id === refundAccountId)) {
+          setFeedback({ type: 'error', text: 'Select an active Cash/Bank/Wallet account matching the refund method.' });
+          return;
+        }
+        if (!refundIdempotencyKey) throw new Error('Refund reference is missing. Close and reopen the refund dialog.');
+        await apiRequest(`/pos/orders/${refundTarget.id}/refunds`, {
+          method: 'POST',
+          body: JSON.stringify({
+            amountMinor,
+            method: refundMethod,
+            accountId: refundAccountId,
+            idempotencyKey: refundIdempotencyKey,
+            reason: refundReason,
+          }),
+        });
+        setFeedback({ type: 'success', text: `Refund of ${formatBDT(amountMinor)} recorded for ${refundTarget.orderNumber}.` });
+      } else {
+        await apiRequest(`/pos/orders/${refundTarget.id}/refund-void`, {
+          method: 'POST',
+          body: JSON.stringify({ action: refundAction, reverseStock, reason: refundReason }),
+        });
+        setFeedback({ type: 'success', text: `Order ${refundTarget.orderNumber} marked VOIDED.` });
+      }
       setRefundTarget(null);
       setRefundReason('');
       await refreshData();
@@ -1271,7 +1298,14 @@ export function PosCounterPage() {
                         {canRefundVoid && o.status !== 'REFUNDED' && o.status !== 'VOIDED' && o.syncState === 'SYNCED' && (
                           <button
                             type="button"
-                            onClick={() => setRefundTarget(o)}
+                            onClick={() => {
+                              setRefundAction('REFUNDED');
+                              setRefundAmountBdt(String((Math.max(0, o.paidMinor) / 100).toFixed(2)));
+                              setRefundMethod('CASH');
+                              setRefundAccountId(cashAccounts.find((account) => account.accountType === 'CASH')?.id || '');
+                              setRefundIdempotencyKey(`rfd_${o.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`);
+                              setRefundTarget(o);
+                            }}
                             className="inline-flex items-center gap-1 text-red-600 hover:underline"
                           >
                             <RotateCcw className="w-3.5 h-3.5" /> Refund/Void
@@ -1408,10 +1442,39 @@ export function PosCounterPage() {
                 </button>
               ))}
             </div>
+            {refundAction === 'REFUNDED' && (
+              <div className="space-y-3 rounded-lg border border-neutral-200 dark:border-neutral-800 p-3">
+                <div className="text-xs text-neutral-500">Collected: <strong className="text-neutral-900 dark:text-white">{formatBDT(refundTarget.paidMinor)}</strong></div>
+                <div>
+                  <label className="text-xs font-medium text-neutral-500">Refund Amount (BDT)</label>
+                  <input type="number" min="0.01" step="0.01" max={(refundTarget.paidMinor / 100).toFixed(2)} value={refundAmountBdt} onChange={(e) => setRefundAmountBdt(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-medium text-neutral-500">Refund Method</label>
+                    <select value={refundMethod} onChange={(e) => {
+                      const method = e.target.value as PaymentMethod;
+                      setRefundMethod(method);
+                      setRefundAccountId(cashAccounts.find((account) => account.accountType === accountTypeForMethod(method))?.id || '');
+                    }} className="w-full mt-1 px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs">
+                      {(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'] as PaymentMethod[]).map((method) => <option key={method} value={method}>{method.replace('_', ' ')}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-neutral-500">Refund From Account</label>
+                    <select value={refundAccountId} onChange={(e) => setRefundAccountId(e.target.value)} disabled={cashAccountsLoading || eligibleRefundAccounts.length === 0} className="w-full mt-1 px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs">
+                      <option value="">Select account</option>
+                      {eligibleRefundAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+                {eligibleRefundAccounts.length === 0 && <p className="text-xs text-red-600">No active account matches this refund method. Add an account before refunding.</p>}
+              </div>
+            )}
             <label className="flex items-start gap-2.5 text-xs p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 cursor-pointer">
-              <input type="checkbox" checked={reverseStock} onChange={(e) => setReverseStock(e.target.checked)} className="mt-0.5" />
+              <input type="checkbox" checked={reverseStock} onChange={(e) => setReverseStock(e.target.checked)} className="mt-0.5" disabled={refundAction === 'REFUNDED'} />
               <span>
-                <strong>Reverse Inventory Stock?</strong> Check if food was not yet prepared and ingredients should return to stock. Uncheck if wasted.
+                <strong>Reverse Inventory Stock?</strong> Applies to voids. Refund stock returns are handled separately after returned-item inspection.
               </span>
             </label>
             <input
