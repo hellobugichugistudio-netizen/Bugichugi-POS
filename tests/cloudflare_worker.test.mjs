@@ -231,6 +231,20 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     const updatedMirror = await env.DB.prepare("SELECT data_json,version FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id, item.id).first();
     assert.equal(JSON.parse(updatedMirror.data_json).sellingPriceMinor, 275000);
     assert.equal(updatedMirror.version, 2);
+    const sale = await call(env, '/api/pos/orders', { method: 'POST', ...headers, body: {
+      clientUuid: 'universal-service-sale-01', orderType: 'TAKEAWAY', tableId: null,
+      guestCount: 1, customerId: null, billDiscountMinor: 0, notes: '', priority: 'NORMAL',
+      items: [{ productId: item.id, quantity: 1, addonNames: [], itemDiscountMinor: 0 }], payments: [],
+    } });
+    assert.equal(sale.status, 201, await sale.clone().text());
+    const saleResult = await sale.json();
+    assert.equal(saleResult.totalMinor, 275000);
+    const settlement = await call(env, '/api/payments/settle', { method: 'POST', ...headers, body: {
+      tenantId: created.business.id, orderId: saleResult.orderId, idempotencyKey: 'universal-service-payment-01',
+      payments: [{ method: 'CASH', amountMinor: 275000, reference: 'TEST-CASH' }],
+    } });
+    assert.equal(settlement.status, 200, await settlement.clone().text());
+    assert.equal((await settlement.json()).paymentStatus, 'PAID');
     const tracked = { ...item, id: 'universal-stock-1', kind: 'PRODUCT', trackStock: true, currentStock: 12, sku: 'RICE-01', name: 'Rice Bag' };
     const trackedAdd = await call(env, '/api/records', { method: 'POST', ...headers, body: { type: 'catalogItems', id: tracked.id, data: tracked } });
     assert.equal(trackedAdd.status, 201);
