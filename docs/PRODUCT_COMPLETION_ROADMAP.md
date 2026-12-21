@@ -19,8 +19,10 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 - Owner retains the existing detailed owner dashboard.
 - Admin, Manager, Cashier and Kitchen Staff now have a role-specific dashboard component.
 - Admin navigation entries were added to the existing operational navigation groups.
+- Direct URL access now has a workspace role guard for dashboard, sales, tables, kitchen, catalog, inventory, purchasing, CRM, staff, finance, sync and profile routes.
+- Route-guard tests were extended for ADMIN access and cashier/kitchen denial on finance routes; tests have not yet run on this commit.
 - The role dashboards use the existing workspace snapshot only; they do not invent or fabricate live data.
-- This is code committed to the staging branch, not yet CI-verified or deployed.
+- This is code committed to the staging branch, not yet CI-verified or deployed. Latest commit at this update: `ab992d8da5fe3e2a0c1a5c2cc2176c4e57dc1f3e`.
 - Remaining: dashboard tests, role-by-role authenticated browser acceptance, capability-aware widgets, and template-aware dashboard navigation.
 
 ## Workstream status
