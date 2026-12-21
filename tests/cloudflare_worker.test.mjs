@@ -307,6 +307,32 @@ test('bank statement matching validates tenant account amount direction date and
   }
 });
 
+
+test('bank statement review resolves unmatched rows with audit trail and without changing cash ledger', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const owner = await createAccount(env, 'bank-review-owner@example.com');
+    const auth = { token: owner.token, businessId: owner.business.id };
+    const account = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Review Bank', accountType: 'BANK', openingBalanceMinor: 0, idempotencyKey: 'review-bank-account-001' } })).json();
+    const statement = { id: 'bank-review-statement-001', tenantId: owner.business.id, accountId: account.id, accountName: account.name, transactionDate: new Date().toISOString().slice(0, 10), description: 'Monthly bank service fee', amountMinor: 5000, direction: 'OUT', importBatchId: 'review-batch-001', importedAt: new Date().toISOString(), matchStatus: 'UNMATCHED' };
+    const created = await call(env, '/api/records', { method: 'POST', ...auth, body: { type: 'bankStatementTransactions', id: statement.id, data: statement } });
+    assert.equal(created.status, 201, await created.clone().text());
+    const before = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='cashLedger'").bind(owner.business.id).first();
+    const resolved = await call(env, '/api/finance/bank-statement-resolutions', { method: 'POST', ...auth, body: { statementTransactionId: statement.id, expectedVersion: 1, resolution: 'BANK_FEE', reason: 'Monthly bank service fee confirmed' } });
+    assert.equal(resolved.status, 200, await resolved.clone().text());
+    const result = await resolved.json();
+    assert.equal(result.transaction.matchStatus, 'RESOLVED');
+    assert.equal(result.transaction.resolution, 'BANK_FEE');
+    assert.equal(result.version, 2);
+    const duplicate = await call(env, '/api/finance/bank-statement-resolutions', { method: 'POST', ...auth, body: { statementTransactionId: statement.id, expectedVersion: 1, resolution: 'IGNORED', reason: 'Duplicate review attempt' } });
+    assert.equal(duplicate.status, 409);
+    const after = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='cashLedger'").bind(owner.business.id).first();
+    assert.equal(Number(after.count), Number(before.count));
+    const audit = await env.DB.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE business_id=? AND action='bank_statement.resolved' AND entity_id=?").bind(owner.business.id, statement.id).first();
+    assert.equal(Number(audit.count), 1);
+  } finally { env.DB.close(); }
+});
+
 test('universal catalog records are mirrored into the POS sales catalog atomically', async () => {
   const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
   try {
