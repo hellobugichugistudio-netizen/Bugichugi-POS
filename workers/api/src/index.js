@@ -1123,7 +1123,7 @@ const handleRequest = async (request, env) => {
             if(applied>0){allocations.push({purchaseOrderId:row.id,poNumber:po.poNumber,amountMinor:applied});updates.push({type:"purchaseOrders",id:row.id,version:Number(row.version),data:{...po,paidMinor:paid+applied,lastPaymentAt:new Date().toISOString()}});remaining-=applied;}
           }
           if(remaining!==0)return respond(request,env,{error:"Payment cannot be allocated to received purchase orders. Refresh and retry."},409);
-          const nextBalance=balance-amountMinor,now=new Date().toISOString(),paymentId=makeId();
+          const nextBalance=balance-amountMinor,now=new Date().toISOString(),paymentId=makeId(),cashLedgerId=makeId();
           updates.push({type:"suppliers",id:supplierPaymentMatch[1],version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:nextBalance,lastPaymentAt:now}});
           const paymentData={id:paymentId,tenantId:actor.business_id,supplierId:supplierPaymentMatch[1],supplierName:String(supplier.name||""),amountMinor,idempotencyKey,allocations,outstandingBalanceBeforeMinor:balance,outstandingBalanceAfterMinor:nextBalance,method,reference:String(body.reference||"").slice(0,120),note:String(body.note||"").slice(0,500),createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
           const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
@@ -1136,8 +1136,9 @@ const handleRequest = async (request, env) => {
               env.DB.prepare(`UPDATE business_records SET data_json=CASE record_type || ':' || id ${caseSql} END,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND (${whereSql}) AND (SELECT COUNT(*) FROM business_records WHERE business_id=? AND (${whereSql}))=?`).bind(...bindValues,actor.business_id,...whereValues,actor.business_id,...whereValues,updates.length),
               env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'supplierPayments',? WHERE changes()=?").bind(paymentId,actor.business_id,JSON.stringify(paymentData),updates.length),
               env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'supplier.payment.recorded','supplier',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND id=?)").bind(auditId,actor.business_id,actor.user_id,supplierPaymentMatch[1],JSON.stringify({amountMinor,allocations,idempotencyKey}),actor.business_id,paymentId),
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND id=?)").bind(cashLedgerId,actor.business_id,JSON.stringify({id:cashLedgerId,tenantId:actor.business_id,entryType:"SUPPLIER_PAYMENT",direction:"OUT",amountMinor,method,category:"SUPPLIER",description:"Payment to "+String(supplier.name||"Supplier"),reference:String(body.reference||"").slice(0,120),sourceType:"supplierPayments",sourceId:paymentId,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)}),actor.business_id,paymentId),
             ]);
-            if(Number(results[0]?.meta?.changes||0)!==updates.length||Number(results[1]?.meta?.changes||0)!==1)return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
+            if(Number(results[0]?.meta?.changes||0)!==updates.length||Number(results[1]?.meta?.changes||0)!==1||Number(results[3]?.meta?.changes||0)!==1)return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
           }catch(error){
             if(String(error?.message||error).includes("UNIQUE constraint failed")){const existing=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();if(existing){let saved={};try{saved=JSON.parse(existing.data_json);}catch{}if(String(saved.supplierId)!==supplierPaymentMatch[1]||Number(saved.amountMinor)!==amountMinor)return respond(request,env,{error:"Payment reference was already used for a different payment."},409);return respond(request,env,{ok:true,duplicate:true,paymentId:existing.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor});}return respond(request,env,{error:"This payment reference already exists."},409);}
             throw error;
@@ -1474,15 +1475,27 @@ const handleRequest = async (request, env) => {
         if (request.method === "POST" && path === "/api/pos/expenses") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
           const body = await readJson(request), title = String(body?.title || "").trim(), amountMinor = Number(body?.amountMinor);
+          const idempotencyKey = String(body?.idempotencyKey || "").trim(), method = String(body?.method || "CASH");
           if (!title || title.length > 160 || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) return respond(request, env, { error: "Expense title and positive integer amountMinor are required." }, 400);
-          const id = makeId();
-          const saved = await writeBusinessRecord(env, actor, "expenses", id, {
-            title, category: String(body.category || "OTHER").slice(0,40), amountMinor,
-            notes: String(body.notes || "").slice(0,500), recordedBy: actor.display_name || actor.email,
-            incurredAt: String(body.incurredAt || new Date().toISOString()),
-          }, "create");
-          if (saved.error) return respond(request, env, { error: "Expense could not be recorded." }, 409);
-          return respond(request, env, { ok: true, id, version: saved.version }, 201);
+          if (idempotencyKey.length < 8 || idempotencyKey.length > 120) return respond(request, env, { error: "A unique expense reference (8–120 characters) is required." }, 400);
+          if (!["CASH","BANK_TRANSFER","MOBILE_BANKING","CARD","OTHER"].includes(method)) return respond(request, env, { error: "Expense payment method is invalid." }, 400);
+          const duplicate = await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id=? AND record_type='expenses' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();
+          if (duplicate) { let saved={};try{saved=JSON.parse(duplicate.data_json);}catch{} if(Number(saved.amountMinor)!==amountMinor||String(saved.title)!==title)return respond(request,env,{error:"Expense reference was already used for a different expense."},409);return respond(request,env,{ok:true,duplicate:true,id:duplicate.id,version:duplicate.version}); }
+          const id = makeId(), ledgerId = makeId(), now = new Date().toISOString();
+          const expenseData = { id, tenantId:actor.business_id, title, category:String(body.category || "OTHER").slice(0,40), amountMinor, method, idempotencyKey, notes:String(body.notes || "").slice(0,500), recordedBy:actor.display_name || actor.email, incurredAt:String(body.incurredAt || now), createdAt:now };
+          const ledgerData = { id:ledgerId,tenantId:actor.business_id,entryType:"EXPENSE",direction:"OUT",amountMinor,method,category:expenseData.category,description:title,sourceType:"expenses",sourceId:id,createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120) };
+          try {
+            const results = await env.DB.batch([
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,'expenses',?)").bind(id,actor.business_id,JSON.stringify(expenseData)),
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='expenses' AND id=?)").bind(ledgerId,actor.business_id,JSON.stringify(ledgerData),actor.business_id,id),
+              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'expense.recorded','expense',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='expenses' AND id=?)").bind(makeId(),actor.business_id,actor.user_id,id,JSON.stringify({amountMinor,method,category:expenseData.category,idempotencyKey}),actor.business_id,id),
+            ]);
+            if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1)return respond(request,env,{error:"Expense and cash ledger could not be committed together."},409);
+          } catch(error) {
+            if(String(error?.message||error).includes("UNIQUE constraint failed")) return respond(request,env,{error:"This expense reference has already been used. Refresh and retry."},409);
+            throw error;
+          }
+          return respond(request, env, { ok: true, id, version: 1 }, 201);
         }
 
         if (request.method === "POST" && path === "/api/payments/settle") {
@@ -2188,7 +2201,7 @@ const handleRequest = async (request, env) => {
           ).bind(actor.business_id).first();
           if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
 
-          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","supplierPayments","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
+          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","supplierPayments","cashLedger","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
           const placeholders = recordTypes.map(() => "?").join(",");
           const result = await env.DB.prepare(
             `SELECT id,record_type,data_json,updated_at FROM business_records
