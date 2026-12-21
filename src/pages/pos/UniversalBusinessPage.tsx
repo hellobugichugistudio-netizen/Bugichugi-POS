@@ -287,6 +287,48 @@ export function UniversalBusinessPage() {
     } finally { setSaving(false); }
   }
 
+
+  async function handleCreateSupplier(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      await createUniversalSupplier({ name: supplierName.trim(), phone: supplierPhone.trim() });
+      const next = user?.tenantId ? await listUniversalSuppliers(user.tenantId) : [];
+      setSuppliers(next); if (next[0]) setPurchaseSupplierId(next[0].id);
+      setSupplierName(''); setSupplierPhone(''); setNotice('Supplier saved to this workspace.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Supplier could not be saved.'); }
+    finally { setSaving(false); }
+  }
+
+  async function handleCreatePurchase(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      const item = activeItems.find((entry) => entry.id === purchaseItemId);
+      if (!item || item.kind !== 'PRODUCT' || !item.trackStock) throw new Error('Choose an active stock-tracked product.');
+      const quantity = Number(purchaseQuantity);
+      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Enter a positive purchase quantity.');
+      const unitCostMinor = toMinorCurrencyUnits(Number(purchaseUnitCost), currency);
+      const created = await createUniversalPurchaseOrder({ supplierId: purchaseSupplierId, items: [{ catalogItemId: item.id, quantity, unitCostMinor }] });
+      if (user?.tenantId) setPurchaseOrders(await listUniversalPurchaseOrders(user.tenantId));
+      setPurchaseQuantity('1'); setPurchaseUnitCost('');
+      setNotice(`Purchase order ${created.poNumber} created. Receive it when goods arrive to update stock.`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Purchase order could not be created.'); }
+    finally { setSaving(false); }
+  }
+
+  async function handlePurchaseAction(order: UniversalPurchaseOrder, action: 'receive' | 'return') {
+    setSaving(true); setError(''); setNotice('');
+    try {
+      if (action === 'receive') await receiveUniversalPurchaseOrder(order.id);
+      else await returnUniversalPurchaseOrder(order.id);
+      if (user?.tenantId) {
+        const [nextOrders, nextItems] = await Promise.all([listUniversalPurchaseOrders(user.tenantId), listUniversalCatalogItems(user.tenantId)]);
+        setPurchaseOrders(nextOrders); setItems(nextItems);
+      }
+      setNotice(action === 'receive' ? `${order.poNumber} received. Stock ledger updated.` : `${order.poNumber} returned. Stock ledger reversed.`);
+    } catch (err) { setError(err instanceof Error ? err.message : `Purchase ${action} failed.`); }
+    finally { setSaving(false); }
+  }
+
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -362,7 +404,30 @@ export function UniversalBusinessPage() {
             </div>
           </section>
         </div>
-      )}
+
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form onSubmit={(event) => void handleCreateSupplier(event)} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+              <div><h2 className="font-display text-lg font-bold">Add supplier</h2><p className="mt-1 text-xs text-neutral-500">Create a workspace supplier record for purchasing.</p></div>
+              <Field label="Supplier name"><input className={inputClass} required maxLength={120} value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Supplier or vendor name" /></Field>
+              <Field label="Phone (optional)"><input className={inputClass} maxLength={40} value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} placeholder="Contact number" /></Field>
+              <button type="submit" disabled={saving || !supplierName.trim()} className="rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-violet-600">{saving ? 'Saving…' : 'Save supplier'}</button>
+            </form>
+            <form onSubmit={(event) => void handleCreatePurchase(event)} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+              <div><h2 className="font-display text-lg font-bold">Create purchase order</h2><p className="mt-1 text-xs text-neutral-500">Create a purchase for one stock-tracked catalog product.</p></div>
+              <Field label="Supplier"><select className={inputClass} required value={purchaseSupplierId} onChange={(event) => setPurchaseSupplierId(event.target.value)}><option value="">Select supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></Field>
+              <Field label="Stock-tracked product"><select className={inputClass} required value={purchaseItemId} onChange={(event) => setPurchaseItemId(event.target.value)}><option value="">Select product</option>{activeItems.filter((item) => item.kind === 'PRODUCT' && item.trackStock).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.unit} · Stock {item.currentStock}</option>)}</select></Field>
+              <div className="grid grid-cols-2 gap-3"><Field label="Quantity"><input className={inputClass} required type="number" min="0.000001" step="0.000001" value={purchaseQuantity} onChange={(event) => setPurchaseQuantity(event.target.value)} /></Field><Field label={`Unit cost (${currency})`}><input className={inputClass} required type="number" min="0" step={1 / (10 ** currencyDigits)} value={purchaseUnitCost} onChange={(event) => setPurchaseUnitCost(event.target.value)} /></Field></div>
+              <button type="submit" disabled={saving || !suppliers.length || !activeItems.some((item) => item.id === purchaseItemId && item.trackStock) || purchaseUnitCost === ''} className="rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-violet-600">{saving ? 'Saving…' : 'Create purchase order'}</button>
+            </form>
+          </div>
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="mb-4 flex items-center justify-between"><div><h2 className="font-display text-lg font-bold">Purchase orders</h2><p className="mt-1 text-xs text-neutral-500">Receive goods to increase stock; return received goods to reverse stock.</p></div><span className="text-xs text-neutral-500">{purchaseOrders.length} orders</span></div>
+            {purchaseOrders.length === 0 ? <p className="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">No purchase orders yet.</p> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{purchaseOrders.map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div className="min-w-0"><div className="text-sm font-semibold">{order.poNumber} · {order.supplierName}</div><div className="mt-1 text-xs text-neutral-500">{order.items.map((item) => `${item.ingredientName} · ${item.quantity} ${item.unit}`).join(', ')}</div><div className="mt-1 text-xs font-semibold">{formatMinorCurrency(order.totalMinor, currency)} <span className="ml-2 font-normal text-neutral-500">{order.status}</span></div></div><div className="flex gap-2">{order.status === 'ORDERED' && <button type="button" disabled={saving} onClick={() => void handlePurchaseAction(order, 'receive')} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Receive stock</button>}{order.status === 'RECEIVED' && <button type="button" disabled={saving} onClick={() => void handlePurchaseAction(order, 'return')} className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold disabled:opacity-50 dark:border-neutral-700">Return</button>}</div></div>)}</div>}
+          </section>
+          <section className="rounded-xl bg-neutral-50 p-4 text-xs leading-5 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300">Receiving a purchase order writes a stock-in movement to the universal inventory ledger and updates the POS product mirror. Services and non-stock products are excluded from this stock workflow.</section>
+        </div>
       <div className="flex items-center justify-between gap-3 text-[11px] text-neutral-400"><span>BUGICHUGI POS · Universal Business Platform · Stage 2</span><span className="inline-flex items-center gap-1">Continue setup <ArrowRight className="h-3 w-3" /></span></div>
     </main>
   );
