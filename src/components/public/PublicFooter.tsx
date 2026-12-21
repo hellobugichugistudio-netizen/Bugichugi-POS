@@ -18,7 +18,7 @@ export function PublicFooter() {
               Business Never Stops. One Platform. Every Business.
             </p>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-sm">
-              Offline-first all-in-one POS and business management platform developed under BUGICHUGI DIGITAL. Engineered in Bangladesh for operational continuity even when connectivity fails.
+              A flexible business management workspace developed under BUGICHUGI DIGITAL. Set up your business, organize products and services, and bring your team together.
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <a
@@ -48,9 +48,8 @@ export function PublicFooter() {
             <ul className="space-y-2.5 text-sm text-neutral-700 dark:text-neutral-300">
               <li><Link to="/" className="hover:text-neutral-950 dark:hover:text-white">Home</Link></li>
               <li><Link to="/features" className="hover:text-neutral-950 dark:hover:text-white">Features</Link></li>
-              <li><Link to="/solutions" className="hover:text-neutral-950 dark:hover:text-white">Industry Solutions</Link></li>
-              <li><Link to="/ai-intelligence" className="hover:text-neutral-950 dark:hover:text-white">AI Intelligence</Link></li>
-              <li><Link to="/pricing" className="hover:text-neutral-950 dark:hover:text-white">Pricing</Link></li>
+              <li><Link to="/solutions" className="hover:text-neutral-950 dark:hover:text-white">Business Solutions</Link></li>
+              <li><Link to="/pricing" className="hover:text-neutral-950 dark:hover:text-white">Free Trial</Link></li>
               <li><Link to="/demo" className="hover:text-neutral-950 dark:hover:text-white">Product Demo</Link></li>
             </ul>
           </div>
