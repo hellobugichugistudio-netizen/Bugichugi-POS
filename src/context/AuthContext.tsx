@@ -25,7 +25,6 @@ import {
   cloudflareSelectWorkspace,
   registerCloudflareTransport,
 } from '../services/cloudflareTransport';
-import { requestGoogleCredential } from '../services/googleIdentity';
 
 export type StorageMode = 'CLOUD_D1';
 
@@ -72,7 +71,7 @@ interface AuthContextValue {
   platformSettings: PlatformSettings;
   isAuthLoading: boolean;
   isAuthReady: boolean;
-  signInWithGoogle: () => Promise<SignInOutcome>;
+  signInWithGoogle: (credential: string, nonce: string) => Promise<SignInOutcome>;
   signInWithPassword: (email: string, password: string) => Promise<SignInOutcome>;
   bootstrapStagingOwner: (input: { bootstrapToken: string; email: string; password: string; displayName: string; businessName: string; businessType?: string; phone?: string; address?: string }) => Promise<SignInOutcome>;
   selectWorkspace: (targetTenantId: string | '__ADMIN__') => Promise<UserAccount | null>;
@@ -236,11 +235,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshMe]);
 
-  const signInWithGoogle = useCallback(async (): Promise<SignInOutcome> => {
+  const signInWithGoogle = useCallback(async (credential: string, nonce: string): Promise<SignInOutcome> => {
     setIsAuthLoading(true);
     setWorkspaceError(null);
     try {
-      const { credential, nonce } = await requestGoogleCredential();
       const response = await cloudflareGoogleLogin({ credential, nonce });
       return await applyLogin(response);
     } finally {
