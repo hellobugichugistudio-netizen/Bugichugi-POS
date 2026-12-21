@@ -718,10 +718,12 @@ export function PosCounterPage() {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[11px] text-neutral-500 font-mono">
                         <span>{prod.sku}</span>
-                        <span>{prod.isAvailable ? 'Available' : 'Out of Stock'}</span>
+                        <span>{prod.trackStock ? 'Inventory setup pending' : prod.isAvailable ? 'Available' : 'Unavailable'}</span>
                       </div>
                       <h3 className="font-display font-semibold text-sm leading-snug">{prod.name}</h3>
+                      {prod.sourceUniversalCatalog && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">{prod.universalKind === 'SERVICE' ? 'Service' : 'Universal catalog'}</span>}
                       <p className="text-xs text-neutral-500 line-clamp-2">{prod.description}</p>
+                      {prod.trackStock && <p className="text-[11px] text-amber-700 dark:text-amber-400">Stock-controlled sales will be available after the universal inventory ledger is connected.</p>}
                       {(prod.variations.length > 0 || prod.addons.length > 0) && (
                         <div className="text-[11px] text-neutral-500">
                           {prod.variations.length > 0 ? `${prod.variations.length} sizes` : ''}
