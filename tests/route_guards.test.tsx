@@ -27,6 +27,7 @@ import {
   RequireAuthenticatedGoogle,
   RequirePosAuth,
   RequireSuperAdmin,
+  RequireWorkspaceRoles,
 } from '../src/components/RouteGuards';
 
 function makeUserAccount(overrides: Partial<UserAccount> = {}): UserAccount {
@@ -88,6 +89,14 @@ function renderWithRouter(initialEntry: string) {
             <RequireSuperAdmin>
               <div data-testid="admin-protected">Legacy Admin Console</div>
             </RequireSuperAdmin>
+          }
+        />
+        <Route
+          path="/reports-guarded"
+          element={
+            <RequireWorkspaceRoles roles={['OWNER', 'ADMIN', 'MANAGER']}>
+              <div data-testid="reports-protected">Finance Reports</div>
+            </RequireWorkspaceRoles>
           }
         />
       </Routes>
@@ -152,11 +161,34 @@ describe('Cloudflare Route Guards', () => {
     });
 
     it.each<Exclude<UserRole, 'SUPER_ADMIN'>>([
-      'OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF',
+      'OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF',
     ])('allows an authenticated %s workspace member', (role) => {
       setAuthState({ user: makeUserAccount({ role }) });
       renderWithRouter('/pos');
       expect(screen.getByTestId('pos-protected')).toBeInTheDocument();
+    });
+  });
+
+
+  describe('RequireWorkspaceRoles (direct route authorization)', () => {
+    it('waits until workspace auth is ready', () => {
+      setAuthState({ isAuthReady: false, user: makeUserAccount() });
+      renderWithRouter('/reports-guarded');
+      expect(screen.getByText('Verifying workspace permissions...')).toBeInTheDocument();
+      expect(screen.queryByTestId('reports-protected')).not.toBeInTheDocument();
+    });
+
+    it.each<UserRole>(['OWNER', 'ADMIN', 'MANAGER'])('allows %s to open finance reports', (role) => {
+      setAuthState({ user: makeUserAccount({ role }) });
+      renderWithRouter('/reports-guarded');
+      expect(screen.getByTestId('reports-protected')).toBeInTheDocument();
+    });
+
+    it.each<UserRole>(['CASHIER', 'KITCHEN_STAFF'])('blocks %s from finance reports even with a direct URL', (role) => {
+      setAuthState({ user: makeUserAccount({ role }) });
+      renderWithRouter('/reports-guarded');
+      expect(screen.getByTestId('pos-protected')).toBeInTheDocument();
+      expect(screen.queryByTestId('reports-protected')).not.toBeInTheDocument();
     });
   });
 
