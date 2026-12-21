@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
+import { useAuth } from '../../context/AuthContext';
+import { RoleDashboardPage } from './RoleDashboardPage';
 import { calculateFinancialReport } from '../../services/financialReports';
 import { formatBDT } from '../../utils/money';
 import { RevenueBarChart, HorizontalBreakdown } from '../../components/ui/Charts';
@@ -9,6 +11,7 @@ import { ReceiptModal } from '../../components/ui/ReceiptModal';
 import type { PosOrder } from '../../types/domain';
 
 export function DashboardPage() {
+  const { user } = useAuth();
   const { tenant, products, staff, orders, customers, ingredients, isLoading, refreshData } = usePos();
   const [dateRange, setDateRange] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('MONTH');
   const [chartView, setChartView] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
@@ -204,6 +207,8 @@ export function DashboardPage() {
 
   const activeSeries =
     chartView === 'DAILY' ? metrics.dailySeries : chartView === 'WEEKLY' ? metrics.weeklySeries : metrics.monthlySeries;
+
+  if (user && user.role !== 'OWNER' && user.role !== 'SUPER_ADMIN') return <RoleDashboardPage />;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
