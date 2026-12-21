@@ -239,6 +239,7 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     assert.equal(sale.status, 201, await sale.clone().text());
     const saleResult = await sale.json();
     assert.equal(saleResult.totalMinor, 288750);
+    env.DB.exec("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?", created.user.id);
     const settlement = await call(env, '/api/payments/settle', { method: 'POST', ...headers, body: {
       tenantId: created.business.id, orderId: saleResult.orderId, idempotencyKey: 'universal-service-payment-01',
       payments: [{ method: 'CASH', amountMinor: 288750, reference: 'TEST-CASH' }],
