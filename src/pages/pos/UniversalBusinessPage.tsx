@@ -428,6 +428,7 @@ export function UniversalBusinessPage() {
           </section>
           <section className="rounded-xl bg-neutral-50 p-4 text-xs leading-5 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300">Receiving a purchase order writes a stock-in movement to the universal inventory ledger and updates the POS product mirror. Services and non-stock products are excluded from this stock workflow.</section>
         </div>
+      )}
       <div className="flex items-center justify-between gap-3 text-[11px] text-neutral-400"><span>BUGICHUGI POS · Universal Business Platform · Stage 2</span><span className="inline-flex items-center gap-1">Continue setup <ArrowRight className="h-3 w-3" /></span></div>
     </main>
   );
