@@ -8,75 +8,10 @@ import {
   type UniversalCashAccount,
   type UniversalCashLedgerEntry,
 } from '../../services/universalBusiness';
-import { bdtToMinor, formatBDT } from '../../utils/money';
+import { formatBDT } from '../../utils/money';
+import { parseBankStatementCsv } from '../../utils/bankStatementCsv';
 
 type SavedStatement = UniversalBankStatementTransaction & { version: number };
-type ParsedRow = Omit<UniversalBankStatementTransaction, 'id' | 'tenantId' | 'accountId' | 'accountName' | 'importBatchId' | 'importedAt' | 'matchStatus'>;
-
-function parseCsv(text: string): ParsedRow[] {
-  const rows: string[][] = [];
-  let row: string[] = [], cell = '', quoted = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === '"' && quoted && text[i + 1] === '"') { cell += '"'; i += 1; }
-    else if (ch === '"') quoted = !quoted;
-    else if (ch === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
-    else if ((ch === '\n' || ch === '\r') && !quoted) {
-      if (ch === '\r' && text[i + 1] === '\n') i += 1;
-      row.push(cell.trim()); cell = '';
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-    } else cell += ch;
-  }
-  row.push(cell.trim());
-  if (row.some(Boolean)) rows.push(row);
-  if (rows.length < 2) throw new Error('CSV must contain headers and at least one transaction.');
-  const headers = rows[0].map((value) => value.toLowerCase().replace(/[^a-z0-9]/g, ''));
-  const find = (...keys: string[]) => headers.findIndex((value) => keys.includes(value));
-  const dateCol = find('date', 'transactiondate', 'valuedate', 'bookingdate', 'timestamp');
-  const descCol = find('description', 'details', 'narration', 'particulars', 'transactiondetails', 'remarks');
-  const debitCol = find('debit', 'withdrawal', 'withdrawals', 'paidout', 'dr');
-  const creditCol = find('credit', 'deposit', 'deposits', 'paidin', 'cr');
-  const amountCol = find('amount', 'transactionamount', 'value');
-  const typeCol = find('direction', 'type', 'transactiontype', 'drcr');
-  const refCol = find('reference', 'ref', 'referenceno', 'transactionid', 'chequeno', 'checkno');
-  if (dateCol < 0 || (amountCol < 0 && debitCol < 0 && creditCol < 0)) {
-    throw new Error('CSV needs a date and either Amount or Debit/Credit columns.');
-  }
-  const getDate = (raw: string) => {
-    const value = raw.trim();
-    let match = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-    if (match) return new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])).toISOString().slice(0, 10);
-    match = value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-    if (match) return new Date(Date.UTC(+match[3], +match[2] - 1, +match[1])).toISOString().slice(0, 10);
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) throw new Error('Invalid date: ' + value);
-    return date.toISOString().slice(0, 10);
-  };
-  return rows.slice(1).map((values, index) => {
-    const get = (column: number) => column < 0 ? '' : String(values[column] || '').trim();
-    const debit = debitCol < 0 ? 0 : Number(get(debitCol).replace(/,/g, ''));
-    const credit = creditCol < 0 ? 0 : Number(get(creditCol).replace(/,/g, ''));
-    const rawAmount = amountCol < 0 ? 0 : Number(get(amountCol).replace(/[৳,\s]/g, ''));
-    let amount: number, direction: 'IN' | 'OUT';
-    if (debitCol >= 0 || creditCol >= 0) {
-      if (debit > 0 && credit > 0) throw new Error('Row ' + (index + 2) + ' contains both Debit and Credit.');
-      amount = debit > 0 ? debit : credit;
-      direction = debit > 0 ? 'OUT' : 'IN';
-    } else {
-      direction = /debit|withdraw|payment|paid|dr|out/i.test(get(typeCol)) || rawAmount < 0 ? 'OUT' : 'IN';
-      amount = Math.abs(rawAmount);
-    }
-    if (!Number.isFinite(amount) || amount <= 0) throw new Error('Row ' + (index + 2) + ' has an invalid amount.');
-    return {
-      transactionDate: getDate(get(dateCol)),
-      description: get(descCol) || 'Bank statement transaction',
-      amountMinor: bdtToMinor(amount),
-      direction,
-      reference: get(refCol) || undefined,
-    };
-  });
-}
 
 export function BankStatementReconciliation(props: {
   tenantId: string;
@@ -114,8 +49,7 @@ export function BankStatementReconciliation(props: {
     setLoading(true); setError(''); setMessage('');
     let inserted = 0;
     try {
-      const parsed = parseCsv(await file.text());
-      if (parsed.length > 500) throw new Error('Maximum 500 transactions per CSV import.');
+      const parsed = parseBankStatementCsv(await file.text());
       const account = props.accounts.find((item) => item.id === accountId);
       if (!account) throw new Error('Selected account is unavailable.');
       const fresh = parsed.filter((item) => !transactions.some((saved) =>
@@ -223,10 +157,11 @@ export function BankStatementReconciliation(props: {
       {loading && <p className="text-xs text-neutral-500">Loading / importing statement data…</p>}
       {message && <p className="text-xs text-emerald-600">{message}</p>}
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Statement rows</div><div className="font-mono font-bold text-lg">{transactions.length}</div></div>
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Matched</div><div className="font-mono font-bold text-lg text-emerald-600">{transactions.filter((x) => x.matchStatus === 'MATCHED').length}</div></div>
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Unmatched</div><div className="font-mono font-bold text-lg text-amber-600">{transactions.filter((x) => x.matchStatus === 'UNMATCHED').length}</div></div>
+        <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Reviewed</div><div className="font-mono font-bold text-lg text-sky-600">{transactions.filter((x) => x.matchStatus === 'RESOLVED').length}</div></div>
       </div>
       {possibleBankFees.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/20"><p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Possible bank charges — review only</p><p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">{possibleBankFees.length} unmatched row(s) contain common fee or charge descriptions. No ledger entry is created automatically.</p><div className="mt-2 space-y-1">{possibleBankFees.slice(0, 5).map((item) => <div key={item.id} className="flex justify-between gap-2 text-[11px]"><span className="truncate">{item.transactionDate} · {item.description}</span><span className="shrink-0 font-mono">{formatBDT(item.amountMinor)}</span></div>)}</div></div>}
       <div className="max-h-[380px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
@@ -240,7 +175,7 @@ export function BankStatementReconciliation(props: {
                 <td className="p-3"><div className="font-medium">{item.transactionDate}</div><div className="text-[10px] text-neutral-500">{item.accountName}</div></td>
                 <td className="p-3"><div className="max-w-[220px] truncate">{item.description}</div><div className="text-[10px] text-neutral-500">{item.reference || 'No reference'}</div></td>
                 <td className={'p-3 text-right font-mono font-semibold ' + (item.direction === 'IN' ? 'text-emerald-600' : 'text-red-600')}>{item.direction === 'IN' ? '+' : '-'}{formatBDT(item.amountMinor)}</td>
-                <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Ledger entry linked</span> : item.matchStatus === 'RESOLVED' ? <span className="text-sky-600">Reviewed: {item.resolution === 'BANK_FEE' ? 'Bank fee' : 'Ignored'}</span> : candidate ? <><div>{candidate.description || candidate.entryType}</div><div className="text-[10px] text-neutral-500">{new Date(candidate.createdAt).toLocaleString()}</div></> : <span className="text-amber-600">{candidates.length > 1 ? candidates.length + ' possible matches' : 'No exact match'}</span>}</td>
+                <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Ledger entry linked</span> : item.matchStatus === 'RESOLVED' ? <div><span className="text-sky-600">Reviewed: {item.resolution === 'BANK_FEE' ? 'Bank fee' : 'Ignored'}</span><div className="mt-1 text-[10px] text-neutral-500">{item.resolutionReason}</div><div className="text-[10px] text-neutral-500">By {item.reviewedBy || 'workspace manager'} · {item.reviewedAt ? new Date(item.reviewedAt).toLocaleString() : 'time unavailable'}</div></div> : candidate ? <><div>{candidate.description || candidate.entryType}</div><div className="text-[10px] text-neutral-500">{new Date(candidate.createdAt).toLocaleString()}</div></> : <span className="text-amber-600">{candidates.length > 1 ? candidates.length + ' possible matches' : 'No exact match'}</span>}</td>
                 <td className="p-3">{item.matchStatus === 'MATCHED' ? <span className="text-emerald-600">Matched</span> : item.matchStatus === 'RESOLVED' ? <span className="text-sky-600">Reviewed</span> : <div className="flex flex-wrap gap-1">{candidate && <button type="button" onClick={() => void confirmMatch(item, candidate.id)} className="px-2.5 py-1.5 rounded-md bg-violet-600 text-white text-[11px] font-semibold">Confirm match</button>}<button type="button" onClick={() => void reviewStatement(item, 'BANK_FEE')} className="px-2 py-1 rounded-md border text-[10px]">Bank fee</button><button type="button" onClick={() => void reviewStatement(item, 'IGNORED')} className="px-2 py-1 rounded-md border text-[10px]">Ignore</button></div>}</td>
               </tr>;
             })}
