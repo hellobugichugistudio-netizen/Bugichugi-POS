@@ -312,7 +312,7 @@ export interface UniversalExpense {
 export interface UniversalCashLedgerEntry {
   id: string;
   tenantId: string;
-  entryType: 'SUPPLIER_PAYMENT' | 'EXPENSE' | 'OPENING_BALANCE';
+  entryType: 'SUPPLIER_PAYMENT' | 'EXPENSE' | 'OPENING_BALANCE' | 'CASH_RECONCILIATION';
   direction: 'OUT' | 'IN';
   amountMinor: number;
   accountId?: string;
