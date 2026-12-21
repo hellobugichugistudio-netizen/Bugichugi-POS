@@ -287,7 +287,7 @@ export async function createUniversalSupplierPayment(input: {
   method: string;
   reference?: string;
 }): Promise<{ paymentId: string; outstandingBalanceMinor: number; appliedMinor: number; duplicate?: boolean }> {
-  if (!input.supplierId || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.idempotencyKey.length < 8) {
+  if (!input.supplierId || !input.accountId || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.idempotencyKey.length < 8) {
     throw new Error('Choose a supplier and enter a valid payment amount.');
   }
   return apiRequest(`/pos/suppliers/${encodeURIComponent(input.supplierId)}/pay`, {
@@ -304,6 +304,7 @@ export interface UniversalExpense {
   category: string;
   amountMinor: number;
   method: string;
+  accountId: string;
   notes?: string;
   incurredAt: string;
   createdAt?: string;
@@ -342,7 +343,7 @@ export async function createUniversalExpense(input: {
   notes?: string;
   idempotencyKey: string;
 }): Promise<{ id: string; duplicate?: boolean }> {
-  if (!input.title.trim() || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.idempotencyKey.length < 8) {
+  if (!input.title.trim() || !input.accountId || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.idempotencyKey.length < 8) {
     throw new Error('Enter an expense title and a valid positive amount.');
   }
   return apiRequest('/pos/expenses', { method: 'POST', body: JSON.stringify(input) });
