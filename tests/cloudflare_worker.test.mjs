@@ -1464,6 +1464,8 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
     const owner = await createAccount(env, 'supplier-fifo-owner@example.com');
     const other = await createAccount(env, 'supplier-fifo-other@example.com');
     const auth = { token: owner.token, businessId: owner.business.id };
+    const account = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'FIFO Cash', accountType: 'CASH', openingBalanceMinor: 0, idempotencyKey: 'fifo-account-open-001' } })).json();
+    const otherAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', token: other.token, businessId: other.business.id, body: { name: 'Other Cash', accountType: 'CASH', openingBalanceMinor: 0, idempotencyKey: 'fifo-account-other-001' } })).json();
     const supplier = await (await call(env, '/api/pos/suppliers', { method: 'POST', ...auth, body: { name: 'FIFO Supplier' } })).json();
     const product = { id: 'fifo-stock-item', tenantId: owner.business.id, ownerUid: owner.user.id, memberUids: [owner.user.id], kind: 'PRODUCT', categoryId: null, name: 'FIFO Stock', description: '', sku: 'FIFO-01', unit: 'piece', sellingPriceMinor: 2000, costPriceMinor: 500, trackStock: true, currentStock: 0, lowStockThreshold: 1, customAttributes: {}, isActive: true };
     const createdProduct = await call(env, '/api/records', { method: 'POST', ...auth, body: { type: 'catalogItems', id: product.id, data: product } });
@@ -1480,7 +1482,7 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
       const received = await call(env, `/api/pos/purchase-orders/${po.id}/receive`, { method: 'POST', ...auth });
       assert.equal(received.status, 200, await received.clone().text());
     }
-    const paid = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', ...auth, body: { amountMinor: 1200, idempotencyKey: 'supplier-fifo-pay-001', method: 'CASH' } });
+    const paid = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', ...auth, body: { amountMinor: 1200, accountId: account.id, idempotencyKey: 'supplier-fifo-pay-001', method: 'CASH' } });
     assert.equal(paid.status, 200, await paid.clone().text());
     const payment = await paid.json();
     assert.equal(payment.outstandingBalanceMinor, 300);
@@ -1498,7 +1500,7 @@ test('supplier payments allocate FIFO across multiple received purchase orders w
     const amounts = new Map(rows.results.map(row => [row.id, JSON.parse(row.data_json).paidMinor]));
     assert.equal(amounts.get(first.id), 1000);
     assert.equal(amounts.get(second.id), 200);
-    const foreignAttempt = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', token: other.token, businessId: other.business.id, body: { amountMinor: 1, idempotencyKey: 'supplier-fifo-foreign-01', method: 'CASH' } });
+    const foreignAttempt = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', token: other.token, businessId: other.business.id, body: { amountMinor: 1, accountId: otherAccount.id, idempotencyKey: 'supplier-fifo-foreign-01', method: 'CASH' } });
     assert.equal(foreignAttempt.status, 404);
   } finally {
     env.DB.close();
@@ -1595,7 +1597,8 @@ test('expense posting creates one tenant-scoped cash ledger entry atomically', a
   try {
     const owner = await createAccount(env, 'cash-ledger-owner@example.com');
     const auth = { token: owner.token, businessId: owner.business.id };
-    const expenseBody = { title: 'Shop rent', category: 'RENT', amountMinor: 125000, method: 'BANK_TRANSFER', idempotencyKey: 'rent-expense-2026-001' };
+    const account = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Expense Bank', accountType: 'BANK', openingBalanceMinor: 0, idempotencyKey: 'expense-account-open-001' } })).json();
+    const expenseBody = { title: 'Shop rent', category: 'RENT', amountMinor: 125000, method: 'BANK_TRANSFER', accountId: account.id, idempotencyKey: 'rent-expense-2026-001' };
     const first = await call(env, '/api/pos/expenses', { method: 'POST', ...auth, body: expenseBody });
     assert.equal(first.status, 201, await first.clone().text());
     const duplicate = await call(env, '/api/pos/expenses', { method: 'POST', ...auth, body: expenseBody });
