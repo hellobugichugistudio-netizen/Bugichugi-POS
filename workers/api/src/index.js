@@ -2359,7 +2359,7 @@ const handleRequest = async (request, env) => {
           ).bind(actor.business_id).first();
           if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
 
-          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","supplierPayments","cashLedger","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
+          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","supplierPayments","cashLedger","bankStatementTransactions","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
           const placeholders = recordTypes.map(() => "?").join(",");
           const result = await env.DB.prepare(
             `SELECT id,record_type,data_json,updated_at FROM business_records
