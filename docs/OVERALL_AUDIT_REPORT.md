@@ -41,3 +41,14 @@
 1. **Java JDK in Build Container**: Live Firebase Firestore Rules Emulator execution is skipped cleanly in Java-less containers; run `firebase emulators:exec --only firestore "npm test"` in an environment with JDK 17+ prior to production deployment.
 2. **Manual Deployment Required**: Live `firestore.rules` deployment, Firebase Cloud Functions deployment (`settleOrderPayment` + `ALLOWED_ORIGINS` + `VITE_SETTLEMENT_API_URL`), and Vercel production rollout remain intentionally unexecuted until explicitly authorized.
 3. **Payment Gateway Credentials**: Live bKash Tokenized Checkout and Nagad Merchant API callbacks remain unconfigured (`501 UNCONFIGURED`) until merchant keys and `PAYMENT_WEBHOOK_HMAC_SECRET` are provisioned.
+
+
+---
+
+## 2026-12-21 — Staging-branch follow-up verification
+
+- Bank statement CSV parsing was extracted into a testable utility and hardened for BOMs, comma/semicolon/tab delimiters, escaped quotes, CRLF, malformed quoting, inconsistent columns, strict calendar dates, debit/credit ambiguity, conflicting amount columns and a hard 500-row limit.
+- Resolved statement rows now expose review reason, reviewer and timestamp in the reconciliation table; a Reviewed summary count is visible.
+- Verification: focused CSV tests 7/7 passed; TypeScript/ESLint command `npm run lint` passed; Vite production build passed locally; Cloudflare Worker tests 38/38 passed; full `npm test` 54 passed and 1 skipped.
+- The skipped Firestore Rules Emulator integration remains unverified because the emulator environment was not started.
+- No Cloudflare Worker or Pages deployment, no D1 migration, no Vercel deployment, no production change and no PR merge was performed. Authenticated role-by-role and Retail/Grocery end-to-end acceptance remain pending.
