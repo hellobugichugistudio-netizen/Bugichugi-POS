@@ -13,6 +13,8 @@ import {
   saveCustomFieldDefinition,
 } from '../../services/universalBusiness';
 import { formatMinorCurrency, getCurrencyFractionDigits, toMinorCurrencyUnits } from '../../types/universalBusiness';
+import { BUSINESS_TEMPLATES } from '../../types/businessTemplates';
+import type { BusinessTemplateId } from '../../types/businessTemplates';
 import type {
   BusinessModel,
   BusinessProfile,
@@ -47,6 +49,7 @@ export function UniversalBusinessPage() {
   const [customAttributes, setCustomAttributes] = useState<Record<string, string | number | boolean | null>>({});
   const [businessName, setBusinessName] = useState(tenant?.name || '');
   const [businessCategory, setBusinessCategory] = useState('');
+  const [templateId, setTemplateId] = useState<BusinessTemplateId>('GENERAL');
   const [businessModel, setBusinessModel] = useState<BusinessModel>('HYBRID');
   const [currency, setCurrency] = useState<string>(/^[A-Z]{3}$/.test(tenant?.currency || '') ? tenant!.currency : 'BDT');
   const [vatPercent, setVatPercent] = useState(String((tenant?.vatRateBps || 0) / 100));
@@ -77,6 +80,7 @@ export function UniversalBusinessPage() {
       if (savedProfile) {
         setBusinessName(savedProfile.name);
         setBusinessCategory(savedProfile.customCategoryName || '');
+        setTemplateId(savedProfile.templateId || 'GENERAL');
         setBusinessModel(savedProfile.businessModel);
         setItemKind(savedProfile.businessModel === 'SERVICE' ? 'SERVICE' : 'PRODUCT');
         setCurrency(savedProfile.currency);
@@ -111,6 +115,7 @@ export function UniversalBusinessPage() {
         name: businessName.trim(),
         categoryId: null,
         customCategoryName: businessCategory.trim(),
+        templateId,
         businessModel,
         currency: currency.trim().toUpperCase(),
         timezone: profile?.timezone || 'Asia/Dhaka',
@@ -228,8 +233,9 @@ export function UniversalBusinessPage() {
       {loading ? <div className="flex items-center gap-2 py-16 text-sm text-neutral-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading workspace data…</div> : panel === 'business' ? (
         <form onSubmit={(event) => void handleSaveBusiness(event)} className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           <section className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
-            <div><h2 className="font-display text-lg font-bold">Your business identity</h2><p className="mt-1 text-xs text-neutral-500">No industry template is required. Enter the category that describes your business.</p></div>
+            <div><h2 className="font-display text-lg font-bold">Your business identity</h2><p className="mt-1 text-xs text-neutral-500">Choose a starting template. You can still customize your business category and model.</p></div>
             <Field label="Business name"><input className={inputClass} required maxLength={140} value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Your Business Name" /></Field>
+            <Field label="Business template"><select className={inputClass} value={templateId} onChange={(e) => setTemplateId(e.target.value as BusinessTemplateId)}>{Object.values(BUSINESS_TEMPLATES).map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}</select><span className="mt-1 block text-[10px] text-neutral-500">{BUSINESS_TEMPLATES[templateId].description} Templates are setup presets; planned capabilities remain unavailable until implemented.</span></Field>
             <Field label="Business category (custom)"><input className={inputClass} value={businessCategory} onChange={(e) => setBusinessCategory(e.target.value)} maxLength={100} placeholder="e.g. Retail, consultancy, salon, repair shop…" /></Field>
             <div><span className={labelClass}>What do you sell?</span><div className="grid gap-2 sm:grid-cols-3">{([{value:'PRODUCT',title:'Products',desc:'Physical or digital goods'},{value:'SERVICE',title:'Services',desc:'Work, time or expertise'},{value:'HYBRID',title:'Both',desc:'Products and services'}] as const).map((option) => <button key={option.value} type="button" disabled={Boolean(profile)} onClick={() => { setBusinessModel(option.value); if (option.value === 'PRODUCT') setItemKind('PRODUCT'); if (option.value === 'SERVICE') setItemKind('SERVICE'); }} className={`rounded-xl border p-3 text-left transition ${businessModel === option.value ? 'border-violet-500 bg-violet-50 ring-1 ring-violet-200 dark:bg-violet-950/30 dark:ring-violet-900' : 'border-neutral-200 hover:border-neutral-300 dark:border-neutral-700'}`}><span className="block text-sm font-bold">{option.title}</span><span className="mt-1 block text-[11px] text-neutral-500">{option.desc}</span></button>)}</div></div>
             <div className="grid gap-4 sm:grid-cols-2"><Field label="Currency (ISO 4217)"><input className={inputClass} required minLength={3} maxLength={3} pattern="[A-Za-z]{3}" value={currency} disabled={Boolean(profile)} onChange={(e) => setCurrency(e.target.value.toUpperCase())} placeholder="BDT" /><span className="mt-1 block text-[10px] text-neutral-500">Use a three-letter code, e.g. BDT, USD, EUR, JPY or BHD. Currency and business model lock after initial setup to protect historical amounts and catalog consistency.</span></Field><Field label="Timezone"><input className={inputClass} value="Asia/Dhaka" readOnly /></Field></div>
