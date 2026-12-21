@@ -11,8 +11,8 @@ export function FeaturesPage() {
   return (
     <div className="min-h-screen bg-white text-neutral-950 dark:bg-[#09090B] dark:text-neutral-100">
       <SeoHead
-        title="Features — BUGICHUGI POS | Billing, Inventory, Offline Sync & AI Roadmap"
-        description="Explore all six capability groups in BUGICHUGI POS: counter billing, recipe-level inventory, Kitchen Display, manual tender tracking, IndexedDB offline sync, and AI roadmap."
+        title="Features — BUGICHUGI POS | Business Management Tools"
+        description="Explore business setup, product and service catalogs, team access, customer records, operational tools, and supported offline workflows in BUGICHUGI POS."
         path="/features"
       />
 
@@ -26,10 +26,10 @@ export function FeaturesPage() {
               Platform Capabilities
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight max-w-3xl [text-wrap:balance]">
-              Organized Systems for Fast Counters and Clean Books.
+              Practical Tools to Organize Your Business.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              Every module inside BUGICHUGI POS shares one tenant-isolated Cloudflare D1 data model and IndexedDB offline resilience layer. Modules marked Coming Soon are part of our active engineering roadmap and are never presented as active features.
+              Set up your business profile, organize products or services, manage team access, and use the operational tools enabled for your workspace. Some specialized workflows are business-specific and may require separate onboarding.
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               <Link
@@ -49,7 +49,7 @@ export function FeaturesPage() {
           </div>
         </section>
 
-        {/* Six Feature Categories A-F */}
+        {/* Core Platform Capabilities */}
         <section className="py-16 sm:py-20 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid md:grid-cols-2 gap-6">
             {FEATURE_CATEGORIES.map((category) => (
