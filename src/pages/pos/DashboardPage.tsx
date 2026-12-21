@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { calculateFinancialReport } from '../../services/financialReports';
 import { formatBDT } from '../../utils/money';
@@ -10,8 +9,7 @@ import { ReceiptModal } from '../../components/ui/ReceiptModal';
 import type { PosOrder } from '../../types/domain';
 
 export function DashboardPage() {
-  const { user } = useAuth();
-  const { tenant, products, tables, staff, orders, customers, ingredients, isLoading, refreshData } = usePos();
+  const { tenant, products, staff, orders, customers, ingredients, isLoading, refreshData } = usePos();
   const [dateRange, setDateRange] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('MONTH');
   const [chartView, setChartView] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
   const [receiptOrder, setReceiptOrder] = useState<PosOrder | null>(null);
