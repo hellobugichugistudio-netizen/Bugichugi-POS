@@ -178,7 +178,7 @@ export function SupportFaqPage() {
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold">Contact Support</h2>
               <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                Need help configuring your workspace, verifying staff roles, or planning a multi-branch launch? Reach BUGICHUGI DIGITAL directly.
+                Need help configuring your workspace, verifying staff roles, or planning a multi-branch launch? Contact the Bugichugi Studio team.
               </p>
               <a
                 href={`mailto:${platformSettings.supportEmail}`}
