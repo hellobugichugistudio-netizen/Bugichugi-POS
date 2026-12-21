@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ClipboardList, Package, ShoppingCart, Users, Wallet, ChefHat, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { formatBDT } from '../../utils/money';
+import { getBusinessProfile } from '../../services/universalBusiness';
+import type { BusinessProfile } from '../../types/universalBusiness';
+import { resolveBusinessTemplate } from '../../types/businessTemplates';
 
 function Metric({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
@@ -28,7 +32,19 @@ function Action({ to, label, description, icon: Icon }: {
 
 export function RoleDashboardPage() {
   const { user } = useAuth();
-  const { tenant, orders, products, ingredients, customers, staff, isLoading, refreshData } = usePos();
+  const { tenant, orders, products, customers, staff, isLoading, refreshData } = usePos();
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!tenant?.id) { setBusinessProfile(null); return () => { active = false; }; }
+    setProfileLoading(true);
+    getBusinessProfile(tenant.id).then((profile) => { if (active) setBusinessProfile(profile); })
+      .catch(() => { if (active) setBusinessProfile(null); })
+      .finally(() => { if (active) setProfileLoading(false); });
+    return () => { active = false; };
+  }, [tenant?.id]);
   const role = user?.role || 'MANAGER';
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -36,7 +52,8 @@ export function RoleDashboardPage() {
   const todayOrders = activeOrders.filter((order) => new Date(order.createdAt).getTime() >= todayStart.getTime());
   const todaySales = todayOrders.reduce((sum, order) => sum + order.totalMinor, 0);
   const pendingOrders = activeOrders.filter((order) => ['PENDING', 'PREPARING'].includes(order.kitchenStatus));
-  const lowStock = ingredients.filter((item) => item.currentStock <= item.minStockLevel);
+  const outOfStock = products.filter((item) => item.trackStock === true && Number(item.currentStock ?? 0) <= 0);
+  const resolvedTemplate = businessProfile?.templateId ? resolveBusinessTemplate(businessProfile.templateId, businessProfile.enabledModules) : null;
   const title = role === 'CASHIER' ? 'Cashier Dashboard' : role === 'KITCHEN_STAFF' ? 'Kitchen Dashboard' : role === 'ADMIN' ? 'Admin Dashboard' : 'Manager Dashboard';
 
   const links = role === 'CASHIER'
@@ -69,7 +86,7 @@ export function RoleDashboardPage() {
           <Metric label="Today's Sales" value={formatBDT(todaySales)} hint={`${todayOrders.length} recorded transactions`} />
           <Metric label="Today's Orders" value={String(todayOrders.length)} hint="Non-voided, non-refunded orders" />
           {role !== 'CASHIER' && <Metric label="Pending Operations" value={String(pendingOrders.length)} hint="Awaiting preparation or completion" />}
-          {role !== 'CASHIER' && <Metric label="Low Stock Items" value={String(lowStock.length)} hint="Tracked items at or below minimum" />}
+          {role !== 'CASHIER' && <Metric label="Out of Stock" value={String(outOfStock.length)} hint="Stock-tracked catalog items at zero" />}
           {role === 'CASHIER' && <Metric label="Customers" value={String(customers.length)} hint="Workspace customer records" />}
           {role === 'ADMIN' && <Metric label="Team Members" value={String(staff.length)} hint="Workspace staff records" />}
         </div>
@@ -83,6 +100,8 @@ export function RoleDashboardPage() {
         </section>
       ) : (
         <section className="space-y-3">
+          {resolvedTemplate && <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] uppercase tracking-wider text-neutral-500">Business template</p><h2 className="mt-1 text-sm font-semibold">{resolvedTemplate.template.label}</h2></div><span className="text-[10px] text-neutral-500">{resolvedTemplate.enabledCapabilities.length} available · {resolvedTemplate.unavailableCapabilities.length} planned</span></div><p className="mt-2 text-xs text-neutral-500">Planned workflows remain disabled until implementation and acceptance tests are complete.</p><div className="mt-3 flex flex-wrap gap-2">{resolvedTemplate.template.recommendedCapabilities.slice(0, 5).map((capabilityId) => { const capability = resolveBusinessTemplate(resolvedTemplate.template.id, businessProfile?.enabledModules).template.recommendedCapabilities.includes(capabilityId) ? capabilityId : null; return capability ? <span key={capability} className={'rounded-full px-2 py-1 text-[10px] ' + (resolvedTemplate.enabledCapabilities.includes(capability) ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300')}>{capability.replaceAll('_', ' ')} · {resolvedTemplate.enabledCapabilities.includes(capability) ? 'Available' : 'Planned'}</span> : null; })}</div></div>}
+          {!profileLoading && !businessProfile?.templateId && <p className="text-xs text-neutral-500">No business template has been configured for this workspace yet. Existing workspace data remains unchanged.</p>}
           <h2 className="text-sm font-semibold">Quick actions</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {links.map((item) => <Action key={item.to} {...item} />)}
@@ -98,7 +117,7 @@ export function RoleDashboardPage() {
           </section>
           <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-600" /><h2 className="text-sm font-semibold">Inventory attention</h2></div>
-            {lowStock.length ? <div className="mt-3 space-y-2">{lowStock.slice(0, 5).map((item) => <div key={item.id} className="flex justify-between gap-3 border-b border-neutral-100 py-2 text-xs last:border-0 dark:border-neutral-800"><span className="font-medium">{item.name}</span><span className="text-amber-700 dark:text-amber-400">{item.currentStock} / {item.minStockLevel} {item.unit}</span></div>)}</div> : <p className="mt-3 text-xs text-neutral-500">No low-stock alerts in the loaded inventory data.</p>}
+            {outOfStock.length ? <div className="mt-3 space-y-2">{outOfStock.slice(0, 5).map((item) => <div key={item.id} className="flex justify-between gap-3 border-b border-neutral-100 py-2 text-xs last:border-0 dark:border-neutral-800"><span className="font-medium">{item.name}</span><span className="text-amber-700 dark:text-amber-400">Out of stock</span></div>)}</div> : <p className="mt-3 text-xs text-neutral-500">No zero-balance stock-tracked catalog items in the loaded workspace data.</p>}
           </section>
         </div>
       )}
