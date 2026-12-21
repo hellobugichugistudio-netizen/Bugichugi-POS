@@ -1254,7 +1254,7 @@ const handleRequest = async (request, env) => {
           }
           const balance=Number(supplier.outstandingBalanceMinor || 0),totalMinor=Number(po.totalMinor || 0);
           if (!Number.isSafeInteger(balance) || balance<0 || !Number.isSafeInteger(totalMinor) || totalMinor<0) return respond(request,env,{error:"Supplier balance or purchase total is invalid."},409);
-          updates.push({type:"suppliers",id:String(po.supplierId),version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:action==="receive"?balance+totalMinor:Math.max(0,balance-totalMinor)}});
+          const paidMinor=Number(po.paidMinor || 0);if(!Number.isSafeInteger(paidMinor)||paidMinor<0||paidMinor>totalMinor)return respond(request,env,{error:"Purchase payment allocation is invalid."},409);const outstandingDelta=action==="receive"?totalMinor:-(totalMinor-paidMinor);updates.push({type:"suppliers",id:String(po.supplierId),version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:Math.max(0,balance+outstandingDelta),creditBalanceMinor:Number(supplier.creditBalanceMinor||0)+(action==="return"?paidMinor:0)}});
           updates.push({type:"purchaseOrders",id:purchaseOrderId,version:Number(poRow.version),data:{...po,status:action==="receive"?"RECEIVED":"RETURNED",...(action==="receive"?{receivedAt:new Date().toISOString()}:{}),updatedAt:new Date().toISOString()}});
           const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
           const whereSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
