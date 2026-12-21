@@ -18,7 +18,9 @@ type RecordType =
   | 'purchaseOrders'
   | 'supplierPayments'
   | 'expenses'
-  | 'cashLedger';
+  | 'cashLedger'
+  | 'cashAccounts'
+  | 'cashClosings';
 
 type Versioned<T> = T & { id: string; tenantId: string; version: number };
 
@@ -279,6 +281,7 @@ export async function listUniversalSupplierPayments(tenantId: string): Promise<U
 
 export async function createUniversalSupplierPayment(input: {
   supplierId: string;
+  accountId: string;
   amountMinor: number;
   idempotencyKey: string;
   method: string;
@@ -309,9 +312,10 @@ export interface UniversalExpense {
 export interface UniversalCashLedgerEntry {
   id: string;
   tenantId: string;
-  entryType: 'SUPPLIER_PAYMENT' | 'EXPENSE';
+  entryType: 'SUPPLIER_PAYMENT' | 'EXPENSE' | 'OPENING_BALANCE';
   direction: 'OUT' | 'IN';
   amountMinor: number;
+  accountId?: string;
   method: string;
   category: string;
   description: string;
@@ -334,6 +338,7 @@ export async function createUniversalExpense(input: {
   category: string;
   amountMinor: number;
   method: string;
+  accountId: string;
   notes?: string;
   idempotencyKey: string;
 }): Promise<{ id: string; duplicate?: boolean }> {
@@ -341,4 +346,64 @@ export async function createUniversalExpense(input: {
     throw new Error('Enter an expense title and a valid positive amount.');
   }
   return apiRequest('/pos/expenses', { method: 'POST', body: JSON.stringify(input) });
+}
+
+
+export interface UniversalCashAccount {
+  id: string;
+  tenantId: string;
+  name: string;
+  accountType: 'CASH' | 'BANK' | 'MOBILE_WALLET';
+  openingBalanceMinor: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface UniversalCashClosing {
+  id: string;
+  tenantId: string;
+  accountId: string;
+  accountName: string;
+  accountType: string;
+  businessDate: string;
+  openingBalanceMinor: number;
+  cashInMinor: number;
+  cashOutMinor: number;
+  expectedBalanceMinor: number;
+  countedBalanceMinor: number;
+  varianceMinor: number;
+  closedAt: string;
+  closedBy: string;
+}
+
+export async function listUniversalCashAccounts(tenantId: string): Promise<UniversalCashAccount[]> {
+  return listRecords<UniversalCashAccount>(tenantId, 'cashAccounts');
+}
+
+export async function listUniversalCashClosings(tenantId: string): Promise<UniversalCashClosing[]> {
+  return listRecords<UniversalCashClosing>(tenantId, 'cashClosings');
+}
+
+export async function createUniversalCashAccount(input: {
+  name: string;
+  accountType: UniversalCashAccount['accountType'];
+  openingBalanceMinor: number;
+  idempotencyKey: string;
+}): Promise<{ id: string; duplicate?: boolean }> {
+  if (!input.name.trim() || !Number.isSafeInteger(input.openingBalanceMinor) || input.openingBalanceMinor < 0 || input.idempotencyKey.length < 8) {
+    throw new Error('Enter an account name and a valid opening balance.');
+  }
+  return apiRequest('/pos/cash-accounts', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function closeUniversalCashDay(input: {
+  accountId: string;
+  businessDate: string;
+  countedBalanceMinor: number;
+  idempotencyKey: string;
+}): Promise<{ id: string; expectedBalanceMinor: number; countedBalanceMinor: number; varianceMinor: number; duplicate?: boolean }> {
+  if (!input.accountId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(input.businessDate) || !Number.isSafeInteger(input.countedBalanceMinor) || input.countedBalanceMinor < 0 || input.idempotencyKey.length < 8) {
+    throw new Error('Select an account and enter a valid counted balance.');
+  }
+  return apiRequest(`/pos/cash-accounts/${encodeURIComponent(input.accountId)}/close`, { method: 'POST', body: JSON.stringify(input) });
 }
