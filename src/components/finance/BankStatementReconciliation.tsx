@@ -169,14 +169,37 @@ export function BankStatementReconciliation(props: {
     (filter === 'ALL' || (filter === 'MATCHED' ? item.matchStatus === 'MATCHED' : item.matchStatus !== 'MATCHED')) &&
     (props.accountFilter === 'ALL' || item.accountId === props.accountFilter)
   );
+  const possibleBankFees = visible.filter((item) =>
+    item.matchStatus !== 'MATCHED' && /bank fee|service charge|transaction fee|commission|sms charge|vat on charge|maintenance fee|transfer charge/i.test(item.description)
+  );
+
+  const exportVisibleCsv = () => {
+    const fields = ['Date', 'Account', 'Description', 'Reference', 'Direction', 'Amount Minor', 'Match Status', 'Matched Ledger Entry'];
+    const rows = visible.map((item) => [
+      item.transactionDate, item.accountName, item.description, item.reference || '',
+      item.direction, String(item.amountMinor), item.matchStatus, item.matchedLedgerEntryId || '',
+    ]);
+    const quote = (value: string) => '"' + value.replace(/"/g, '""') + '"';
+    const csv = [fields, ...rows].map((row) => row.map((value) => quote(String(value))).join(',')).join('\\r\\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'bugichugi-bank-reconciliation.csv';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="border-t border-neutral-200 dark:border-neutral-800 pt-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="text-sm font-semibold">Bank Statement Import &amp; Matching</h3><p className="text-[11px] text-neutral-500">Import CSV transactions and confirm amount/direction matches. Ledger entries are not changed.</p></div>
-        <select value={filter} onChange={(event) => setFilter(event.target.value as 'ALL' | 'UNMATCHED' | 'MATCHED')} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
-          <option value="UNMATCHED">Unmatched</option><option value="MATCHED">Matched</option><option value="ALL">All rows</option>
-        </select>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={exportVisibleCsv} disabled={visible.length === 0} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 text-xs font-semibold disabled:opacity-50">Export CSV</button>
+          <select value={filter} onChange={(event) => setFilter(event.target.value as 'ALL' | 'UNMATCHED' | 'MATCHED')} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
+            <option value="UNMATCHED">Unmatched</option><option value="MATCHED">Matched</option><option value="ALL">All rows</option>
+          </select>
+        </div>
       </div>
       <div className="grid sm:grid-cols-[1fr_1fr] gap-2 print:hidden">
         <select value={accountId} onChange={(event) => setAccountId(event.target.value)} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
@@ -193,6 +216,7 @@ export function BankStatementReconciliation(props: {
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Matched</div><div className="font-mono font-bold text-lg text-emerald-600">{transactions.filter((x) => x.matchStatus === 'MATCHED').length}</div></div>
         <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] text-neutral-500">Unmatched</div><div className="font-mono font-bold text-lg text-amber-600">{transactions.filter((x) => x.matchStatus !== 'MATCHED').length}</div></div>
       </div>
+      {possibleBankFees.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/20"><p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Possible bank charges — review only</p><p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">{possibleBankFees.length} unmatched row(s) contain common fee or charge descriptions. No ledger entry is created automatically.</p><div className="mt-2 space-y-1">{possibleBankFees.slice(0, 5).map((item) => <div key={item.id} className="flex justify-between gap-2 text-[11px]"><span className="truncate">{item.transactionDate} · {item.description}</span><span className="shrink-0 font-mono">{formatBDT(item.amountMinor)}</span></div>)}</div></div>}
       <div className="max-h-[380px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
         <table className="w-full min-w-[680px] text-left text-xs">
           <thead className="sticky top-0 bg-neutral-50 dark:bg-neutral-900 text-neutral-500"><tr><th className="p-3">Date / Account</th><th className="p-3">Description / Ref</th><th className="p-3 text-right">Amount</th><th className="p-3">Suggested ledger match</th><th className="p-3">Action</th></tr></thead>
