@@ -1,3 +1,5 @@
+import type { BusinessTemplateId } from './businessTemplates';
+
 export type BusinessModel = 'PRODUCT' | 'SERVICE' | 'HYBRID';
 export type CatalogItemKind = 'PRODUCT' | 'SERVICE';
 export type CustomFieldType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'SELECT';
@@ -10,6 +12,8 @@ export interface BusinessProfile {
   name: string;
   categoryId: string | null;
   customCategoryName: string;
+  /** Optional for legacy profiles created before business templates existed. */
+  templateId?: BusinessTemplateId;
   businessModel: BusinessModel;
   currency: string;
   timezone: string;
