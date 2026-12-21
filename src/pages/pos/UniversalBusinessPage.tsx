@@ -16,12 +16,15 @@ import {
   saveCustomFieldDefinition,
   listUniversalSuppliers,
   listUniversalPurchaseOrders,
+  listUniversalSupplierPayments,
   createUniversalSupplier,
   createUniversalPurchaseOrder,
+  createUniversalSupplierPayment,
   receiveUniversalPurchaseOrder,
   returnUniversalPurchaseOrder,
   type UniversalSupplier,
   type UniversalPurchaseOrder,
+  type UniversalSupplierPayment,
 } from '../../services/universalBusiness';
 import { formatMinorCurrency, getCurrencyFractionDigits, toMinorCurrencyUnits } from '../../types/universalBusiness';
 import { BUSINESS_TEMPLATES } from '../../types/businessTemplates';
@@ -139,19 +142,27 @@ export function UniversalBusinessPage() {
   const [purchaseItemId, setPurchaseItemId] = useState('');
   const [purchaseQuantity, setPurchaseQuantity] = useState('1');
   const [purchaseUnitCost, setPurchaseUnitCost] = useState('');
+  const [purchaseLines, setPurchaseLines] = useState<Array<{ rowId: string; itemId: string; quantity: string; unitCost: string }>>([{ rowId: 'line-1', itemId: '', quantity: '1', unitCost: '' }]);
+  const [supplierPayments, setSupplierPayments] = useState<UniversalSupplierPayment[]>([]);
+  const [paymentSupplierId, setPaymentSupplierId] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [paymentRequestKey, setPaymentRequestKey] = useState(() => crypto.randomUUID());
 
   const refresh = useCallback(async () => {
     if (!user?.tenantId) return;
     setLoading(true);
     setError('');
     try {
-      const [savedProfile, savedCategories, savedItems, savedCustomFields, savedSuppliers, savedPurchaseOrders] = await Promise.all([
+      const [savedProfile, savedCategories, savedItems, savedCustomFields, savedSuppliers, savedPurchaseOrders, savedSupplierPayments] = await Promise.all([
         getBusinessProfile(user.tenantId),
         listUniversalCatalogCategories(user.tenantId),
         listUniversalCatalogItems(user.tenantId),
         listCustomFieldDefinitions(user.tenantId, 'CATALOG_ITEM'),
         listUniversalSuppliers(user.tenantId),
         listUniversalPurchaseOrders(user.tenantId),
+        listUniversalSupplierPayments(user.tenantId),
       ]);
       setProfile(savedProfile);
       if (savedProfile) {
@@ -169,8 +180,11 @@ export function UniversalBusinessPage() {
       setCustomFields(savedCustomFields);
       setSuppliers(savedSuppliers);
       setPurchaseOrders(savedPurchaseOrders);
+      setSupplierPayments(savedSupplierPayments);
       setPurchaseSupplierId((current) => current || savedSuppliers[0]?.id || '');
       setPurchaseItemId((current) => current || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '');
+      setPurchaseLines((current) => current.map((line) => ({ ...line, itemId: line.itemId || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '' })));
+      setPaymentSupplierId((current) => current || savedSuppliers[0]?.id || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load business data.');
     } finally {
@@ -302,16 +316,36 @@ export function UniversalBusinessPage() {
   async function handleCreatePurchase(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
-      const item = activeItems.find((entry) => entry.id === purchaseItemId);
-      if (!item || item.kind !== 'PRODUCT' || !item.trackStock) throw new Error('Choose an active stock-tracked product.');
-      const quantity = Number(purchaseQuantity);
-      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Enter a positive purchase quantity.');
-      const unitCostMinor = toMinorCurrencyUnits(Number(purchaseUnitCost), currency);
-      const created = await createUniversalPurchaseOrder({ supplierId: purchaseSupplierId, items: [{ catalogItemId: item.id, quantity, unitCostMinor }] });
+      const items = purchaseLines.map((line) => {
+        const item = activeItems.find((entry) => entry.id === line.itemId);
+        const quantity = Number(line.quantity);
+        const unitCostMinor = toMinorCurrencyUnits(Number(line.unitCost), currency);
+        if (!item || item.kind !== 'PRODUCT' || !item.trackStock) throw new Error('Every purchase line must select an active stock-tracked product.');
+        if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Every purchase line needs a positive quantity.');
+        if (!line.unitCost.trim() || !Number.isSafeInteger(unitCostMinor) || unitCostMinor < 0) throw new Error('Enter a valid unit cost for every purchase line.');
+        return { catalogItemId: item.id, quantity, unitCostMinor };
+      });
+      if (!purchaseSupplierId || items.length < 1 || items.length > 100) throw new Error('Choose a supplier and add at least one purchase item.');
+      const created = await createUniversalPurchaseOrder({ supplierId: purchaseSupplierId, items });
       if (user?.tenantId) setPurchaseOrders(await listUniversalPurchaseOrders(user.tenantId));
-      setPurchaseQuantity('1'); setPurchaseUnitCost('');
-      setNotice(`Purchase order ${created.poNumber} created. Receive it when goods arrive to update stock.`);
+      setPurchaseLines([{ rowId: crypto.randomUUID(), itemId: activeItems.find((item) => item.kind === 'PRODUCT' && item.trackStock)?.id || '', quantity: '1', unitCost: '' }]);
+      setNotice(`Purchase order ${created.poNumber} created with ${items.length} item(s). Receive it when goods arrive to update stock.`);
     } catch (err) { setError(err instanceof Error ? err.message : 'Purchase order could not be created.'); }
+    finally { setSaving(false); }
+  }
+
+  async function handleSupplierPayment(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      const amountMinor = toMinorCurrencyUnits(Number(paymentAmount), currency);
+      const result = await createUniversalSupplierPayment({ supplierId: paymentSupplierId, amountMinor, idempotencyKey: paymentRequestKey, method: paymentMethod, reference: paymentReference.trim() });
+      if (user?.tenantId) {
+        const [nextSuppliers, nextOrders, nextPayments] = await Promise.all([listUniversalSuppliers(user.tenantId), listUniversalPurchaseOrders(user.tenantId), listUniversalSupplierPayments(user.tenantId)]);
+        setSuppliers(nextSuppliers); setPurchaseOrders(nextOrders); setSupplierPayments(nextPayments);
+      }
+      setPaymentAmount(''); setPaymentReference(''); setPaymentRequestKey(crypto.randomUUID());
+      setNotice(result.duplicate ? 'This payment was already recorded; no duplicate payment was created.' : `Supplier payment recorded: ${formatMinorCurrency(result.appliedMinor, currency)} applied to outstanding purchase orders.`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Supplier payment could not be recorded.'); }
     finally { setSaving(false); }
   }
 
