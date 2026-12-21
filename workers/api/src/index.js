@@ -2530,6 +2530,31 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{ok:true,movementId,currentStock:resultingBalance});
         }
 
+        if (path === "/api/finance/bank-statement-resolutions" && request.method === "POST") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Only owners, admins and managers can review bank statements." }, 403);
+          const body = await readJson(request);
+          const statementId = String(body?.statementTransactionId || "").trim();
+          const resolution = String(body?.resolution || "").trim().toUpperCase();
+          const reason = String(body?.reason || "").trim();
+          const expectedVersion = Number(body?.expectedVersion);
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(statementId) || !["BANK_FEE", "IGNORED"].includes(resolution) || reason.length < 3 || reason.length > 300 || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return respond(request, env, { error: "Statement ID, valid resolution, a 3–300 character reason and expected version are required." }, 400);
+          const row = await env.DB.prepare("SELECT data_json,version FROM business_records WHERE business_id=? AND record_type='bankStatementTransactions' AND id=?").bind(actor.business_id, statementId).first();
+          if (!row) return respond(request, env, { error: "Bank statement transaction not found in this workspace." }, 404);
+          if (Number(row.version) !== expectedVersion) return respond(request, env, { error: "Statement transaction changed. Refresh before resolving." }, 409);
+          let statement = {};
+          try { statement = JSON.parse(row.data_json || "{}"); } catch { return respond(request, env, { error: "Stored statement data is invalid." }, 500); }
+          if (statement.matchStatus !== "UNMATCHED" || statement.resolution) return respond(request, env, { error: "Only unresolved, unmatched statement rows can be reviewed." }, 409);
+          const reviewedAt = new Date().toISOString();
+          const nextData = { ...statement, id: statementId, tenantId: actor.business_id, matchStatus: "RESOLVED", resolution, resolutionReason: reason, reviewedAt, reviewedBy: actor.user_id };
+          const auditId = makeId();
+          const result = await env.DB.batch([
+            env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type='bankStatementTransactions' AND id=? AND version=? AND json_extract(data_json,'$.matchStatus')='UNMATCHED'").bind(JSON.stringify(nextData), actor.business_id, statementId, expectedVersion),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'bank_statement.resolved','bankStatementTransactions',?,? WHERE changes() > 0").bind(auditId, actor.business_id, actor.user_id, statementId, JSON.stringify({ resolution, reason, amountMinor: Number(statement.amountMinor), accountId: statement.accountId })),
+          ]);
+          if (Number(result[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Statement transaction changed or was reviewed by another request." }, 409);
+          return respond(request, env, { ok: true, transaction: nextData, version: expectedVersion + 1 });
+        }
+
         if (path === "/api/finance/bank-statement-matches" && request.method === "POST") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
             return respond(request, env, { error: "Only owners, admins and managers can reconcile bank statements." }, 403);
