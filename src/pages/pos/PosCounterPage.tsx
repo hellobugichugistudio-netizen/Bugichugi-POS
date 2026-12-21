@@ -581,6 +581,7 @@ export function PosCounterPage() {
       setRefundTarget(null);
       setRefundReason('');
       await refreshData();
+      if (tenant?.id) setRefundRecords((await listUniversalRefunds(tenant.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     } catch (err) {
       setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Refund/Void failed.' });
     } finally {
