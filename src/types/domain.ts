@@ -276,6 +276,8 @@ export interface PosOrder {
   serviceChargeMinor: number;
   totalMinor: number;
   paidMinor: number;
+  refundedMinor?: number;
+  refundStatus?: 'PARTIALLY_REFUNDED' | 'REFUNDED';
   changeMinor: number;
   payments: PaymentRecord[];
   /** Locally queued tender only; never included in server-settled paidMinor/paymentStatus. */
