@@ -210,6 +210,37 @@ test('record CRUD is tenant-scoped, role-checked and optimistic-versioned', asyn
   } finally { env.DB.close(); }
 });
 
+test('universal catalog records are mirrored into the POS sales catalog atomically', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const created = await createAccount(env, 'catalog-owner@example.com');
+    const headers = { token: created.token, businessId: created.business.id };
+    const item = { id: 'universal-service-1', tenantId: created.business.id, ownerUid: created.user.id, memberUids: [created.user.id], kind: 'SERVICE', categoryId: null, name: 'Consultation', description: 'One-hour consultation', sku: 'CONSULT-01', unit: 'hour', sellingPriceMinor: 250000, costPriceMinor: null, trackStock: false, currentStock: null, customAttributes: {}, isActive: true };
+    const add = await call(env, '/api/records', { method: 'POST', ...headers, body: { type: 'catalogItems', id: item.id, data: item } });
+    assert.equal(add.status, 201);
+    const mirror = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id, item.id).first();
+    assert.ok(mirror);
+    const posProduct = JSON.parse(mirror.data_json);
+    assert.equal(posProduct.name, 'Consultation');
+    assert.equal(posProduct.sellingPriceMinor, 250000);
+    assert.equal(posProduct.isAvailable, true);
+    assert.equal(posProduct.sourceUniversalCatalog, true);
+    assert.equal(posProduct.universalKind, 'SERVICE');
+    const update = await call(env, '/api/records', { method: 'PUT', ...headers, body: { type: 'catalogItems', id: item.id, expectedVersion: 1, data: { ...item, sellingPriceMinor: 275000 } } });
+    assert.equal(update.status, 200);
+    const updatedMirror = await env.DB.prepare("SELECT data_json,version FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id, item.id).first();
+    assert.equal(JSON.parse(updatedMirror.data_json).sellingPriceMinor, 275000);
+    assert.equal(updatedMirror.version, 2);
+    const tracked = { ...item, id: 'universal-stock-1', kind: 'PRODUCT', trackStock: true, currentStock: 12, sku: 'RICE-01', name: 'Rice Bag' };
+    const trackedAdd = await call(env, '/api/records', { method: 'POST', ...headers, body: { type: 'catalogItems', id: tracked.id, data: tracked } });
+    assert.equal(trackedAdd.status, 201);
+    const trackedMirror = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id, tracked.id).first();
+    const trackedProduct = JSON.parse(trackedMirror.data_json);
+    assert.equal(trackedProduct.trackStock, true);
+    assert.equal(trackedProduct.isAvailable, false);
+  } finally { env.DB.close(); }
+});
+
 test('cashier membership cannot read staff records or write product catalog records', async () => {
   const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
   try {
