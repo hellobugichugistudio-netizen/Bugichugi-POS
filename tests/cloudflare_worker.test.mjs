@@ -244,9 +244,10 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     const saleResult = await sale.json();
     assert.equal(saleResult.totalMinor, 288750);
     env.DB.exec("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?", created.user.id);
+    const salesCashAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...headers, body: { name: 'Service Sales Cash', accountType: 'CASH', openingBalanceMinor: 0, idempotencyKey: 'service-sales-cash-001' } })).json();
     const settlement = await call(env, '/api/payments/settle', { method: 'POST', ...headers, body: {
       tenantId: created.business.id, orderId: saleResult.orderId, idempotencyKey: 'universal-service-payment-01',
-      payments: [{ method: 'CASH', amountMinor: 288750, reference: 'TEST-CASH' }],
+      payments: [{ method: 'CASH', amountMinor: 288750, reference: 'TEST-CASH', accountId: salesCashAccount.id }],
     } });
     assert.equal(settlement.status, 200, await settlement.clone().text());
     assert.equal((await settlement.json()).paymentStatus, 'PAID');
@@ -566,7 +567,7 @@ test('order creation is server-priced, idempotent and atomic across stock and ta
     const orderBody = {
       clientUuid: 'offline-order-001', orderType: 'DINE_IN', tableId: table.id, guestCount: 2,
       items: [{ productId: product.id, quantity: 2, addonNames: [], itemDiscountMinor: 0 }],
-      payments: [{ method: 'CASH', amountMinor: 5000, accountId: cashAccount.id }],
+      payments: [{ method: 'CASH', amountMinor: 5000 }],
     };
     const created = await call(env, '/api/pos/orders', { method: 'POST', ...auth, body: orderBody });
     const createdText = await created.text();
@@ -652,7 +653,7 @@ test('payment settlement enforces verified identity, partial/full payment, cash 
 
     const finalPayment = await call(env, '/api/sync', {
       method: 'POST', ...auth,
-      body: { type: 'SETTLE_ORDER', clientUuid: 'settle-queue-003', payload: { orderId: order.orderId, idempotencyKey: 'settle-key-003', payments: [{ method: 'CASH', amountMinor: 5000 }] } },
+      body: { type: 'SETTLE_ORDER', clientUuid: 'settle-queue-003', payload: { orderId: order.orderId, idempotencyKey: 'settle-key-003', payments: [{ method: 'CASH', amountMinor: 5000, accountId: cashAccount.id }] } },
     });
     assert.equal(finalPayment.status, 200, await finalPayment.clone().text());
     const finalData = await finalPayment.json();
@@ -1423,6 +1424,7 @@ test('order creation stays within D1 bind and batch limits with many distinct pr
   try {
     const owner = await createAccount(env, 'large-order-owner@example.com');
     const auth = { token: owner.token, businessId: owner.business.id };
+    const cashAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Bulk Sales Cash', accountType: 'CASH', openingBalanceMinor: 0, idempotencyKey: 'bulk-sales-cash-001' } })).json();
     const items = [];
     for (let index = 0; index < 40; index += 1) {
       const ingredientId = `bulk-ingredient-${index}`;
@@ -1459,7 +1461,7 @@ test('order creation stays within D1 bind and batch limits with many distinct pr
       method:'POST', ...auth,
       body:{
         tenantId:owner.business.id,orderId:data.orderId,idempotencyKey:'bulk-settle-001',
-        payments:[{method:'CASH',amountMinor:42000}],
+        payments:[{method:'CASH',amountMinor:42000,accountId:cashAccount.id}],
       },
     });
     assert.equal(settled.status,200,await settled.clone().text());
