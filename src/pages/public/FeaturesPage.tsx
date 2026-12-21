@@ -4,7 +4,6 @@ import { ArrowRight, Check } from 'lucide-react';
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
-import { ProductShowcase } from '../../components/public/ProductShowcase';
 import { FEATURE_CATEGORIES } from '../../data/publicSiteData';
 
 export function FeaturesPage() {
@@ -82,20 +81,6 @@ export function FeaturesPage() {
           </div>
         </section>
 
-        {/* Visual UI Showcase */}
-        <section className="py-16 sm:py-20">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
-                Interface Walkthrough
-              </p>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                Inspect Workspace Screens Directly
-              </h2>
-            </div>
-            <ProductShowcase />
-          </div>
-        </section>
       </main>
 
       <PublicFooter />
