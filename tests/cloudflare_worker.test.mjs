@@ -830,10 +830,26 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor, 1000);
 
     const supplierPayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
-      method: 'POST', ...auth, body: { amountMinor: 400 },
+      method: 'POST', ...auth, body: { amountMinor: 400, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER', reference: 'TXN-001' },
     });
     assert.equal(supplierPayment.status, 200);
     assert.equal((await supplierPayment.json()).outstandingBalanceMinor, 600);
+    const paymentRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?")
+      .bind(owner.business.id,'supplier-pay-0001').first();
+    assert.ok(paymentRow);
+    assert.equal(JSON.parse(paymentRow.data_json).allocations[0].amountMinor,400);
+    const paidOrderRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id=?")
+      .bind(owner.business.id,po.id).first();
+    assert.equal(JSON.parse(paidOrderRow.data_json).paidMinor,400);
+    const duplicatePayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
+      method: 'POST', ...auth, body: { amountMinor: 400, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER' },
+    });
+    assert.equal(duplicatePayment.status,200);
+    assert.equal((await duplicatePayment.json()).duplicate,true);
+    const overPayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
+      method: 'POST', ...auth, body: { amountMinor: 601, idempotencyKey: 'supplier-pay-over-01' },
+    });
+    assert.equal(overPayment.status,409);
 
     const returned = await call(env, `/api/pos/purchase-orders/${po.id}/return`, { method: 'POST', ...auth });
     assert.equal(returned.status, 200, await returned.clone().text());
@@ -847,6 +863,10 @@ test('supplier payment and purchase order receive/return update stock, balances 
     supplierRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?")
       .bind(owner.business.id,supplier.id).first();
     assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor, 0);
+    assert.equal(JSON.parse(supplierRow.data_json).creditBalanceMinor,400);
+    const returnedPoRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id=?")
+      .bind(owner.business.id,po.id).first();
+    assert.equal(JSON.parse(returnedPoRow.data_json).paidMinor,400);
     const movements = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='movements'")
       .bind(owner.business.id).first();
     assert.equal(Number(movements.count), 2);
