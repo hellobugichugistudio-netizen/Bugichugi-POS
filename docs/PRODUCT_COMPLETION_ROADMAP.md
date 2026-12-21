@@ -1,0 +1,81 @@
+# BUGICHUGI POS — Overall Completion Roadmap
+
+Last updated: 2026-12-21  
+Working branch: `migration/cloudflare-clean-staging`  
+Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/pull/34
+
+## Delivery guardrails
+
+- All implementation and validation work stays on `migration/cloudflare-clean-staging`.
+- Do not merge to `main`, deploy production, change production Firebase/Cloudflare resources, enable paid billing, or trigger a Vercel deployment without a separate explicit approval.
+- Keep legacy Firebase source/data intact for rollback until Cloudflare preview acceptance and a separate removal decision.
+- A feature is not considered complete because its UI exists. Completion requires backend authorization, tenant isolation, idempotency, tests, staging deployment where approved, and authenticated browser acceptance.
+- Planned business-template capabilities must remain visibly planned and must not be enabled by dashboard/navigation code.
+
+## Current implementation update
+
+### Individual dashboards — implementation started
+
+- Owner retains the existing detailed owner dashboard.
+- Admin, Manager, Cashier and Kitchen Staff now have a role-specific dashboard component.
+- Admin navigation entries were added to the existing operational navigation groups.
+- The role dashboards use the existing workspace snapshot only; they do not invent or fabricate live data.
+- This is code committed to the staging branch, not yet CI-verified or deployed.
+- Remaining: dashboard tests, role-by-role authenticated browser acceptance, capability-aware widgets, and template-aware dashboard navigation.
+
+## Workstream status
+
+| Workstream | Current state | Remaining acceptance work |
+|---|---|---|
+| Authentication & workspace | PARTIAL | Configure staging Google OAuth and one-time owner bootstrap; authenticated login, workspace switching, invite and logout E2E; recovery email provider; measure Workers Free CPU budget. |
+| Role permissions & navigation | PARTIAL | Verify every role against UI and Worker API; admin routes; cashier financial data boundaries; kitchen-only access; negative authorization tests. |
+| Individual dashboards | IN PROGRESS | Test Owner/Admin/Manager/Cashier/Kitchen dashboards; template-specific widgets; correct date windows; empty/loading/error states; mobile responsiveness. |
+| Business templates & capabilities | PARTIAL | Verify each template's enabled/planned capabilities; hide unavailable navigation; add per-template acceptance suites; preserve legacy enabledModules and restaurant adapter. |
+| Universal catalog & inventory | IMPLEMENTED FOUNDATION | Full Retail/Grocery workflow acceptance; service items must not deduct stock; variants, serial/IMEI, batch/expiry and multi-warehouse remain gated until implemented. |
+| Supplier purchasing | IMPLEMENTED FOUNDATION | Verify multi-item PO lifecycle, partial receipts, supplier credits/returns, payment allocation, outstanding balance and duplicate retry in authenticated staging. |
+| Sales & order lifecycle | PARTIAL | Validate edit/hold/cancel/void/refund, delivery, credit sales and order-history parity; ensure one-time stock deduction and correct financial reversal. |
+| Payments & settlement | PARTIAL | Authenticated cash/mobile/bank/card settlement E2E, partial/full/duplicate retry, cashier settlement and account reconciliation. |
+| Expenses, cashbook & accounts | IMPLEMENTED FOUNDATION | Verify expense and supplier payment cash-ledger atomicity; verify cash/bank/mobile account opening balances, transfers, daily close, variance and duplicate close. Do not call this a full double-entry general ledger. |
+| Customer refunds & returns | CODE IMPLEMENTED / STAGING VERIFY PENDING | Apply migration 0015 only after checking actual staging migration history; deploy staging Worker only after CI and explicit staging release decision; verify partial/full refund, returned stock, cash-ledger reversal and audit. |
+| Refund history & return register | CODE IMPLEMENTED | Authenticated list/filter/amount totals and return quantities; test refresh after refund, account filtering and permissions. |
+| Bank statement import & matching | CODE IMPLEMENTED / STAGING VERIFY PENDING | Test CSV parsing and partial-import recovery; server-side match uniqueness and tenant/account validation; partial/split allocations; unmatched resolution; bank fee suggestions; period locks; audit trail; CSV export. |
+| Finance reports | PARTIAL | Reconcile sales collection, supplier payments, refunds, expenses, daily closing and bank statement against cash ledger; test date filters, account balances and export arithmetic. |
+| Offline-first & sync | PARTIAL | Browser reload/offline/reconnect/replay/conflict E2E; duplicate replay prevention; stale catalog and settlement recovery; failed queue retry and observability. |
+| Frontend migration | PARTIAL | Authenticated journey parity, responsive QA, accessibility, error boundaries, and no active Firebase runtime imports. Retain legacy Firebase files until approved rollback window ends. |
+| Cloudflare staging & Pages preview | PARTIAL | Confirm current Worker version and D1 migrations from live staging; deploy latest approved staging Worker/migrations only after checks; authenticated browser acceptance. |
+| Public product website & legal | PARTIAL | Verify product claims against actually available capabilities, pricing/plan gates, support/legal content and walkthrough accuracy. |
+| Security, audit & reliability | PARTIAL | Full tenant-isolation and role-negative suite, idempotency races, audit completeness, input limits, backup/restore drill, load/CPU/subrequest checks. |
+
+## Release gates
+
+### Gate A — feature implementation
+- Dashboard and reconciliation changes compile and pass all relevant tests.
+- No planned capability is exposed as available.
+- No role can view or mutate records outside its permission and tenant.
+
+### Gate B — staging backend
+- Confirm migration history and current Worker deployment from live staging.
+- Apply only missing staging migrations after reviewing SQL and backups/rollback implications.
+- Deploy only to the named staging Worker and run post-deploy health/API smoke checks.
+- Do not run a production deployment.
+
+### Gate C — authenticated acceptance
+- Configure staging-only Google OAuth and owner bootstrap.
+- Exercise Owner, Admin, Manager, Cashier and Kitchen Staff journeys.
+- Exercise at least Retail and Grocery end-to-end before calling those workflows ready.
+- Validate Finance end-to-end: sale → collection → cash/bank ledger → expense/purchase/refund → statement match → daily close/report.
+- Validate offline reload and replay.
+
+### Gate D — release review
+- Review PR #34 conflicts and changed files.
+- Confirm all CI checks and staging acceptance evidence.
+- Only after explicit user approval, consider merge/deployment. Vercel remains deferred until explicitly requested.
+
+## Next implementation sequence
+
+1. Finish role-specific dashboards and navigation tests.
+2. Harden bank reconciliation server-side: unique match allocation, partial/split matching, unmatched resolution, fees review, period lock, audit and export.
+3. Add end-to-end Finance reconciliation tests across sales, suppliers, expenses, refunds, cash accounts and daily closing.
+4. Complete Retail + Grocery operational acceptance and fix workflow gaps.
+5. Run full role/security/tenant/offline regression.
+6. Reconcile live staging migration/Worker state, then request approval before any staging deployment requiring data or service changes.
