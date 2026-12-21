@@ -290,3 +290,53 @@ export async function createUniversalSupplierPayment(input: {
     body: JSON.stringify(input),
   });
 }
+
+
+export interface UniversalExpense {
+  id: string;
+  tenantId: string;
+  title: string;
+  category: string;
+  amountMinor: number;
+  method: string;
+  notes?: string;
+  incurredAt: string;
+  createdAt?: string;
+}
+
+export interface UniversalCashLedgerEntry {
+  id: string;
+  tenantId: string;
+  entryType: 'SUPPLIER_PAYMENT' | 'EXPENSE';
+  direction: 'OUT' | 'IN';
+  amountMinor: number;
+  method: string;
+  category: string;
+  description: string;
+  reference?: string;
+  sourceType: string;
+  sourceId: string;
+  createdAt: string;
+}
+
+export async function listUniversalExpenses(tenantId: string): Promise<UniversalExpense[]> {
+  return listRecords<UniversalExpense>(tenantId, 'expenses');
+}
+
+export async function listUniversalCashLedger(tenantId: string): Promise<UniversalCashLedgerEntry[]> {
+  return listRecords<UniversalCashLedgerEntry>(tenantId, 'cashLedger');
+}
+
+export async function createUniversalExpense(input: {
+  title: string;
+  category: string;
+  amountMinor: number;
+  method: string;
+  notes?: string;
+  idempotencyKey: string;
+}): Promise<{ id: string; duplicate?: boolean }> {
+  if (!input.title.trim() || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.idempotencyKey.length < 8) {
+    throw new Error('Enter an expense title and a valid positive amount.');
+  }
+  return apiRequest('/pos/expenses', { method: 'POST', body: JSON.stringify(input) });
+}
