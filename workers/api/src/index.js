@@ -1097,7 +1097,7 @@ const handleRequest = async (request, env) => {
           return respond(request, env, { ok: true, version: saved.version });
         }
 
-        const supplierPaymentMatch = path.match(/^\\/api\\/pos\\/suppliers\\/([^/]+)\\/pay$/);
+        const supplierPaymentMatch = path.match(/^\/api\/pos\/suppliers\/([^/]+)\/pay$/);
         if (supplierPaymentMatch && request.method === "POST") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Insufficient workspace permissions."},403);
           const body=await readJson(request),amountMinor=Number(body?.amountMinor),idempotencyKey=String(body?.idempotencyKey || "").trim();
