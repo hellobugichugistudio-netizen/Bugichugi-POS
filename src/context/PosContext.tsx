@@ -81,6 +81,7 @@ export interface CreateOrderInput {
     method: PaymentMethod;
     amountMinor: number;
     reference: string;
+    accountId: string;
   }>;
 }
 
@@ -114,7 +115,7 @@ interface PosContextValue {
   createOrder: (input: CreateOrderInput) => Promise<PosOrder>;
   settleOrder: (
     orderId: string,
-    payments: Array<{ method: PaymentMethod; amountMinor: number; reference: string }>,
+    payments: Array<{ method: PaymentMethod; amountMinor: number; reference: string; accountId: string }>,
     idempotencyKey?: string
   ) => Promise<{
     status: OrderStatus;
@@ -660,6 +661,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
                 method: payment.method,
                 amountMinor: payment.amountMinor,
                 reference: payment.reference,
+                accountId: payment.accountId,
                 isManualRecord: payment.method !== 'CASH',
                 verificationStatus: 'PENDING',
                 recordedByUid: user.id,
@@ -711,6 +713,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           method: payment.method,
           amountMinor: payment.amountMinor,
           reference: payment.reference,
+          accountId: payment.accountId,
           isManualRecord: payment.method !== 'CASH',
           verificationStatus: 'PENDING',
           recordedByUid: user.id,
