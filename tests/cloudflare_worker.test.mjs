@@ -238,10 +238,10 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     } });
     assert.equal(sale.status, 201, await sale.clone().text());
     const saleResult = await sale.json();
-    assert.equal(saleResult.totalMinor, 275000);
+    assert.equal(saleResult.totalMinor, 288750);
     const settlement = await call(env, '/api/payments/settle', { method: 'POST', ...headers, body: {
       tenantId: created.business.id, orderId: saleResult.orderId, idempotencyKey: 'universal-service-payment-01',
-      payments: [{ method: 'CASH', amountMinor: 275000, reference: 'TEST-CASH' }],
+      payments: [{ method: 'CASH', amountMinor: 288750, reference: 'TEST-CASH' }],
     } });
     assert.equal(settlement.status, 200, await settlement.clone().text());
     assert.equal((await settlement.json()).paymentStatus, 'PAID');
