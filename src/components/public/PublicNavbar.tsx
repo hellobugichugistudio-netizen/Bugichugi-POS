@@ -78,7 +78,7 @@ export function PublicNavbar() {
             onClick={handleOpenWorkspace}
             className="px-4 py-2 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold hover:bg-[#A78BFA] hover:text-neutral-950 dark:hover:bg-[#A78BFA] dark:hover:text-neutral-950 transition-colors whitespace-nowrap shrink-0"
           >
-            {isSignedIn ? 'Open Workspace' : 'Start Free'}
+            {isSignedIn ? 'Open Workspace' : 'Start Trial'}
           </button>
 
           <button
@@ -134,7 +134,7 @@ export function PublicNavbar() {
               onClick={handleOpenWorkspace}
               className="text-center px-3 py-3 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 text-sm font-semibold min-h-[44px]"
             >
-              {isSignedIn ? 'Open Workspace' : 'Start Free'}
+              {isSignedIn ? 'Open Workspace' : 'Start Trial'}
             </button>
           </div>
         </div>
