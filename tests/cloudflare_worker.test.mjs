@@ -1645,7 +1645,7 @@ test('expense posting creates one tenant-scoped cash ledger entry atomically', a
 });
 
 test('customer financial refunds reconcile cash ledger atomically and support idempotent partial refunds', async () => {
-  const env=makeEnv();
+  const env=makeEnv({ALLOW_PUBLIC_REGISTRATION:'true'});
   try {
     const owner=await createAccount(env,'refund-ledger-owner@example.com');
     const auth={token:owner.token,businessId:owner.business.id};
