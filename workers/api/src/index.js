@@ -2526,6 +2526,86 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{ok:true,movementId,currentStock:resultingBalance});
         }
 
+        if (path === "/api/finance/bank-statement-matches" && request.method === "POST") {
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) {
+            return respond(request, env, { error: "Only owners, admins and managers can reconcile bank statements." }, 403);
+          }
+          const body = await readJson(request);
+          const statementId = String(body?.statementTransactionId || "").trim();
+          const ledgerEntryId = String(body?.ledgerEntryId || "").trim();
+          const expectedVersion = Number(body?.expectedVersion);
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(statementId) ||
+              !/^[A-Za-z0-9_-]{1,128}$/.test(ledgerEntryId) ||
+              !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+            return respond(request, env, { error: "Statement ID, ledger entry ID and expected version are required." }, 400);
+          }
+
+          const [statementRow, ledgerRow] = await Promise.all([
+            env.DB.prepare("SELECT data_json,version FROM business_records WHERE business_id=? AND record_type='bankStatementTransactions' AND id=?")
+              .bind(actor.business_id, statementId).first(),
+            env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashLedger' AND id=?")
+              .bind(actor.business_id, ledgerEntryId).first(),
+          ]);
+          if (!statementRow) return respond(request, env, { error: "Bank statement transaction not found in this workspace." }, 404);
+          if (!ledgerRow) return respond(request, env, { error: "Cash ledger entry not found in this workspace." }, 404);
+          if (Number(statementRow.version) !== expectedVersion) return respond(request, env, { error: "Statement transaction changed. Refresh before matching." }, 409);
+
+          let statement = {}, ledger = {};
+          try { statement = JSON.parse(statementRow.data_json || "{}"); ledger = JSON.parse(ledgerRow.data_json || "{}"); }
+          catch { return respond(request, env, { error: "Stored reconciliation data is invalid." }, 500); }
+          if (statement.matchStatus === "MATCHED" || statement.matchedLedgerEntryId) {
+            return respond(request, env, { error: "This statement transaction is already matched." }, 409);
+          }
+          if (!statement.accountId || !statement.transactionDate ||
+              !Number.isSafeInteger(Number(statement.amountMinor)) || Number(statement.amountMinor) <= 0 ||
+              !["IN", "OUT"].includes(statement.direction)) {
+            return respond(request, env, { error: "Statement transaction is missing valid account, date, amount or direction data." }, 422);
+          }
+          const accountRow = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='cashAccounts' AND id=?")
+            .bind(actor.business_id, String(statement.accountId)).first();
+          if (!accountRow) return respond(request, env, { error: "Statement account is not part of this workspace." }, 422);
+          let account = {};
+          try { account = JSON.parse(accountRow.data_json || "{}"); } catch { account = {}; }
+          if (account.isActive === false || !["BANK", "MOBILE_WALLET"].includes(String(account.accountType || "").toUpperCase())) {
+            return respond(request, env, { error: "Statement matching requires an active bank or mobile wallet account." }, 422);
+          }
+
+          if (String(ledger.accountId || "") !== String(statement.accountId) ||
+              Number(ledger.amountMinor) !== Number(statement.amountMinor) ||
+              String(ledger.direction || "").toUpperCase() !== statement.direction) {
+            return respond(request, env, { error: "Ledger entry must match the statement account, exact amount and direction." }, 422);
+          }
+          const statementTime = Date.parse(String(statement.transactionDate) + "T00:00:00Z");
+          const ledgerTime = Date.parse(String(ledger.createdAt || ""));
+          if (!Number.isFinite(statementTime) || !Number.isFinite(ledgerTime) ||
+              Math.abs(statementTime - ledgerTime) > 3 * 86400000) {
+            return respond(request, env, { error: "Ledger entry date must be within three days of the statement date." }, 422);
+          }
+
+          const alreadyMatched = await env.DB.prepare("SELECT id FROM business_records WHERE business_id=? AND record_type='bankStatementTransactions' AND json_extract(data_json,'$.matchedLedgerEntryId')=? AND id<>? LIMIT 1")
+            .bind(actor.business_id, ledgerEntryId, statementId).first();
+          if (alreadyMatched) return respond(request, env, { error: "This ledger entry is already linked to another statement transaction." }, 409);
+
+          const matchedAt = new Date().toISOString();
+          const nextData = { ...statement, id: statementId, tenantId: actor.business_id, matchStatus: "MATCHED", matchedLedgerEntryId: ledgerEntryId, matchedAt };
+          const auditId = makeId();
+          try {
+            const results = await env.DB.batch([
+              env.DB.prepare("UPDATE business_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND record_type='bankStatementTransactions' AND id=? AND version=? AND json_extract(data_json,'$.matchStatus')='UNMATCHED'")
+                .bind(JSON.stringify(nextData), actor.business_id, statementId, expectedVersion),
+              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'bank_statement.matched','bankStatementTransactions',?,? WHERE changes() > 0")
+                .bind(auditId, actor.business_id, actor.user_id, statementId, JSON.stringify({ ledgerEntryId, amountMinor: Number(statement.amountMinor), accountId: statement.accountId })),
+            ]);
+            if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Statement transaction changed or was matched by another request." }, 409);
+            return respond(request, env, { ok: true, transaction: nextData, version: expectedVersion + 1 });
+          } catch (error) {
+            if (String(error?.message || error).includes("UNIQUE constraint failed")) {
+              return respond(request, env, { error: "This ledger entry is already linked to another statement transaction." }, 409);
+            }
+            throw error;
+          }
+        }
+
         if (path === "/api/records" && request.method === "GET") {
           const type = String(url.searchParams.get("type") || "").trim();
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
@@ -2591,6 +2671,7 @@ const handleRequest = async (request, env) => {
           const expectedVersion = Number(body?.expectedVersion);
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
           if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
+          if (type === "bankStatementTransactions") return respond(request, env, { error: "Use the dedicated bank statement reconciliation endpoint to change match state." }, 405);
           if (!id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || !isPlainRecord(body?.data)) {
             return respond(request, env, { error: "type, id, expectedVersion and object data are required." }, 400);
           }
