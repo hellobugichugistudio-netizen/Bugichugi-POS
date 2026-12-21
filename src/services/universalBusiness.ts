@@ -15,7 +15,8 @@ type RecordType =
   | 'catalogItems'
   | 'customFieldDefinitions'
   | 'suppliers'
-  | 'purchaseOrders';
+  | 'purchaseOrders'
+  | 'supplierPayments';
 
 type Versioned<T> = T & { id: string; tenantId: string; version: number };
 
@@ -251,4 +252,40 @@ export async function receiveUniversalPurchaseOrder(id: string): Promise<void> {
 export async function returnUniversalPurchaseOrder(id: string): Promise<void> {
   if (!id) throw new Error('Purchase order is required.');
   await apiRequest(`/pos/purchase-orders/${encodeURIComponent(id)}/return`, { method: 'POST' });
+}
+
+
+export interface UniversalSupplierPayment {
+  id: string;
+  tenantId: string;
+  supplierId: string;
+  supplierName: string;
+  amountMinor: number;
+  idempotencyKey: string;
+  allocations: Array<{ purchaseOrderId: string; poNumber: string; amountMinor: number }>;
+  method: string;
+  reference?: string;
+  note?: string;
+  createdAt: string;
+  createdBy?: string;
+}
+
+export async function listUniversalSupplierPayments(tenantId: string): Promise<UniversalSupplierPayment[]> {
+  return listRecords<UniversalSupplierPayment>(tenantId, 'supplierPayments');
+}
+
+export async function createUniversalSupplierPayment(input: {
+  supplierId: string;
+  amountMinor: number;
+  idempotencyKey: string;
+  method: string;
+  reference?: string;
+}): Promise<{ paymentId: string; outstandingBalanceMinor: number; appliedMinor: number; duplicate?: boolean }> {
+  if (!input.supplierId || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.idempotencyKey.length < 8) {
+    throw new Error('Choose a supplier and enter a valid payment amount.');
+  }
+  return apiRequest(`/pos/suppliers/${encodeURIComponent(input.supplierId)}/pay`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
