@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import type { UserRole } from '../types/domain';
 
 export function WorkspaceSyncRecoveryCard({ title }: { title: string }) {
   const { user, workspaceError, retryWorkspaceSync, logout, isAuthLoading } = useAuth();
@@ -67,5 +68,17 @@ export function RequirePaymentSettingsRole({ children }: { children: React.React
   }
   if (!user) return <Navigate to="/auth/login" replace />;
   if (!['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/pos" replace />;
+  return <>{children}</>;
+}
+
+
+/** Protects workspace routes even when a user enters a URL directly. */
+export function RequireWorkspaceRoles({ roles, children }: { roles: UserRole[]; children: React.ReactNode }) {
+  const { user, isAuthReady } = useAuth();
+  if (!isAuthReady) {
+    return <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center text-xs text-neutral-500">Verifying workspace permissions...</div>;
+  }
+  if (!user) return <Navigate to="/auth/login" replace />;
+  if (user.role === 'SUPER_ADMIN' || !roles.includes(user.role)) return <Navigate to="/pos" replace />;
   return <>{children}</>;
 }
