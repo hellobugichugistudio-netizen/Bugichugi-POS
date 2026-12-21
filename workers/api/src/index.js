@@ -1576,7 +1576,14 @@ const handleRequest = async (request, env) => {
               return respond(request, env, { error: "Each payment amountMinor must be a positive integer within transaction bounds." }, 400);
             }
             const reference = typeof entry?.reference === "string" && entry.reference.trim() ? entry.reference.trim().slice(0,100) : `MANUAL-${method}`;
-            payments.push({ method, amountMinor, reference });
+            const accountId=String(entry?.accountId||"").trim();
+            if(!accountId)return respond(request,env,{error:"Select a cash, bank or mobile wallet account for every payment entry."},400);
+            const accountRow=await readBusinessRecord(env,actor.business_id,"cashAccounts",accountId);
+            if(!accountRow)return respond(request,env,{error:"Selected payment account was not found in this workspace."},404);
+            let account={};try{account=JSON.parse(accountRow.data_json)}catch{return respond(request,env,{error:"Selected payment account is invalid."},409);}
+            const expectedType=method==="CASH"?"CASH":(["BKASH","NAGAD"].includes(method)?"MOBILE_WALLET":"BANK");
+            if(account.isActive!==true||account.accountType!==expectedType)return respond(request,env,{error:`Payment method ${method} requires an active ${expectedType.replace("_"," ").toLowerCase()} account.`},409);
+            payments.push({ method, amountMinor, reference, accountId });
           }
           const holdOpen = body?.holdOpen === true;
           const fingerprintBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ payments, holdOpen }))));
@@ -1668,8 +1675,12 @@ const handleRequest = async (request, env) => {
             ledgerWrites.push({
               id: ledgerId, amountMinor: payment.amountMinor, method: payment.method,
               reference: payment.reference, appliedMinor, changeMinor: entryChangeMinor,
-              ledgerIdempotencyKey, paymentIndex: index,
+              ledgerIdempotencyKey, paymentIndex: index, accountId: payment.accountId,
             });
+            if(appliedMinor>0){
+              const cashLedgerId=makeId();
+              ledgerWrites[ledgerWrites.length-1].cashLedgerId=cashLedgerId;
+            }
           }
           const customerId = order.customerId ? String(order.customerId) : null;
           const shouldAwardLoyalty = Boolean(customerId && nextStatus === "PAID" && order.loyaltyAwarded !== true);
@@ -1732,6 +1743,10 @@ const handleRequest = async (request, env) => {
               ledger.ledgerIdempotencyKey,ledger.reference,actor.user_id,ledger.appliedMinor,ledger.changeMinor,"MANUAL_RECORDED",actorName,
               idempotencyKey,ledger.paymentIndex,nowIso,idempotencyKey,batchId
             ));
+            if(ledger.appliedMinor>0){
+              statements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'cashLedger',? WHERE EXISTS (SELECT 1 FROM payment_ledger WHERE id=? AND business_id=?) AND EXISTS (SELECT 1 FROM settlement_requests WHERE idempotency_key=? AND batch_id=?)")
+                .bind(ledger.cashLedgerId,actor.business_id,JSON.stringify({id:ledger.cashLedgerId,tenantId:actor.business_id,entryType:"SALE_COLLECTION",direction:"IN",amountMinor:ledger.appliedMinor,method:ledger.method,accountId:ledger.accountId,category:"SALES",description:"Sales collection · "+String(order.orderNumber||orderId),reference:ledger.reference,orderId,paymentLedgerId:ledger.id,sourceType:"payment_ledger",sourceId:ledger.id,createdAt:nowIso,createdBy:actorName}),ledger.id,actor.business_id,idempotencyKey,batchId));
+            }
           }
           if (shouldAwardLoyalty && customerId) {
             statements.push(env.DB.prepare(
