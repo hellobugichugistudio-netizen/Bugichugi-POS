@@ -52,3 +52,15 @@
 - Verification: focused CSV tests 7/7 passed; TypeScript/ESLint command `npm run lint` passed; Vite production build passed locally; Cloudflare Worker tests 38/38 passed; full `npm test` 54 passed and 1 skipped.
 - The skipped Firestore Rules Emulator integration remains unverified because the emulator environment was not started.
 - No Cloudflare Worker or Pages deployment, no D1 migration, no Vercel deployment, no production change and no PR merge was performed. Authenticated role-by-role and Retail/Grocery end-to-end acceptance remain pending.
+
+
+---
+
+## 2026-12-21 — Role dashboard and template capability regression coverage
+
+- Added seven React component tests covering Owner, Admin, Manager, Cashier and Kitchen Staff dashboards plus business-template status and legacy no-template behavior.
+- Confirmed Admin-only staff/finance shortcuts are absent from Manager and Cashier views; Cashier sees POS/customer actions; Kitchen Staff sees the kitchen queue without sales/finance metrics or purchasing links.
+- Added an all-template readiness invariant: across all ten templates, planned capabilities never enter the enabled capability set.
+- Results: dashboard component tests 7/7; business template tests 8/8; complete Vitest suite 41/41; Node suite 62 passed / 1 skipped; Worker tests 38/38; lint and production build passed.
+- Firestore Rules Emulator live integration remains skipped pending an emulator/Java environment. Authenticated browser acceptance, real workspace data journeys, responsive/accessibility QA and template-specific operational widgets remain pending.
+- No Worker/Pages/Vercel deployment, no D1 migration, no production change and no PR merge.
