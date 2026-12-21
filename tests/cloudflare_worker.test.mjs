@@ -20,6 +20,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0012_supplier_payment_idempotency.sql', import.meta.url),
   new URL('../workers/api/migrations/0013_cash_ledger_accounting.sql', import.meta.url),
   new URL('../workers/api/migrations/0014_cash_accounts_daily_closing.sql', import.meta.url),
+  new URL('../workers/api/migrations/0015_customer_refund_reconciliation.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -1641,4 +1642,37 @@ test('expense posting creates one tenant-scoped cash ledger entry atomically', a
   } finally {
     env.DB.close();
   }
+});
+
+test('customer financial refunds reconcile cash ledger atomically and support idempotent partial refunds', async () => {
+  const env=makeEnv();
+  try {
+    const owner=await createAccount(env,'refund-ledger-owner@example.com');
+    const auth={token:owner.token,businessId:owner.business.id};
+    const accountResponse=await call(env,'/api/pos/cash-accounts',{method:'POST',...auth,body:{name:'Refund Cash Drawer',accountType:'CASH',openingBalanceMinor:0,idempotencyKey:'refund-cash-account-001'}});
+    assert.equal(accountResponse.status,201,await accountResponse.clone().text());
+    const account=(await accountResponse.json()).id;
+    const orderId='refund-ledger-order-001',now=new Date().toISOString();
+    const orderPayload={id:orderId,tenantId:owner.business.id,orderNumber:'ORD-REFUND-001',status:'PAID',paidMinor:10000,refundedMinor:0,items:[]};
+    env.DB.exec("INSERT INTO orders (id,business_id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,paid_minor,payment_status,payload_json,created_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",orderId,owner.business.id,'ORD-REFUND-001','paid','BDT',10000,0,0,10000,10000,'PAID',JSON.stringify(orderPayload),owner.user.id,now);
+    const first=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:2500,method:'CASH',accountId:account,idempotencyKey:'refund-partial-001',reason:'Partial return'}});
+    assert.equal(first.status,201,await first.clone().text());
+    assert.equal((await first.json()).remainingRefundableMinor,7500);
+    const retry=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:2500,method:'CASH',accountId:account,idempotencyKey:'refund-partial-001',reason:'Partial return'}});
+    assert.equal(retry.status,200);
+    assert.equal((await retry.json()).duplicate,true);
+    const second=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:7500,method:'CASH',accountId:account,idempotencyKey:'refund-final-002',reason:'Final return'}});
+    assert.equal(second.status,201,await second.clone().text());
+    assert.equal((await second.json()).refundStatus,'REFUNDED');
+    const over=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:1,method:'CASH',accountId:account,idempotencyKey:'refund-over-003'}});
+    assert.equal(over.status,409);
+    const refunds=await env.DB.prepare("SELECT COUNT(*) AS count FROM business_records WHERE business_id=? AND record_type='refunds'").bind(owner.business.id).first();
+    const ledger=await env.DB.prepare("SELECT COUNT(*) AS count, SUM(json_extract(data_json,'$.amountMinor')) AS total FROM business_records WHERE business_id=? AND record_type='cashLedger' AND json_extract(data_json,'$.entryType')='CUSTOMER_REFUND'").bind(owner.business.id).first();
+    assert.equal(refunds.count,2);
+    assert.equal(ledger.count,2);
+    assert.equal(ledger.total,10000);
+    const order=await env.DB.prepare("SELECT payment_status,payload_json FROM orders WHERE business_id=? AND id=?").bind(owner.business.id,orderId).first();
+    assert.equal(order.payment_status,'REFUNDED');
+    assert.equal(JSON.parse(order.payload_json).refundedMinor,10000);
+  } finally { env.DB.close(); }
 });
