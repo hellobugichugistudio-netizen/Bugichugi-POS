@@ -131,6 +131,7 @@ const universalCatalogPosMirror = (item, businessId) => ({
   isAvailable: item.isActive === true && !(item.kind === "PRODUCT" && item.trackStock === true && Number(item.currentStock || 0) <= 0),
   isArchived: item.isActive !== true, sourceUniversalCatalog: true,
   universalKind: item.kind === "SERVICE" ? "SERVICE" : "PRODUCT",
+  unit: String(item.unit || (item.kind === "SERVICE" ? "service" : "piece")).slice(0,40),
   trackStock: item.kind === "PRODUCT" && item.trackStock === true,
   currentStock: item.kind === "PRODUCT" && item.trackStock === true ? Number(item.currentStock || 0) : null,
   lowStockThreshold: item.kind === "PRODUCT" && item.trackStock === true ? Number(item.lowStockThreshold || 0) : null,
@@ -292,7 +293,8 @@ const verifyOrderPricing = async (env, businessId, business, order) => {
     const product = products.get(String(item.productId || ""))?.data;
     if (!product) return { status: 409, error: "Order product snapshot could not be verified." };
     const quantity = Number(item.quantity);
-    if (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 10000) return { status: 409, error: "Order quantity is invalid. Reopen the order before payment." };
+    const fractionalAllowed = product.sourceUniversalCatalog === true;
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 10000 || Number(quantity.toFixed(6)) !== quantity || (!fractionalAllowed && !Number.isSafeInteger(quantity))) return { status: 409, error: "Order quantity is invalid. Reopen the order before payment." };
     const variations = Array.isArray(product.variations) ? product.variations : [];
     const variationName = String(item.variationName || "Standard");
     const matchedVariation = variations.find((variation) => String(variation?.name || "") === variationName);
@@ -314,7 +316,7 @@ const verifyOrderPricing = async (env, businessId, business, order) => {
       expectedAddonTotal += addonPrice;
     }
     if (!Number.isSafeInteger(expectedAddonTotal)) return { status: 409, error: "Current add-on total exceeds safe integer limits." };
-    const lineGross = (expectedUnitPrice + expectedAddonTotal) * quantity;
+    const lineGross = Math.round((expectedUnitPrice + expectedAddonTotal) * quantity);
     const itemDiscount = Number(item.itemDiscountMinor || 0);
     if (!Number.isSafeInteger(lineGross) || !Number.isSafeInteger(itemDiscount) || itemDiscount < 0 || itemDiscount > lineGross) {
       return { status: 409, error: "Order item discount or line amount is invalid." };
@@ -662,7 +664,7 @@ const handleRequest = async (request, env) => {
               const id=String(line.productId || "");
               const quantity=Number(line.quantity);
               if (!id || !Number.isFinite(quantity) || quantity<=0) return respond(request,env,{error:"Universal product quantity in the order snapshot is invalid."},409);
-              universalOrderQuantities.set(id,(universalOrderQuantities.get(id)||0)+quantity);
+              universalOrderQuantities.set(id,Number(((universalOrderQuantities.get(id)||0)+quantity).toFixed(6)));
             }
           }
           const universalReturnedQuantities=new Map();
@@ -671,8 +673,8 @@ const handleRequest = async (request, env) => {
               for (const returned of body.returnedItems) {
                 const id=String(returned?.productId || "");
                 const quantity=Number(returned?.quantity);
-                if (!universalOrderQuantities.has(id) || !Number.isFinite(quantity) || quantity<=0 || !Number.isSafeInteger(quantity)) return respond(request,env,{error:"Each returned item must reference a stock-tracked product in this order and have a positive whole quantity."},400);
-                universalReturnedQuantities.set(id,(universalReturnedQuantities.get(id)||0)+quantity);
+                if (!universalOrderQuantities.has(id) || !Number.isFinite(quantity) || quantity<=0 || quantity>10000 || Number(quantity.toFixed(6))!==quantity) return respond(request,env,{error:"Each returned item must reference a stock-tracked product in this order and have a positive quantity (up to 6 decimal places)."},400);
+                universalReturnedQuantities.set(id,Number(((universalReturnedQuantities.get(id)||0)+quantity).toFixed(6)));
               }
             } else {
               for (const [id,quantity] of universalOrderQuantities) universalReturnedQuantities.set(id,quantity);
@@ -1839,9 +1841,13 @@ const handleRequest = async (request, env) => {
             const productId = String(rawItem.productId || "").trim();
             const entry = productMap.get(productId);
             const product = entry.data;
-            const qty = Math.max(1, Math.min(10000, Math.floor(Number(rawItem.quantity) || 1)));
+            const qty = Number(rawItem.quantity ?? 1);
+            const fractionalAllowed = product.sourceUniversalCatalog === true;
+            if (!Number.isFinite(qty) || qty <= 0 || qty > 10000 || Number(qty.toFixed(6)) !== qty || (!fractionalAllowed && !Number.isSafeInteger(qty))) {
+              return respond(request, env, { error: "Quantity must be positive, no more than 10,000, and use up to 6 decimal places for universal catalog items." }, 400);
+            }
             if (product.sourceUniversalCatalog === true && product.trackStock === true) {
-              universalStockDeductions.set(productId,(universalStockDeductions.get(productId)||0)+qty);
+              universalStockDeductions.set(productId,Number(((universalStockDeductions.get(productId)||0)+qty).toFixed(6)));
             }
             const variations = Array.isArray(product.variations) ? product.variations : [];
             const addons = Array.isArray(product.addons) ? product.addons : [];
@@ -1862,7 +1868,7 @@ const handleRequest = async (request, env) => {
                 validAddonNames.push(String(matchedAddon.name));
               }
             }
-            const lineGross = (unitPriceMinor + addonTotalMinor) * qty;
+            const lineGross = Math.round((unitPriceMinor + addonTotalMinor) * qty);
             if (!Number.isSafeInteger(lineGross)) return respond(request, env, { error: "Order line total exceeds the supported amount." }, 400);
             const itemDiscountMinor = Math.min(lineGross, Math.max(0, Math.round(Number(rawItem.itemDiscountMinor) || 0)));
             const lineTotalMinor = lineGross - itemDiscountMinor;

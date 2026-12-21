@@ -64,9 +64,9 @@ export function calculateOrderTotals(input: CartCalculationInput): CartCalculati
   let itemDiscountsMinor = 0;
 
   for (const item of input.items) {
-    const qty = Math.max(0, Math.floor(item.quantity));
+    const qty = Number.isFinite(item.quantity) ? Math.max(0, Number(item.quantity.toFixed(6))) : 0;
     const unitWithAddons = Math.max(0, Math.round(item.unitPriceMinor + item.addonTotalMinor));
-    const lineGross = unitWithAddons * qty;
+    const lineGross = Math.round(unitWithAddons * qty);
     const clampedItemDiscount = Math.min(lineGross, Math.max(0, Math.round(item.itemDiscountMinor)));
     grossSubtotalMinor += lineGross;
     itemDiscountsMinor += clampedItemDiscount;

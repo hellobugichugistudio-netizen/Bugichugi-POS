@@ -176,6 +176,8 @@ export interface MenuProduct {
   /** Metadata present only on products mirrored from the universal catalog. */
   sourceUniversalCatalog?: boolean;
   universalKind?: 'PRODUCT' | 'SERVICE';
+  /** Unit label from the universal catalog (kg, litre, hour, piece, etc.). */
+  unit?: string;
   trackStock?: boolean;
   currentStock?: number | null;
 }

@@ -865,13 +865,16 @@ export function PosCounterPage() {
                 <div className="text-center py-6 text-xs text-neutral-500">Cart is empty. Select menu items to start an order.</div>
               ) : (
                 cart.map((line) => {
-                  const lineTotal = (line.unitPriceMinor + line.addonTotalMinor) * line.quantity - line.itemDiscountMinor;
+                  const lineTotal = Math.round((line.unitPriceMinor + line.addonTotalMinor) * line.quantity) - line.itemDiscountMinor;
+                  const fractionalQuantity = line.product.sourceUniversalCatalog === true;
+                  const quantityStep = fractionalQuantity ? 0.1 : 1;
                   return (
                     <div key={line.lineId} className="flex items-start justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold truncate">{line.product.name}</div>
                         <div className="text-[11px] text-neutral-500">
                           {line.variationName}
+                          {line.product.unit ? ` · per ${line.product.unit}` : ''}
                           {line.addonNames.length > 0 ? ` · +${line.addonNames.join(', ')}` : ''}
                         </div>
                         {line.notes && <div className="text-[11px] text-violet-600 dark:text-violet-400">Note: {line.notes}</div>}
@@ -893,7 +896,7 @@ export function PosCounterPage() {
                           onClick={() =>
                             setCart((prev) =>
                               prev
-                                .map((c) => (c.lineId === line.lineId ? { ...c, quantity: c.quantity - 1 } : c))
+                                .map((c) => (c.lineId === line.lineId ? { ...c, quantity: Number((c.quantity - quantityStep).toFixed(6)) } : c))
                                 .filter((c) => c.quantity > 0)
                             )
                           }
@@ -901,11 +904,15 @@ export function PosCounterPage() {
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="font-mono w-5 text-center tabular-nums">{line.quantity}</span>
+                        {fractionalQuantity ? (
+                          <input aria-label={`Quantity of ${line.product.name}`} type="number" min={0.001} max={10000} step={0.001} value={line.quantity}
+                            onChange={(event) => { const value=event.target.value; if (value==='') return; const parsed=Number(value); if (Number.isFinite(parsed)&&parsed>0&&parsed<=10000&&Number(parsed.toFixed(6))===parsed) setCart((prev)=>prev.map((c)=>(c.lineId===line.lineId?{...c,quantity:parsed}:c))); }}
+                            className="w-16 rounded border border-neutral-200 dark:border-neutral-700 bg-transparent px-1 py-1 text-center font-mono tabular-nums" />
+                        ) : <span className="font-mono w-5 text-center tabular-nums">{line.quantity}</span>}
                         <button
                           type="button"
                           onClick={() =>
-                            setCart((prev) => prev.map((c) => (c.lineId === line.lineId ? { ...c, quantity: c.quantity + 1 } : c)))
+                            setCart((prev) => prev.map((c) => (c.lineId === line.lineId ? { ...c, quantity: Number((c.quantity + quantityStep).toFixed(6)) } : c)))
                           }
                           className="p-1 rounded border border-neutral-200 dark:border-neutral-700"
                         >

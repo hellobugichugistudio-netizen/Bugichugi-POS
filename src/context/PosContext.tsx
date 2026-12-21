@@ -520,7 +520,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             addonNames: it.addonNames,
             addonTotalMinor: it.addonTotalMinor,
             itemDiscountMinor: it.itemDiscountMinor,
-            lineTotalMinor: (it.unitPriceMinor + it.addonTotalMinor) * it.quantity - it.itemDiscountMinor,
+            lineTotalMinor: Math.round((it.unitPriceMinor + it.addonTotalMinor) * it.quantity) - it.itemDiscountMinor,
             costEstimateMinor,
             costSnapshot: snapshot,
             notes: it.notes,
