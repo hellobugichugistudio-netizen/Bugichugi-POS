@@ -23,7 +23,8 @@ const sha256 = async (value) => {
   return bytesToBase64Url(new Uint8Array(digest));
 };
 
-const passwordHash = async (password, salt = crypto.getRandomValues(new Uint8Array(16)), iterations = 120000) => {
+// Cloudflare Workers Web Crypto PBKDF2 is capped at 100,000 iterations.
+const passwordHash = async (password, salt = crypto.getRandomValues(new Uint8Array(16)), iterations = 100000) => {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
   return `pbkdf2$${iterations}$${bytesToBase64Url(salt)}$${bytesToBase64Url(new Uint8Array(bits))}`;
