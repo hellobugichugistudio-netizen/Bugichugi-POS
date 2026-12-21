@@ -330,7 +330,9 @@ export interface Supplier {
 }
 
 export interface PurchaseOrderItem {
-  ingredientId: string;
+  ingredientId?: string;
+  catalogItemId?: string;
+  itemType?: 'INGREDIENT' | 'CATALOG_ITEM';
   ingredientName: string;
   unit: string;
   quantity: number;
