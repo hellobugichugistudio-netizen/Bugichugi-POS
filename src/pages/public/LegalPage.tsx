@@ -46,21 +46,21 @@ const LEGAL_COPY: Record<
   terms: {
     title: 'Terms & Conditions',
     seoTitle: 'Terms & Conditions — BUGICHUGI POS',
-    seoDescription: 'Operational terms covering trial workspaces, proposed commercial pricing previews, manual payment logging, and roadmap disclosures for BUGICHUGI POS.',
+    seoDescription: 'Operational terms covering trial workspaces, available business tools, manual payment logging, and product capability boundaries for BUGICHUGI POS.',
     path: '/terms',
     updated: '2026',
     sections: [
       {
         heading: '1. Service Scope & Honest Capability Boundaries',
-        body: 'BUGICHUGI POS provides live Restaurant POS functionality (counter billing, KDS, tables, recipe costing, and offline IndexedDB queuing). Vertical modules labeled Expansion Roadmap or Future Expansion, as well as AI capabilities labeled Coming Soon, are informational previews and are not guaranteed active features until officially launched.',
+        body: 'BUGICHUGI POS provides a flexible business workspace, product and service catalog, team access, and operational tools where enabled. Some specialized POS workflows are industry-specific and may not be available for every business type. The universal product/service catalog is currently managed separately from legacy POS counter and invoice workflows.',
       },
       {
         heading: '2. Payment Settlement Verification',
         body: 'Counter tenders recorded as Cash, bKash, Nagad, Card, or Bank Transfer operate as manual reconciliation records unless dedicated merchant gateway integrations are explicitly configured and approved.',
       },
       {
-        heading: '3. Commercial Preview Pricing',
-        body: 'Publicly listed commercial preview tiers (Starter, Grow, Growth+, Enterprise) represent proposed launch pricing and remain subject to final confirmation before live billing activation.',
+        heading: '3. Trial & Subscription Availability',
+        body: 'New signups currently begin with a 14-day trial workspace. Paid subscription plans and self-serve online billing are not currently activated. Any future prices and plan limits will be published after final approval.',
       },
     ],
   },
@@ -73,11 +73,11 @@ const LEGAL_COPY: Record<
     sections: [
       {
         heading: '1. Strict Tenant Isolation',
-        body: 'Every restaurant business operates inside a segregated tenant boundary in Cloudflare D1. Database Security Rules verify Cloudflare Worker sessions and tenant membership before allowing read or write access.',
+        body: 'Business records are stored within workspace-scoped data boundaries. Cloudflare Worker endpoints authenticate requests and enforce server-side authorization checks for workspace membership and access.',
       },
       {
         heading: '2. Role-Based Access Control (RBAC)',
-        body: 'Workspace permissions separate Super Admin, Owner, Manager, Cashier, and Kitchen Staff privileges. Sensitive financial settings and staff privilege assignments are guarded both in the interface and at Cloudflare D1 Security Rule evaluation.',
+        body: 'Workspace permissions separate Super Admin, Owner, Manager, Cashier, and Kitchen Staff privileges. Sensitive operations are guarded through server-side role checks; interface controls are not treated as the sole security boundary.',
       },
       {
         heading: '3. Accounting & Sync Integrity',
