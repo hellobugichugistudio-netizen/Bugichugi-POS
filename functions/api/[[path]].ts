@@ -13,8 +13,8 @@ interface PagesContext {
 }
 
 export const onRequest = async ({ request, env }: PagesContext): Promise<Response> => {
-  const apiBase = String(env.CLOUDFLARE_API_URL || '').trim().replace(/\\/+$/, '');
-  if (!env.POS_API && (!apiBase || !/^https:\\/\\//i.test(apiBase))) {
+  const apiBase = String(env.CLOUDFLARE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!env.POS_API && (!apiBase || !/^https:\/\//i.test(apiBase))) {
     return new Response(JSON.stringify({ error: 'Staging API proxy is not configured.' }), {
       status: 503,
       headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -23,8 +23,8 @@ export const onRequest = async ({ request, env }: PagesContext): Promise<Respons
 
   const incoming = new URL(request.url);
   const target = env.POS_API
-    ? new URL(`${incoming.pathname}${incoming.search}`, 'https://pos-api.internal').toString()
-    : `${apiBase}${incoming.pathname}${incoming.search}`;
+    ? new URL(incoming.pathname + incoming.search, 'https://pos-api.internal').toString()
+    : apiBase + incoming.pathname + incoming.search;
   const headers = new Headers(request.headers);
   headers.delete('host');
   headers.set('x-forwarded-host', incoming.host);
