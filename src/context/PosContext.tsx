@@ -818,7 +818,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const settleOrder = useCallback(
     async (
       orderId: string,
-      paymentsInput: Array<{ method: PaymentMethod; amountMinor: number; reference: string }>,
+      paymentsInput: Array<{ method: PaymentMethod; amountMinor: number; reference: string; accountId: string }>,
       providedKey?: string
     ): Promise<{
       status: OrderStatus;
@@ -890,6 +890,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         method: payment.method,
         amountMinor: payment.amountMinor,
         reference: payment.reference,
+        accountId: payment.accountId,
         isManualRecord: payment.method !== 'CASH',
         verificationStatus: 'PENDING',
         recordedByUid: user.id,
