@@ -357,7 +357,7 @@ export function UniversalBusinessPage() {
         const [nextOrders, nextItems] = await Promise.all([listUniversalPurchaseOrders(user.tenantId), listUniversalCatalogItems(user.tenantId)]);
         setPurchaseOrders(nextOrders); setItems(nextItems);
       }
-      setNotice(action === 'receive' ? `${order.poNumber} received. Stock ledger updated.` : `${order.poNumber} returned. Stock ledger reversed.`);
+      setNotice(action === 'receive' ? `${order.poNumber} received. Stock ledger updated and any available supplier credit was applied automatically.` : `${order.poNumber} returned. Stock ledger reversed; any amount already paid is now supplier credit for future receipts.`);
     } catch (err) { setError(err instanceof Error ? err.message : `Purchase ${action} failed.`); }
     finally { setSaving(false); }
   }
