@@ -4,7 +4,6 @@ import { ArrowRight, WifiOff, CheckCircle2 } from 'lucide-react';
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
-import { ProductShowcase } from '../../components/public/ProductShowcase';
 import { BookDemoContactForm } from '../../components/public/BookDemoContactForm';
 
 export function ProductDemoPage() {
@@ -26,10 +25,10 @@ export function ProductDemoPage() {
               Product Walkthrough
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight max-w-3xl [text-wrap:balance]">
-              See How Counter, Kitchen, and Offline Sync Work Together.
+              Explore the Workspace and Supported POS Workflows.
             </h1>
             <p className="text-base text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
-              Explore structured previews of our core workspace views below, launch our interactive offline simulation using read-only sample dishes, or request a live walkthrough with our team.
+              Explore the flexible business workspace, review the capabilities currently available, or launch an illustrative POS workflow sample. The sample demonstrates one operational scenario and does not define the business types the platform can support.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <Link
@@ -43,22 +42,22 @@ export function ProductDemoPage() {
                 to="/auth/register"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border border-neutral-300 dark:border-neutral-700 text-sm font-semibold hover:border-neutral-950 dark:hover:border-white transition-colors"
               >
-                Start Free Trial Workspace
+                Start 14-Day Trial
               </Link>
             </div>
           </div>
         </section>
 
-        {/* Interactive Module Showcase */}
         <section className="py-16 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold">Core Workspace Modules</h2>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Select any workspace screen tab to review layout structure and operational data handling.
-              </p>
-            </div>
-            <ProductShowcase />
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 grid md:grid-cols-3 gap-5">
+            {[
+              { title: 'Flexible Business Setup', detail: 'Create a workspace with your own business category and choose products, services, or both.' },
+              { title: 'Universal Catalog', detail: 'Organize product and service entries with categories, prices, units, optional costs, and custom fields.' },
+              { title: 'Team & Access', detail: 'Invite team members and manage role-based access within your workspace.' },
+            ].map((item) => <article key={item.title} className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113] p-6 space-y-2">
+              <h2 className="font-display text-lg font-bold">{item.title}</h2>
+              <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{item.detail}</p>
+            </article>)}
           </div>
         </section>
 
@@ -83,17 +82,17 @@ export function ProductDemoPage() {
                   {
                     icon: WifiOff,
                     title: '1. Orders persist locally in IndexedDB',
-                    desc: 'Cashiers keep ringing bills and printing counter tickets even without broadband.',
+                    desc: 'Eligible POS users can continue supported transaction workflows with cached data while offline.',
                   },
                   {
                     icon: CheckCircle2,
-                    title: '2. Deterministic UUID & recipe cost validation',
-                    desc: 'Each queued ticket carries its own clientUuid and snapshot validation metadata.',
+                    title: '2. Transaction ID & record validation',
+                    desc: 'Each queued transaction carries a unique clientUuid and validation metadata.',
                   },
                   {
                     icon: CheckCircle2,
                     title: '3. Honest boundary disclosures',
-                    desc: 'Cross-device KDS sync and cloud settlement verification resume automatically once reconnected.',
+                    desc: 'Cloud confirmation and cross-device updates resume when connectivity returns.',
                   },
                 ].map((step) => {
                   const IconComp = step.icon;
