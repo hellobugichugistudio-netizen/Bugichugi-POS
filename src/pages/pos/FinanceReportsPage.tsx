@@ -138,11 +138,11 @@ export function FinanceReportsPage() {
 
   const handleExportCashLedgerCsv = () => {
     const esc = (value: string) => '"' + value.replace(/"/g, '""') + '"';
-    const header = 'Date,Account,EntryType,Direction,AmountBDT,Method,Category,Reference,Description,SourceId\\n';
+    const header = 'Date,Account,EntryType,Direction,AmountBDT,Method,Category,Reference,Description,SourceId\n';
     const rows = cashAudit.inRange.map((entry) => {
       const account = cashAccounts.find((item) => item.id === entry.accountId);
       return [entry.createdAt, esc(account?.name || 'Unassigned'), entry.entryType, entry.direction, String(minorToBdt(entry.amountMinor)), entry.method, entry.category, esc(entry.reference || ''), esc(entry.description || ''), esc(entry.sourceId || '')].join(',');
-    }).join('\\n');
+    }).join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -344,7 +344,7 @@ export function FinanceReportsPage() {
             </div>
             {(cashAudit.unassigned.length > 0 || cashAudit.invalid.length > 0) && (
               <div role="alert" className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
-                {cashAudit.unassigned.length} ledger entry/entries have no active account match; {cashAudit.invalid.length} entry/entries contain invalid amount or direction data. Review before treating these totals as reconciled.
+                {cashAudit.unassigned.length} ledger entry/entries have no matching account; {cashAudit.invalid.length} entry/entries contain invalid amount or direction data. Review before treating these totals as reconciled.
               </div>
             )}
             <div className="overflow-x-auto">
