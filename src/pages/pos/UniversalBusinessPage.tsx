@@ -140,9 +140,6 @@ export function UniversalBusinessPage() {
   const [supplierName, setSupplierName] = useState('');
   const [supplierPhone, setSupplierPhone] = useState('');
   const [purchaseSupplierId, setPurchaseSupplierId] = useState('');
-  const [purchaseItemId, setPurchaseItemId] = useState('');
-  const [purchaseQuantity, setPurchaseQuantity] = useState('1');
-  const [purchaseUnitCost, setPurchaseUnitCost] = useState('');
   const [purchaseLines, setPurchaseLines] = useState<Array<{ rowId: string; itemId: string; quantity: string; unitCost: string }>>([{ rowId: 'line-1', itemId: '', quantity: '1', unitCost: '' }]);
   const [supplierPayments, setSupplierPayments] = useState<UniversalSupplierPayment[]>([]);
   const [paymentSupplierId, setPaymentSupplierId] = useState('');
@@ -183,7 +180,6 @@ export function UniversalBusinessPage() {
       setPurchaseOrders(savedPurchaseOrders);
       setSupplierPayments(savedSupplierPayments);
       setPurchaseSupplierId((current) => current || savedSuppliers[0]?.id || '');
-      setPurchaseItemId((current) => current || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '');
       setPurchaseLines((current) => current.map((line) => ({ ...line, itemId: line.itemId || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '' })));
       setPaymentSupplierId((current) => current || savedSuppliers[0]?.id || '');
     } catch (err) {
