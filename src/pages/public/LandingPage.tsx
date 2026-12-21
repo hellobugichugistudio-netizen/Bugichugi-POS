@@ -28,10 +28,10 @@ const HOME_JSON_LD = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   description:
-    'A flexible business management platform by BUGICHUGI DIGITAL for organizing business operations, products, services, and teams.',
+    'A flexible business management platform for organizing business operations, products, services, and teams.',
   publisher: {
     '@type': 'Organization',
-    name: 'BUGICHUGI DIGITAL (Bugichugi Studio)',
+    name: 'Bugichugi Studio',
   },
 };
 
@@ -57,7 +57,7 @@ export function LandingPage() {
             <div className="lg:col-span-6 min-w-0 space-y-6">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  BUGICHUGI DIGITAL PRESENTS
+                  A BUGICHUGI STUDIO PRODUCT
                 </p>
                 <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                   Business Management · One Flexible Workspace
@@ -409,7 +409,7 @@ export function LandingPage() {
                 },
                 {
                   icon: Layers,
-                  title: 'Built by BUGICHUGI DIGITAL',
+                  title: 'Developed by Bugichugi Studio',
                   desc: 'Designed for Bangladeshi operational realities with clear separation between live features and future modules.',
                 },
               ].map((item) => {
@@ -484,7 +484,7 @@ export function LandingPage() {
               Your Business Deserves a Smarter Way to Grow.
             </h2>
             <p className="text-sm sm:text-base text-neutral-300 max-w-2xl mx-auto leading-relaxed">
-              Start a 14-day trial workspace for your business or schedule a guided product walkthrough with the BUGICHUGI DIGITAL team.
+              Start a 14-day trial workspace for your business or schedule a guided product walkthrough with the Bugichugi Studio team.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <Link
