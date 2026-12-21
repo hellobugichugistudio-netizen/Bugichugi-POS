@@ -16,6 +16,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0008_workspace_invitation_owner_role.sql', import.meta.url),
   new URL('../workers/api/migrations/0009_google_oauth_nonces.sql', import.meta.url),
   new URL('../workers/api/migrations/0010_order_history_pagination.sql', import.meta.url),
+  new URL('../workers/api/migrations/0011_universal_stock_ledger.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -253,6 +254,26 @@ test('universal catalog records are mirrored into the POS sales catalog atomical
     const trackedProduct = JSON.parse(trackedMirror.data_json);
     assert.equal(trackedProduct.trackStock, true);
     assert.equal(trackedProduct.isAvailable, false);
+    const openingMovement = await env.DB.prepare("SELECT movement_type,quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=?")
+      .bind(created.business.id,tracked.id).first();
+    assert.equal(openingMovement.movement_type,'OPENING');
+    assert.equal(openingMovement.quantity_delta,12);
+    assert.equal(openingMovement.previous_balance,0);
+    assert.equal(openingMovement.resulting_balance,12);
+    const stockIn = await call(env,'/api/pos/inventory/universal-adjust',{method:'POST',...headers,body:{itemId:tracked.id,movementType:'STOCK_IN',quantity:5,idempotencyKey:'universal-stock-in-0001',reason:'Supplier receipt'}});
+    assert.equal(stockIn.status,200,await stockIn.clone().text());
+    assert.equal((await stockIn.json()).currentStock,17);
+    const duplicateStockIn = await call(env,'/api/pos/inventory/universal-adjust',{method:'POST',...headers,body:{itemId:tracked.id,movementType:'STOCK_IN',quantity:5,idempotencyKey:'universal-stock-in-0001',reason:'Supplier receipt'}});
+    assert.equal(duplicateStockIn.status,200);
+    assert.equal((await duplicateStockIn.json()).deduplicated,true);
+    const stockOut = await call(env,'/api/pos/inventory/universal-adjust',{method:'POST',...headers,body:{itemId:tracked.id,movementType:'STOCK_OUT',quantity:18,idempotencyKey:'universal-stock-out-0001'}});
+    assert.equal(stockOut.status,409);
+    const updatedStock = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(updatedStock.data_json).currentStock,17);
+    const updatedPosMirror = await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(created.business.id,tracked.id).first();
+    assert.equal(JSON.parse(updatedPosMirror.data_json).currentStock,17);
+    const forbiddenDirectStockWrite = await call(env,'/api/records',{method:'PUT',...headers,body:{type:'catalogItems',id:tracked.id,expectedVersion:2,data:{...tracked,currentStock:99}}});
+    assert.equal(forbiddenDirectStockWrite.status,409);
   } finally { env.DB.close(); }
 });
 
