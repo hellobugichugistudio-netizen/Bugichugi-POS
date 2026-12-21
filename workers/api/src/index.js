@@ -120,6 +120,21 @@ const canWriteRecordType = (role, type) =>
 const canAccessUserPreference = (actor,id,data={}) =>
   String(data.userId || data.user_id || id || "") === actor.user_id;
 
+ // Universal catalog is the source record; this mirror feeds the existing POS sales surface.
+ // Stock-tracked items stay unavailable until their dedicated stock ledger is implemented.
+const universalCatalogPosMirror = (item, businessId) => ({
+  id: String(item.id), tenantId: businessId, categoryId: "",
+  name: String(item.name || "").slice(0,140), description: String(item.description || "").slice(0,600),
+  sku: String(item.sku || "").slice(0,80), regularPriceMinor: Number(item.sellingPriceMinor || 0),
+  sellingPriceMinor: Number(item.sellingPriceMinor || 0), costPriceMinor: Number(item.costPriceMinor || 0),
+  variations: [], addons: [], recipe: [],
+  isAvailable: item.isActive === true && !(item.kind === "PRODUCT" && item.trackStock === true),
+  isArchived: item.isActive !== true, sourceUniversalCatalog: true,
+  universalKind: item.kind === "SERVICE" ? "SERVICE" : "PRODUCT",
+  trackStock: item.kind === "PRODUCT" && item.trackStock === true,
+  currentStock: item.kind === "PRODUCT" && item.trackStock === true ? Number(item.currentStock || 0) : null,
+});
+
 const getCorsHeaders = (request, env) => {
   const origin = request.headers.get("Origin");
   const allowed = String(env.ALLOWED_ORIGINS || "https://bugichugi-pos-preview.pages.dev")
@@ -1710,6 +1725,10 @@ const handleRequest = async (request, env) => {
           if (productMap.size !== productIds.length) return respond(request, env, { error: "A menu item was not found in this workspace." }, 400);
           for (const [id, entry] of productMap) {
             if (entry.data.tenantId && entry.data.tenantId !== actor.business_id) return respond(request, env, { error: `Menu item ${id} does not belong to this workspace.` }, 403);
+            if (entry.data.isArchived === true || entry.data.isAvailable === false) return respond(request, env, { error: `Menu item ${entry.data.name || id} is unavailable for sale.` }, 409);
+            if (entry.data.sourceUniversalCatalog === true && entry.data.trackStock === true) {
+              return respond(request, env, { error: `Inventory-tracked item ${entry.data.name || id} cannot be sold until the universal stock ledger is enabled. Disable stock tracking only if this item does not require inventory control.` }, 409);
+            }
           }
 
           const requiredIngredientIds = new Set();
@@ -2145,12 +2164,18 @@ const handleRequest = async (request, env) => {
           const dataJson = JSON.stringify(data);
           if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
           const auditId = makeId();
-          const results = await env.DB.batch([
+          const createStatements = [
             env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)")
               .bind(id, actor.business_id, type, dataJson),
-            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE changes() > 0")
-              .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type })),
-          ]);
+          ];
+          if (type === "catalogItems") {
+            const mirror = universalCatalogPosMirror(data, actor.business_id);
+            createStatements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,'products',?)")
+              .bind(id, actor.business_id, JSON.stringify(mirror)));
+          }
+          createStatements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.created',?,?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = ? AND id = ?)")
+            .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type }), actor.business_id, type, id));
+          const results = await env.DB.batch(createStatements);
           if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Record creation failed." }, 409);
           return respond(request, env, { ok: true, record: data, version: 1 }, 201);
         }
@@ -2178,12 +2203,18 @@ const handleRequest = async (request, env) => {
           const dataJson = JSON.stringify(data);
           if (dataJson.length > 65536) return respond(request, env, { error: "Record payload exceeds the 64 KB limit." }, 413);
           const auditId = makeId();
-          const results = await env.DB.batch([
+          const updateStatements = [
             env.DB.prepare("UPDATE business_records SET data_json = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE business_id = ? AND record_type = ? AND id = ? AND version = ?")
               .bind(dataJson, actor.business_id, type, id, expectedVersion),
-            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.updated',?,?,? WHERE changes() > 0")
-              .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type, version: expectedVersion + 1 })),
-          ]);
+          ];
+          if (type === "catalogItems") {
+            const mirror = universalCatalogPosMirror(data, actor.business_id);
+            updateStatements.push(env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'products',? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id = ? AND record_type = 'catalogItems' AND id = ?) ON CONFLICT(business_id,record_type,id) DO UPDATE SET data_json = excluded.data_json, version = business_records.version + 1, updated_at = CURRENT_TIMESTAMP")
+              .bind(id, actor.business_id, JSON.stringify(mirror), actor.business_id, id));
+          }
+          updateStatements.push(env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'record.updated',?,?,? WHERE changes() > 0")
+            .bind(auditId, actor.business_id, actor.user_id, type, id, JSON.stringify({ recordType: type, version: expectedVersion + 1 })));
+          const results = await env.DB.batch(updateStatements);
           if (Number(results[0]?.meta?.changes || 0) !== 1) return respond(request, env, { error: "Record was changed by another request. Refresh before saving." }, 409);
           return respond(request, env, { ok: true, record: data, version: expectedVersion + 1 });
         }
