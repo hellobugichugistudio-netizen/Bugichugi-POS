@@ -17,6 +17,9 @@ import {
   listUniversalSuppliers,
   listUniversalPurchaseOrders,
   listUniversalSupplierPayments,
+  listUniversalExpenses,
+  listUniversalCashLedger,
+  createUniversalExpense,
   createUniversalSupplier,
   createUniversalPurchaseOrder,
   createUniversalSupplierPayment,
@@ -25,6 +28,8 @@ import {
   type UniversalSupplier,
   type UniversalPurchaseOrder,
   type UniversalSupplierPayment,
+  type UniversalExpense,
+  type UniversalCashLedgerEntry,
 } from '../../services/universalBusiness';
 import { formatMinorCurrency, getCurrencyFractionDigits, toMinorCurrencyUnits } from '../../types/universalBusiness';
 import { BUSINESS_TEMPLATES } from '../../types/businessTemplates';
@@ -142,6 +147,14 @@ export function UniversalBusinessPage() {
   const [purchaseSupplierId, setPurchaseSupplierId] = useState('');
   const [purchaseLines, setPurchaseLines] = useState<Array<{ rowId: string; itemId: string; quantity: string; unitCost: string }>>([{ rowId: 'line-1', itemId: '', quantity: '1', unitCost: '' }]);
   const [supplierPayments, setSupplierPayments] = useState<UniversalSupplierPayment[]>([]);
+  const [expenses, setExpenses] = useState<UniversalExpense[]>([]);
+  const [cashLedger, setCashLedger] = useState<UniversalCashLedgerEntry[]>([]);
+  const [expenseTitle, setExpenseTitle] = useState('');
+  const [expenseCategory, setExpenseCategory] = useState('OPERATING');
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseMethod, setExpenseMethod] = useState('CASH');
+  const [expenseNotes, setExpenseNotes] = useState('');
+  const [expenseRequestKey, setExpenseRequestKey] = useState(() => crypto.randomUUID());
   const [paymentSupplierId, setPaymentSupplierId] = useState('');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
@@ -154,7 +167,7 @@ export function UniversalBusinessPage() {
     setLoading(true);
     setError('');
     try {
-      const [savedProfile, savedCategories, savedItems, savedCustomFields, savedSuppliers, savedPurchaseOrders, savedSupplierPayments] = await Promise.all([
+      const [savedProfile, savedCategories, savedItems, savedCustomFields, savedSuppliers, savedPurchaseOrders, savedSupplierPayments, savedExpenses, savedCashLedger] = await Promise.all([
         getBusinessProfile(user.tenantId),
         listUniversalCatalogCategories(user.tenantId),
         listUniversalCatalogItems(user.tenantId),
@@ -162,6 +175,8 @@ export function UniversalBusinessPage() {
         listUniversalSuppliers(user.tenantId),
         listUniversalPurchaseOrders(user.tenantId),
         listUniversalSupplierPayments(user.tenantId),
+        listUniversalExpenses(user.tenantId),
+        listUniversalCashLedger(user.tenantId),
       ]);
       setProfile(savedProfile);
       if (savedProfile) {
@@ -180,6 +195,8 @@ export function UniversalBusinessPage() {
       setSuppliers(savedSuppliers);
       setPurchaseOrders(savedPurchaseOrders);
       setSupplierPayments(savedSupplierPayments);
+      setExpenses(savedExpenses);
+      setCashLedger(savedCashLedger);
       setPurchaseSupplierId((current) => current || savedSuppliers[0]?.id || '');
       setPurchaseLines((current) => current.map((line) => ({ ...line, itemId: line.itemId || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '' })));
       setPaymentSupplierId((current) => current || savedSuppliers[0]?.id || '');
@@ -339,12 +356,30 @@ export function UniversalBusinessPage() {
       const amountMinor = toMinorCurrencyUnits(Number(paymentAmount), currency);
       const result = await createUniversalSupplierPayment({ supplierId: paymentSupplierId, amountMinor, idempotencyKey: paymentRequestKey, method: paymentMethod, reference: paymentReference.trim() });
       if (user?.tenantId) {
-        const [nextSuppliers, nextOrders, nextPayments] = await Promise.all([listUniversalSuppliers(user.tenantId), listUniversalPurchaseOrders(user.tenantId), listUniversalSupplierPayments(user.tenantId)]);
-        setSuppliers(nextSuppliers); setPurchaseOrders(nextOrders); setSupplierPayments(nextPayments);
+        const [nextSuppliers, nextOrders, nextPayments, nextLedger] = await Promise.all([listUniversalSuppliers(user.tenantId), listUniversalPurchaseOrders(user.tenantId), listUniversalSupplierPayments(user.tenantId), listUniversalCashLedger(user.tenantId)]);
+        setSuppliers(nextSuppliers); setPurchaseOrders(nextOrders); setSupplierPayments(nextPayments); setCashLedger(nextLedger);
       }
       setPaymentAmount(''); setPaymentReference(''); setPaymentRequestKey(crypto.randomUUID());
       setNotice(result.duplicate ? 'This payment was already recorded; no duplicate payment was created.' : `Supplier payment recorded: ${formatMinorCurrency(result.appliedMinor, currency)} applied to outstanding purchase orders.`);
     } catch (err) { setError(err instanceof Error ? err.message : 'Supplier payment could not be recorded.'); }
+    finally { setSaving(false); }
+  }
+
+  async function handleCreateExpense(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      const result = await createUniversalExpense({
+        title: expenseTitle.trim(), category: expenseCategory,
+        amountMinor: toMinorCurrencyUnits(Number(expenseAmount), currency),
+        method: expenseMethod, notes: expenseNotes.trim(), idempotencyKey: expenseRequestKey,
+      });
+      if (user?.tenantId) {
+        const [nextExpenses, nextLedger] = await Promise.all([listUniversalExpenses(user.tenantId), listUniversalCashLedger(user.tenantId)]);
+        setExpenses(nextExpenses); setCashLedger(nextLedger);
+      }
+      setExpenseTitle(''); setExpenseAmount(''); setExpenseNotes(''); setExpenseRequestKey(crypto.randomUUID());
+      setNotice(result.duplicate ? 'This expense was already recorded; no duplicate cashbook entry was created.' : 'Expense recorded and cashbook updated.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Expense could not be recorded.'); }
     finally { setSaving(false); }
   }
 
@@ -362,6 +397,9 @@ export function UniversalBusinessPage() {
     finally { setSaving(false); }
   }
 
+  const cashOutflowMinor = cashLedger.filter((entry) => entry.direction === 'OUT').reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const supplierCashPaidMinor = cashLedger.filter((entry) => entry.entryType === 'SUPPLIER_PAYMENT').reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const operatingExpenseMinor = cashLedger.filter((entry) => entry.entryType === 'EXPENSE').reduce((sum, entry) => sum + entry.amountMinor, 0);
   const statementSupplier = suppliers.find((supplier) => supplier.id === statementSupplierId);
   const statementOrders = purchaseOrders.filter((order) => order.supplierId === statementSupplierId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const statementPayments = supplierPayments.filter((payment) => payment.supplierId === statementSupplierId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -475,6 +513,24 @@ export function UniversalBusinessPage() {
             </form>
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900"><h2 className="font-display text-lg font-bold">Supplier balances</h2><div className="mt-3 space-y-2">{suppliers.length === 0 ? <p className="text-sm text-neutral-500">No suppliers added yet.</p> : suppliers.map((supplier) => <div key={supplier.id} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-100 px-3 py-2 dark:border-neutral-800"><span className="text-sm font-medium">{supplier.name}</span><span className="text-sm font-semibold tabular-nums">{formatMinorCurrency(supplier.outstandingBalanceMinor || 0, currency)}</span></div>)}</div></section>
           </div>
+          <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+            <div><h2 className="font-display text-lg font-bold">Expense & cashbook</h2><p className="mt-1 text-xs text-neutral-500">Supplier payments and operating expenses are posted once to the workspace cash ledger. Receiving stock creates a payable, not a cash outflow.</p></div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Total cash outflow</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(cashOutflowMinor,currency)}</div></div>
+              <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Supplier payments</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(supplierCashPaidMinor,currency)}</div></div>
+              <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Operating expenses</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(operatingExpenseMinor,currency)}</div></div>
+            </div>
+            <form onSubmit={(event) => void handleCreateExpense(event)} className="grid gap-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-700 sm:grid-cols-2">
+              <Field label="Expense title"><input className={inputClass} required maxLength={160} value={expenseTitle} onChange={(event) => setExpenseTitle(event.target.value)} placeholder="Rent, utilities, delivery…" /></Field>
+              <Field label="Amount"><input className={inputClass} required type="number" min={1/(10**currencyDigits)} step={1/(10**currencyDigits)} value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} /></Field>
+              <Field label="Category"><select className={inputClass} value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)}><option value="OPERATING">Operating</option><option value="RENT">Rent</option><option value="UTILITIES">Utilities</option><option value="PAYROLL">Payroll</option><option value="TRANSPORT">Transport</option><option value="MARKETING">Marketing</option><option value="OTHER">Other</option></select></Field>
+              <Field label="Paid from"><select className={inputClass} value={expenseMethod} onChange={(event) => setExpenseMethod(event.target.value)}><option value="CASH">Cash</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MOBILE_BANKING">Mobile banking</option><option value="CARD">Card</option><option value="OTHER">Other</option></select></Field>
+              <div className="sm:col-span-2"><Field label="Notes (optional)"><input className={inputClass} maxLength={500} value={expenseNotes} onChange={(event) => setExpenseNotes(event.target.value)} placeholder="Reference or short note" /></Field></div>
+              <button type="submit" disabled={saving || !expenseTitle.trim() || !expenseAmount} className="rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-violet-600 sm:col-span-2">{saving ? 'Saving…' : 'Record expense & cash outflow'}</button>
+            </form>
+            <div><h3 className="mb-2 text-sm font-semibold">Cashbook entries <span className="font-normal text-neutral-500">({cashLedger.length})</span></h3>{cashLedger.length===0 ? <p className="text-xs text-neutral-500">No cashbook entries recorded yet.</p> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{[...cashLedger].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,30).map((entry)=><div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-2"><div><div className="text-sm font-medium">{entry.description}</div><div className="mt-1 text-xs text-neutral-500">{entry.entryType==='SUPPLIER_PAYMENT'?'Supplier payment':'Expense'} · {entry.method} · {new Date(entry.createdAt).toLocaleString()}</div></div><span className="text-sm font-semibold tabular-nums">{entry.direction==='OUT'?'−':''}{formatMinorCurrency(entry.amountMinor,currency)}</span></div>)}</div>}</div>
+            <p className="text-[11px] leading-5 text-neutral-500">This is a cashbook, not a full double-entry general ledger. Purchases received on credit affect supplier payable balances; only recorded payments and expenses affect cash outflow.</p>
+          </section>
           <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Supplier statement & purchase analytics</h2><p className="mt-1 text-xs text-neutral-500">Workspace-scoped purchase, payment and balance summary.</p></div><select aria-label="Supplier statement" className={inputClass + " max-w-xs"} value={statementSupplierId} onChange={(event) => setStatementSupplierId(event.target.value)}><option value="">Select supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></div>
             {!statementSupplier ? <p className="rounded-xl border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-700">Select a supplier to view its statement.</p> : <>
