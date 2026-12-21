@@ -78,7 +78,7 @@ describe('Public BUGICHUGI POS Website', () => {
     );
 
     expect(screen.getByRole('heading', { name: /Explore Before You Commit\./i })).toBeInTheDocument();
-    expect(screen.getByText(/14-day trial workspace/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/14-day trial workspace/i).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: /Start Your Trial/i })).toHaveAttribute('href', '/auth/register');
     expect(screen.queryByText(/৳499|৳999|Commercial Preview/i)).not.toBeInTheDocument();
   });
