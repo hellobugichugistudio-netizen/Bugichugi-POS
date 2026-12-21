@@ -33,11 +33,6 @@ const HOME_JSON_LD = {
     '@type': 'Organization',
     name: 'BUGICHUGI DIGITAL (Bugichugi Studio)',
   },
-  offers: {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'BDT',
-  },
 };
 
 export function LandingPage() {
@@ -260,7 +255,6 @@ export function LandingPage() {
 
             <div className="grid lg:grid-cols-12 gap-5">
               {INDUSTRY_SOLUTIONS.map((ind, idx) => {
-                const isLive = false;
                 return (
                   <div
                     key={ind.slug}
@@ -282,7 +276,7 @@ export function LandingPage() {
                               : 'text-neutral-500 dark:text-neutral-400'
                           }`}
                         >
-                          {ind.status}
+                          Business fit
                         </span>
                       </div>
                       <h3 className="font-display text-xl font-bold text-neutral-950 dark:text-white">{ind.name}</h3>
@@ -290,7 +284,7 @@ export function LandingPage() {
                     </div>
 
                     <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-neutral-700 dark:text-neutral-300">
-                      {ind.capabilities.slice(0, isLive ? 4 : 3).map((cap) => (
+                      {ind.capabilities.slice(0, 3).map((cap) => (
                         <span key={cap} className="inline-flex items-center gap-1.5">
                           <Check className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#A78BFA] shrink-0" />
                           {cap}
