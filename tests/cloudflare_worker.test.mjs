@@ -847,6 +847,10 @@ test('supplier payment and purchase order receive/return update stock, balances 
     });
     assert.equal(duplicatePayment.status,200);
     assert.equal((await duplicatePayment.json()).duplicate,true);
+    const reusedPaymentReference = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
+      method: 'POST', ...auth, body: { amountMinor: 500, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER' },
+    });
+    assert.equal(reusedPaymentReference.status,409);
     const overPayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
       method: 'POST', ...auth, body: { amountMinor: 601, idempotencyKey: 'supplier-pay-over-01' },
     });
