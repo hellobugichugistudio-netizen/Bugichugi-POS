@@ -180,7 +180,7 @@ export function BankStatementReconciliation(props: {
       item.direction, String(item.amountMinor), item.matchStatus, item.matchedLedgerEntryId || '',
     ]);
     const quote = (value: string) => '"' + value.replace(/"/g, '""') + '"';
-    const csv = [fields, ...rows].map((row) => row.map((value) => quote(String(value))).join(',')).join('\\r\\n');
+    const csv = [fields, ...rows].map((row) => row.map((value) => quote(String(value))).join(',')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
