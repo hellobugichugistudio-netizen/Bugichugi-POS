@@ -106,7 +106,7 @@ const makeToken = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(3
 
 const RECORD_TYPES = new Set([
   "categories", "products", "tables", "ingredients", "movements", "suppliers",
-  "purchaseOrders", "customers", "staff", "expenses", "businessProfiles",
+  "purchaseOrders", "supplierPayments", "customers", "staff", "expenses", "businessProfiles",
   "businessCategories", "catalogCategories", "catalogItems", "customFieldDefinitions",
   "userPreferences", "discounts", "taxes",
 ]);
@@ -1097,22 +1097,51 @@ const handleRequest = async (request, env) => {
           return respond(request, env, { ok: true, version: saved.version });
         }
 
-        const supplierPaymentMatch = path.match(/^\/api\/pos\/suppliers\/([^/]+)\/pay$/);
+        const supplierPaymentMatch = path.match(/^\\/api\\/pos\\/suppliers\\/([^/]+)\\/pay$/);
         if (supplierPaymentMatch && request.method === "POST") {
-          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
-          const body=await readJson(request),amountMinor=Number(body?.amountMinor);
-          if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return respond(request, env, { error: "A positive integer payment amount is required." }, 400);
-          const supplier=await readBusinessRecord(env,actor.business_id,"suppliers",supplierPaymentMatch[1]);
-          if (!supplier) return respond(request, env, { error: "Supplier not found." }, 404);
-          let data={};try{data=JSON.parse(supplier.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
-          const balance=Number(data.outstandingBalanceMinor || 0);
-          if (!Number.isSafeInteger(balance) || balance < 0) return respond(request,env,{error:"Supplier balance is invalid."},409);
-          const saved=await writeBusinessRecord(env,actor,"suppliers",supplierPaymentMatch[1],{
-            outstandingBalanceMinor:Math.max(0,balance-amountMinor),
-            lastPaymentAt:new Date().toISOString(),
-          },"update");
-          if (saved.error) return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
-          return respond(request,env,{ok:true,outstandingBalanceMinor:saved.record.outstandingBalanceMinor,appliedMinor:Math.min(balance,amountMinor)});
+          if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Insufficient workspace permissions."},403);
+          const body=await readJson(request),amountMinor=Number(body?.amountMinor),idempotencyKey=String(body?.idempotencyKey || "").trim();
+          if (!Number.isSafeInteger(amountMinor) || amountMinor<=0) return respond(request,env,{error:"A positive integer payment amount is required."},400);
+          if (idempotencyKey.length<8 || idempotencyKey.length>120) return respond(request,env,{error:"A unique payment reference (8–120 characters) is required."},400);
+          const duplicate=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();
+          if (duplicate) { let saved={};try{saved=JSON.parse(duplicate.data_json);}catch{} return respond(request,env,{ok:true,duplicate:true,paymentId:duplicate.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor}); }
+          const supplierRow=await readBusinessRecord(env,actor.business_id,"suppliers",supplierPaymentMatch[1]);
+          if (!supplierRow) return respond(request,env,{error:"Supplier not found."},404);
+          let supplier={};try{supplier=JSON.parse(supplierRow.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
+          const balance=Number(supplier.outstandingBalanceMinor || 0);
+          if (!Number.isSafeInteger(balance)||balance<0) return respond(request,env,{error:"Supplier balance is invalid."},409);
+          if (amountMinor>balance) return respond(request,env,{error:"Payment exceeds the supplier's outstanding balance."},409);
+          const poRows=await env.DB.prepare("SELECT id,data_json,version FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND json_extract(data_json,'$.supplierId')=? AND json_extract(data_json,'$.status')='RECEIVED' ORDER BY json_extract(data_json,'$.createdAt') ASC,id ASC").bind(actor.business_id,supplierPaymentMatch[1]).all();
+          let remaining=amountMinor;const allocations=[],updates=[];
+          for(const row of poRows.results || []) {
+            if(remaining<=0)break;
+            let po={};try{po=JSON.parse(row.data_json);}catch{return respond(request,env,{error:"A supplier purchase record is invalid."},500);}
+            const total=Number(po.totalMinor||0),paid=Number(po.paidMinor||0);
+            if(!Number.isSafeInteger(total)||!Number.isSafeInteger(paid)||total<0||paid<0||paid>total)return respond(request,env,{error:"A purchase balance is invalid."},409);
+            const applied=Math.min(total-paid,remaining);
+            if(applied>0){allocations.push({purchaseOrderId:row.id,poNumber:po.poNumber,amountMinor:applied});updates.push({type:"purchaseOrders",id:row.id,version:Number(row.version),data:{...po,paidMinor:paid+applied,lastPaymentAt:new Date().toISOString()}});remaining-=applied;}
+          }
+          if(remaining!==0)return respond(request,env,{error:"Payment cannot be allocated to received purchase orders. Refresh and retry."},409);
+          const nextBalance=balance-amountMinor,now=new Date().toISOString(),paymentId=makeId();
+          updates.push({type:"suppliers",id:supplierPaymentMatch[1],version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:nextBalance,lastPaymentAt:now}});
+          const paymentData={id:paymentId,tenantId:actor.business_id,supplierId:supplierPaymentMatch[1],supplierName:String(supplier.name||""),amountMinor,idempotencyKey,allocations,outstandingBalanceBeforeMinor:balance,outstandingBalanceAfterMinor:nextBalance,method:String(body.method||"CASH").slice(0,40),reference:String(body.reference||"").slice(0,120),note:String(body.note||"").slice(0,500),createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
+          const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
+          const whereSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
+          const bindValues=updates.flatMap(update=>[`${update.type}:${update.id}`,JSON.stringify({...update.data,id:update.id,tenantId:actor.business_id})]);
+          const whereValues=updates.flatMap(update=>[update.type,update.id,update.version]);
+          const auditId=makeId();
+          try {
+            const results=await env.DB.batch([
+              env.DB.prepare(`UPDATE business_records SET data_json=CASE record_type || ':' || id ${caseSql} END,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE business_id=? AND (${whereSql}) AND (SELECT COUNT(*) FROM business_records WHERE business_id=? AND (${whereSql}))=?`).bind(...bindValues,actor.business_id,...whereValues,actor.business_id,...whereValues,updates.length),
+              env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT ?,?,'supplierPayments',? WHERE changes()=?").bind(paymentId,actor.business_id,JSON.stringify(paymentData),updates.length),
+              env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, 'supplier.payment.recorded','supplier',?,? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND id=?)").bind(auditId,actor.business_id,actor.user_id,supplierPaymentMatch[1],JSON.stringify({amountMinor,allocations,idempotencyKey}),actor.business_id,paymentId),
+            ]);
+            if(Number(results[0]?.meta?.changes||0)!==updates.length||Number(results[1]?.meta?.changes||0)!==1)return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
+          }catch(error){
+            if(String(error?.message||error).includes("UNIQUE constraint failed")){const existing=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();if(existing){let saved={};try{saved=JSON.parse(existing.data_json);}catch{}return respond(request,env,{ok:true,duplicate:true,paymentId:existing.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor});}return respond(request,env,{error:"This payment reference already exists."},409);}
+            throw error;
+          }
+          return respond(request,env,{ok:true,paymentId,outstandingBalanceMinor:nextBalance,appliedMinor:amountMinor,allocations});
         }
 
         if (request.method === "POST" && path === "/api/pos/purchase-orders") {
@@ -2153,7 +2182,7 @@ const handleRequest = async (request, env) => {
           ).bind(actor.business_id).first();
           if (!business) return respond(request, env, { error: "Workspace not found." }, 404);
 
-          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
+          const recordTypes = ["categories","products","tables","orders","ingredients","movements","suppliers","purchaseOrders","supplierPayments","customers","staff","expenses","businessProfiles","businessCategories","catalogCategories","catalogItems","customFieldDefinitions","userPreferences","discounts","taxes"];
           const placeholders = recordTypes.map(() => "?").join(",");
           const result = await env.DB.prepare(
             `SELECT id,record_type,data_json,updated_at FROM business_records
