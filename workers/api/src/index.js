@@ -1100,11 +1100,12 @@ const handleRequest = async (request, env) => {
         const supplierPaymentMatch = path.match(/^\/api\/pos\/suppliers\/([^/]+)\/pay$/);
         if (supplierPaymentMatch && request.method === "POST") {
           if (!MANAGER_ROLES.has(String(actor.role).toLowerCase())) return respond(request,env,{error:"Insufficient workspace permissions."},403);
-          const body=await readJson(request),amountMinor=Number(body?.amountMinor),idempotencyKey=String(body?.idempotencyKey || "").trim();
+          const body=await readJson(request),amountMinor=Number(body?.amountMinor),idempotencyKey=String(body?.idempotencyKey || "").trim(),method=String(body?.method || "CASH");
           if (!Number.isSafeInteger(amountMinor) || amountMinor<=0) return respond(request,env,{error:"A positive integer payment amount is required."},400);
           if (idempotencyKey.length<8 || idempotencyKey.length>120) return respond(request,env,{error:"A unique payment reference (8–120 characters) is required."},400);
+          if (!["CASH","BANK_TRANSFER","MOBILE_BANKING","CARD","OTHER"].includes(method)) return respond(request,env,{error:"Payment method is invalid."},400);
           const duplicate=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();
-          if (duplicate) { let saved={};try{saved=JSON.parse(duplicate.data_json);}catch{} return respond(request,env,{ok:true,duplicate:true,paymentId:duplicate.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor}); }
+          if (duplicate) { let saved={};try{saved=JSON.parse(duplicate.data_json);}catch{} if(String(saved.supplierId)!==supplierPaymentMatch[1]||Number(saved.amountMinor)!==amountMinor)return respond(request,env,{error:"Payment reference was already used for a different payment."},409); return respond(request,env,{ok:true,duplicate:true,paymentId:duplicate.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor}); }
           const supplierRow=await readBusinessRecord(env,actor.business_id,"suppliers",supplierPaymentMatch[1]);
           if (!supplierRow) return respond(request,env,{error:"Supplier not found."},404);
           let supplier={};try{supplier=JSON.parse(supplierRow.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
@@ -1124,7 +1125,7 @@ const handleRequest = async (request, env) => {
           if(remaining!==0)return respond(request,env,{error:"Payment cannot be allocated to received purchase orders. Refresh and retry."},409);
           const nextBalance=balance-amountMinor,now=new Date().toISOString(),paymentId=makeId();
           updates.push({type:"suppliers",id:supplierPaymentMatch[1],version:Number(supplierRow.version),data:{...supplier,outstandingBalanceMinor:nextBalance,lastPaymentAt:now}});
-          const paymentData={id:paymentId,tenantId:actor.business_id,supplierId:supplierPaymentMatch[1],supplierName:String(supplier.name||""),amountMinor,idempotencyKey,allocations,outstandingBalanceBeforeMinor:balance,outstandingBalanceAfterMinor:nextBalance,method:String(body.method||"CASH").slice(0,40),reference:String(body.reference||"").slice(0,120),note:String(body.note||"").slice(0,500),createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
+          const paymentData={id:paymentId,tenantId:actor.business_id,supplierId:supplierPaymentMatch[1],supplierName:String(supplier.name||""),amountMinor,idempotencyKey,allocations,outstandingBalanceBeforeMinor:balance,outstandingBalanceAfterMinor:nextBalance,method,reference:String(body.reference||"").slice(0,120),note:String(body.note||"").slice(0,500),createdAt:now,createdBy:String(actor.display_name||actor.email).slice(0,120)};
           const caseSql=updates.map(()=> "WHEN ? THEN ?").join(" ");
           const whereSql=updates.map(()=>"(record_type=? AND id=? AND version=?)").join(" OR ");
           const bindValues=updates.flatMap(update=>[`${update.type}:${update.id}`,JSON.stringify({...update.data,id:update.id,tenantId:actor.business_id})]);
@@ -1138,7 +1139,7 @@ const handleRequest = async (request, env) => {
             ]);
             if(Number(results[0]?.meta?.changes||0)!==updates.length||Number(results[1]?.meta?.changes||0)!==1)return respond(request,env,{error:"Supplier balance changed concurrently. Refresh and retry."},409);
           }catch(error){
-            if(String(error?.message||error).includes("UNIQUE constraint failed")){const existing=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();if(existing){let saved={};try{saved=JSON.parse(existing.data_json);}catch{}return respond(request,env,{ok:true,duplicate:true,paymentId:existing.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor});}return respond(request,env,{error:"This payment reference already exists."},409);}
+            if(String(error?.message||error).includes("UNIQUE constraint failed")){const existing=await env.DB.prepare("SELECT id,data_json FROM business_records WHERE business_id=? AND record_type='supplierPayments' AND json_extract(data_json,'$.idempotencyKey')=?").bind(actor.business_id,idempotencyKey).first();if(existing){let saved={};try{saved=JSON.parse(existing.data_json);}catch{}if(String(saved.supplierId)!==supplierPaymentMatch[1]||Number(saved.amountMinor)!==amountMinor)return respond(request,env,{error:"Payment reference was already used for a different payment."},409);return respond(request,env,{ok:true,duplicate:true,paymentId:existing.id,outstandingBalanceMinor:saved.outstandingBalanceAfterMinor,appliedMinor:saved.amountMinor});}return respond(request,env,{error:"This payment reference already exists."},409);}
             throw error;
           }
           return respond(request,env,{ok:true,paymentId,outstandingBalanceMinor:nextBalance,appliedMinor:amountMinor,allocations});
