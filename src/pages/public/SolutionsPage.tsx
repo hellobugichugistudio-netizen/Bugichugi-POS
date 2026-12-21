@@ -48,7 +48,7 @@ export function SolutionsPage() {
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">Flexible Setup</p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold">Configure the Workspace Around Your Business.</h2>
               <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">Add your business name and category, select whether you sell products, services, or both, and build a catalog with the details that matter to your operation.</p>
-              <p className="text-xs leading-relaxed text-neutral-500">Some specialized workflows—such as restaurant tables, kitchen display, and recipe-based stock deduction—are industry-specific. Availability of additional workflows is confirmed during onboarding; this page does not imply every specialized module is active for every business type.</p>
+              <p className="text-xs leading-relaxed text-neutral-500">Some specialized workflows—such as table-service, kitchen display, or recipe-based stock deduction—are industry-specific. Availability of additional workflows is confirmed during onboarding; this page does not imply every specialized module is active for every business type.</p>
               <Link to="/auth/register" className="inline-flex items-center gap-2 rounded-md bg-neutral-950 dark:bg-white px-5 py-2.5 text-sm font-semibold text-white dark:text-neutral-950 hover:bg-[#A78BFA] hover:text-neutral-950 transition-colors">Create Your Workspace <ArrowRight className="h-4 w-4" /></Link>
             </div>
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950 p-6 sm:p-8 space-y-4">
