@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users, ArrowRightLeft, CalendarClock, Receipt, CheckCircle2, Plus, AlertCircle, X, Printer } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
 import { formatBDT } from '../../utils/money';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
+import { listUniversalCashAccounts, type UniversalCashAccount } from '../../services/universalBusiness';
 import type { RestaurantTable, PaymentMethod, PosOrder } from '../../types/domain';
 
 export function TablesPage() {
@@ -21,6 +22,8 @@ export function TablesPage() {
   const [reserveName, setReserveName] = useState('');
   const [reserveTime, setReserveTime] = useState('19:30');
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('CASH');
+  const [cashAccounts, setCashAccounts] = useState<UniversalCashAccount[]>([]);
+  const [settleAccountId, setSettleAccountId] = useState('');
   const [splitCount, setSplitCount] = useState<number>(1);
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -28,6 +31,22 @@ export function TablesPage() {
   const [addTableOpen, setAddTableOpen] = useState(false);
   const [newTableForm, setNewTableForm] = useState({ tableNumber: '', section: 'Main Dining', capacity: '4' });
   const [printOrder, setPrintOrder] = useState<PosOrder | null>(null);
+
+  useEffect(() => {
+    if (!tenant?.id) { setCashAccounts([]); return; }
+    let active = true;
+    void listUniversalCashAccounts(tenant.id).then((accounts) => {
+      if (!active) return;
+      const enabled = accounts.filter((account) => account.isActive);
+      setCashAccounts(enabled);
+      setSettleAccountId((current) => current || enabled.find((account) => account.accountType === 'CASH')?.id || '');
+    }).catch(() => { if (active) setCashAccounts([]); });
+    return () => { active = false; };
+  }, [tenant?.id]);
+
+  const requiredAccountType: UniversalCashAccount['accountType'] =
+    settleMethod === 'CASH' ? 'CASH' : settleMethod === 'BKASH' || settleMethod === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
+  const eligibleAccounts = cashAccounts.filter((account) => account.accountType === requiredAccountType);
 
   const sections = ['ALL', ...Array.from(new Set(tables.map((t) => t.section)))];
   const filteredTables = tables
@@ -102,8 +121,10 @@ export function TablesPage() {
               ? Math.max(0, balanceDueMinor - perSplitMinor * (count - 1))
               : perSplitMinor,
           reference: `${splitPrefix}-${i + 1}`,
+          accountId: settleAccountId,
         }))
         .filter((p) => p.amountMinor > 0);
+      if (!settleAccountId || !eligibleAccounts.some((account) => account.id === settleAccountId)) throw new Error('Select an active account matching the payment method.');
       const key = `tbl_${activeOrder.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`;
       const res = await settleOrder(activeOrder.id || activeOrder.clientUuid, payments, key);
       setStatusMsg(
@@ -412,13 +433,27 @@ export function TablesPage() {
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
                   <select
                     value={settleMethod}
-                    onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
+                    onChange={(e) => {
+                      const method = e.target.value as PaymentMethod;
+                      const accountType = method === 'CASH' ? 'CASH' : method === 'BKASH' || method === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
+                      setSettleMethod(method);
+                      setSettleAccountId(cashAccounts.find((account) => account.accountType === accountType)?.id || '');
+                    }}
                     className="px-2 py-1.5 rounded border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
                   >
                     <option value="CASH">Cash</option>
                     <option value="BKASH">bKash (Manual)</option>
                     <option value="NAGAD">Nagad (Manual)</option>
                     <option value="CARD">Card (Manual)</option>
+                  </select>
+                  <select
+                    aria-label="Deposit settlement into account"
+                    value={settleAccountId}
+                    onChange={(e) => setSettleAccountId(e.target.value)}
+                    className="px-2 py-1.5 rounded border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+                  >
+                    <option value="">Select account</option>
+                    {eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                   </select>
                   <select
                     value={splitCount}
@@ -432,7 +467,7 @@ export function TablesPage() {
                   </select>
                   <button
                     type="button"
-                    disabled={submitting}
+                    disabled={submitting || !settleAccountId || eligibleAccounts.length === 0}
                     onClick={() => void handleSettleTableBill()}
                     className="px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
                   >
