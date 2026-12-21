@@ -6,6 +6,7 @@ import { calculateFinancialReport } from '../../services/financialReports';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import { HorizontalBreakdown } from '../../components/ui/Charts';
 import type { ExpenseRecord, PosOrder } from '../../types/domain';
+import { BankStatementReconciliation } from '../../components/finance/BankStatementReconciliation';
 import { listUniversalCashAccounts, listUniversalCashClosings, listUniversalCashLedger, type UniversalCashAccount, type UniversalCashClosing, type UniversalCashLedgerEntry } from '../../services/universalBusiness';
 
 export function FinanceReportsPage() {
@@ -366,6 +367,7 @@ export function FinanceReportsPage() {
               </table>
             </div>
             <div className="border-t border-neutral-200 dark:border-neutral-800 pt-3 space-y-2">
+              {tenant?.id && <BankStatementReconciliation tenantId={tenant.id} accounts={cashAccounts} ledger={cashLedger} accountFilter={cashAccountFilter} />}
               <div className="text-xs font-semibold">Recent ledger activity</div>
               <div className="max-h-72 overflow-auto divide-y divide-neutral-100 dark:divide-neutral-800">
                 {cashAudit.inRange.filter((entry) => cashAccountFilter === 'ALL' || entry.accountId === cashAccountFilter).slice(0, 30).map((entry) => (
