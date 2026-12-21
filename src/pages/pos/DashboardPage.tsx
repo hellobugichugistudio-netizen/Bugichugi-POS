@@ -242,7 +242,7 @@ export function DashboardPage() {
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Restaurant Owner Dashboard</h1>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Owner Dashboard</h1>
           <p className="text-xs text-neutral-500 mt-0.5">
             Live metrics computed from persisted orders &amp; inventory · {tenant?.name}
           </p>
@@ -292,10 +292,10 @@ export function DashboardPage() {
                 First-Run Workspace Setup Checklist
               </div>
               <h2 className="font-display text-lg font-bold mt-0.5">
-                Prepare {tenant?.name || 'Your Restaurant'} for Live Service
+                Set Up {tenant?.name || 'Your Business'}
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Your Cloudflare D1 workspace starts clean with zero preloaded revenue or customer records. Add your own dishes or optionally load a Bangladeshi starter menu below.
+                Your workspace starts with no preloaded business records. Add your own business information and catalog items to get started.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -405,7 +405,7 @@ export function DashboardPage() {
           {
             label: 'Inventory Alerts',
             value: String(metrics.lowStockCount),
-            sub: metrics.lowStockCount > 0 ? 'Ingredients at/below min stock' : 'All stock levels healthy',
+            sub: metrics.lowStockCount > 0 ? 'Items at/below minimum stock' : 'All stock levels healthy',
             alert: metrics.lowStockCount > 0,
           },
           {
@@ -460,7 +460,7 @@ export function DashboardPage() {
 
         <div className="lg:col-span-5 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
           <div>
-            <h2 className="font-display font-semibold text-base">Top-Selling Food Items</h2>
+            <h2 className="font-display font-semibold text-base">Top-Selling Items</h2>
             <p className="text-xs text-neutral-500">By net item revenue in selected period</p>
           </div>
           <HorizontalBreakdown
