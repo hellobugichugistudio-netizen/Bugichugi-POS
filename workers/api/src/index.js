@@ -106,7 +106,7 @@ const makeToken = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(3
 
 const RECORD_TYPES = new Set([
   "categories", "products", "tables", "ingredients", "movements", "suppliers",
-  "purchaseOrders", "supplierPayments", "customers", "staff", "expenses", "businessProfiles",
+  "purchaseOrders", "supplierPayments", "cashLedger", "customers", "staff", "expenses", "businessProfiles",
   "businessCategories", "catalogCategories", "catalogItems", "customFieldDefinitions",
   "userPreferences", "discounts", "taxes",
 ]);
