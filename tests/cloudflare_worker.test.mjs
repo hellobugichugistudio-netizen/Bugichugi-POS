@@ -874,10 +874,13 @@ test('supplier payment and purchase order receive/return update stock, balances 
     const catalogItem={id:'purchase-universal-product',tenantId:owner.business.id,ownerUid:owner.user.id,memberUids:[owner.user.id],kind:'PRODUCT',categoryId:null,name:'Rice Bag',description:'',sku:'RICE-PO-01',unit:'kg',sellingPriceMinor:1200,costPriceMinor:300,trackStock:true,currentStock:8,lowStockThreshold:2,customAttributes:{},isActive:true};
     const catalogCreated=await call(env,'/api/records',{method:'POST',...auth,body:{type:'catalogItems',id:catalogItem.id,data:catalogItem}});
     assert.equal(catalogCreated.status,201,await catalogCreated.clone().text());
-    const universalPurchase=await call(env,'/api/pos/purchase-orders',{method:'POST',...auth,body:{supplierId:supplier.id,items:[{catalogItemId:catalogItem.id,quantity:2.5,unitCostMinor:300}]}});
+    const catalogItemTwo={...catalogItem,id:'purchase-universal-product-two',name:'Cooking Oil',sku:'OIL-PO-02',currentStock:3};
+    const catalogCreatedTwo=await call(env,'/api/records',{method:'POST',...auth,body:{type:'catalogItems',id:catalogItemTwo.id,data:catalogItemTwo}});
+    assert.equal(catalogCreatedTwo.status,201,await catalogCreatedTwo.clone().text());
+    const universalPurchase=await call(env,'/api/pos/purchase-orders',{method:'POST',...auth,body:{supplierId:supplier.id,items:[{catalogItemId:catalogItem.id,quantity:2.5,unitCostMinor:300},{catalogItemId:catalogItemTwo.id,quantity:1,unitCostMinor:200}]}});
     assert.equal(universalPurchase.status,201,await universalPurchase.clone().text());
     const universalPo=await universalPurchase.json();
-    assert.equal(universalPo.totalMinor,750);
+    assert.equal(universalPo.totalMinor,950);
     const universalReceived=await call(env,'/api/pos/purchase-orders/'+universalPo.id+'/receive',{method:'POST',...auth});
     assert.equal(universalReceived.status,200,await universalReceived.clone().text());
     assert.equal((await universalReceived.json()).movementsCreated,1);
@@ -889,6 +892,12 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(universalMovement.quantity_delta,2.5);
     assert.equal(universalMovement.previous_balance,8);
     assert.equal(universalMovement.resulting_balance,10.5);
+    const secondProductRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,catalogItemTwo.id).first();
+    assert.equal(JSON.parse(secondProductRow.data_json).currentStock,4);
+    const secondMovement=await env.DB.prepare("SELECT quantity_delta,previous_balance,resulting_balance FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='STOCK_IN'").bind(owner.business.id,catalogItemTwo.id).first();
+    assert.equal(secondMovement.quantity_delta,1);
+    assert.equal(secondMovement.previous_balance,3);
+    assert.equal(secondMovement.resulting_balance,4);
     const universalReturned=await call(env,'/api/pos/purchase-orders/'+universalPo.id+'/return',{method:'POST',...auth});
     assert.equal(universalReturned.status,200,await universalReturned.clone().text());
     catalogRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,catalogItem.id).first();
@@ -897,6 +906,8 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(universalMovement.quantity_delta,-2.5);
     assert.equal(universalMovement.previous_balance,10.5);
     assert.equal(universalMovement.resulting_balance,8);
+    const secondReturnedRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,catalogItemTwo.id).first();
+    assert.equal(JSON.parse(secondReturnedRow.data_json).currentStock,3);
     supplierRow=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='suppliers' AND id=?").bind(owner.business.id,supplier.id).first();
     assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor,0);
   } finally { env.DB.close(); }
