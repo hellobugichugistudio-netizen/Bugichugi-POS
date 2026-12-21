@@ -645,7 +645,7 @@ const handleRequest = async (request, env) => {
           });
         }
 
-        const financialRefundMatch=path.match(/^\\/api\\/pos\\/orders\\/([^/]+)\\/refunds$/);
+        const financialRefundMatch=path.match(/^\/api\/pos\/orders\/([^/]+)\/refunds$/);
         if(financialRefundMatch && request.method==="POST"){
           if(!MANAGER_ROLES.has(String(actor.role).toLowerCase()))return respond(request,env,{error:"Only owners, admins or managers may issue financial refunds."},403);
           const body=await readJson(request),orderId=financialRefundMatch[1];
