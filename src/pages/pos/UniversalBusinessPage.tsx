@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   listUniversalCatalogCategories,
   listUniversalCatalogItems,
+  adjustUniversalCatalogStock,
   getBusinessProfile,
   saveBusinessProfile,
   saveUniversalCatalogCategory,
@@ -30,6 +31,45 @@ const labelClass = 'mb-1.5 block text-xs font-semibold text-neutral-700 dark:tex
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block min-w-0"><span className={labelClass}>{label}</span>{children}</label>;
+}
+
+function UniversalStockAdjustment({ item, onUpdated }: { item: UniversalCatalogItem; onUpdated: (stock: number) => void }) {
+  const [movementType, setMovementType] = useState<'STOCK_IN' | 'STOCK_OUT'>('STOCK_IN');
+  const [quantity, setQuantity] = useState('');
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true); setError(''); setMessage('');
+    try {
+      const result = await adjustUniversalCatalogStock({
+        itemId: item.id, movementType, quantity: Number(quantity), reason: reason.trim(),
+        idempotencyKey: `stock-${crypto.randomUUID()}`,
+      });
+      onUpdated(result.currentStock);
+      setQuantity(''); setReason('');
+      setMessage('Stock balance updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Stock could not be updated.');
+    } finally { setSaving(false); }
+  }
+
+  return <details className="mt-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-700">
+    <summary className="cursor-pointer text-xs font-semibold">Adjust stock</summary>
+    <form onSubmit={submit} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
+      <select aria-label="Stock movement" className={inputClass} value={movementType} onChange={(event) => setMovementType(event.target.value as 'STOCK_IN' | 'STOCK_OUT')}>
+        <option value="STOCK_IN">Stock In</option><option value="STOCK_OUT">Stock Out</option>
+      </select>
+      <input aria-label="Quantity" className={inputClass} type="number" min="0.001" step="0.001" required value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="Quantity" />
+      <input aria-label="Reason" className={inputClass} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={240} placeholder="Reason (optional)" />
+      <button type="submit" disabled={saving || !quantity || Number(quantity) <= 0} className="rounded-xl bg-neutral-950 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-violet-600">{saving ? 'Saving…' : 'Update'}</button>
+    </form>
+    {error && <p role="alert" className="mt-2 text-xs text-red-600">{error}</p>}
+    {message && <p role="status" className="mt-2 text-xs text-emerald-600">{message}</p>}
+  </details>;
 }
 
 export function UniversalBusinessPage() {
@@ -265,7 +305,7 @@ export function UniversalBusinessPage() {
           </form>
           <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Your catalog</h2><p className="mt-1 text-xs text-neutral-500">{activeItems.length} active items</p></div><span className="rounded-lg bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">{currency}</span></div>
-            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{formatMinorCurrency(item.sellingPriceMinor, currency, undefined)}</div></div>)}</div>}
+            {activeItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 px-4 py-12 text-center dark:border-neutral-700"><Boxes className="mx-auto h-8 w-8 text-neutral-400" /><p className="mt-3 text-sm font-semibold">Your catalog is empty</p><p className="mt-1 text-xs text-neutral-500">Add your first product or service to get started.</p></div> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{activeItems.map((item) => <div key={item.id} className="py-3"><div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{item.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500"><span className="rounded-md bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{item.kind}</span><span>{item.unit}</span>{item.trackStock && <span>Stock: {item.currentStock}</span>}</div></div><div className="shrink-0 text-right text-sm font-bold tabular-nums">{formatMinorCurrency(item.sellingPriceMinor, currency, undefined)}</div></div>{item.kind === 'PRODUCT' && item.trackStock && <UniversalStockAdjustment item={item} onUpdated={(stockValue) => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, currentStock: stockValue } : entry))} />}</div>)}</div>}
             <div className="mt-5 rounded-xl bg-violet-50 p-3 text-xs leading-5 text-violet-800 dark:bg-violet-950/30 dark:text-violet-200">Catalog items are saved in the universal tenant-scoped collection. They are not yet connected to the existing restaurant POS counter or invoice flow.</div>
             <div className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800">
               <div className="mb-3"><h3 className="text-sm font-bold">Custom item fields</h3><p className="mt-1 text-xs text-neutral-500">Add business-specific details such as colour, duration, size or warranty.</p></div>
