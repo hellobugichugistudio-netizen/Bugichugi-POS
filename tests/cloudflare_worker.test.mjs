@@ -1652,16 +1652,20 @@ test('customer financial refunds reconcile cash ledger atomically and support id
     const accountResponse=await call(env,'/api/pos/cash-accounts',{method:'POST',...auth,body:{name:'Refund Cash Drawer',accountType:'CASH',openingBalanceMinor:0,idempotencyKey:'refund-cash-account-001'}});
     assert.equal(accountResponse.status,201,await accountResponse.clone().text());
     const account=(await accountResponse.json()).id;
-    const orderId='refund-ledger-order-001',now=new Date().toISOString();
-    const orderPayload={id:orderId,tenantId:owner.business.id,orderNumber:'ORD-REFUND-001',status:'PAID',paidMinor:10000,refundedMinor:0,items:[]};
+    const orderId='refund-ledger-order-001',now=new Date().toISOString(),productId='refund-stock-item-001';
+    const catalogItem={id:productId,tenantId:owner.business.id,kind:'PRODUCT',name:'Refund Stock Item',isActive:true,trackStock:true,currentStock:3,lowStockThreshold:1,sellingPriceMinor:5000,costPriceMinor:2000,unit:'piece'};
+    const productMirror={id:productId,tenantId:owner.business.id,name:'Refund Stock Item',sourceUniversalCatalog:true,trackStock:true,currentStock:3,isAvailable:true};
+    env.DB.exec("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)",productId,owner.business.id,'catalogItems',JSON.stringify(catalogItem));
+    env.DB.exec("INSERT INTO business_records (id,business_id,record_type,data_json) VALUES (?,?,?,?)",productId,owner.business.id,'products',JSON.stringify(productMirror));
+    const orderPayload={id:orderId,tenantId:owner.business.id,orderNumber:'ORD-REFUND-001',status:'PAID',paidMinor:10000,refundedMinor:0,items:[{productId,quantity:2,sourceUniversalCatalog:true,trackStock:true}]};
     env.DB.exec("INSERT INTO orders (id,business_id,order_number,status,currency,subtotal_minor,discount_minor,tax_minor,total_minor,paid_minor,payment_status,payload_json,created_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",orderId,owner.business.id,'ORD-REFUND-001','paid','BDT',10000,0,0,10000,10000,'PAID',JSON.stringify(orderPayload),owner.user.id,now);
-    const first=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:2500,method:'CASH',accountId:account,idempotencyKey:'refund-partial-001',reason:'Partial return'}});
+    const first=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:2500,method:'CASH',accountId:account,idempotencyKey:'refund-partial-001',reason:'Partial return',returnedItems:[{productId,quantity:1}]}});
     assert.equal(first.status,201,await first.clone().text());
     assert.equal((await first.json()).remainingRefundableMinor,7500);
-    const retry=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:2500,method:'CASH',accountId:account,idempotencyKey:'refund-partial-001',reason:'Partial return'}});
+    const retry=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:2500,method:'CASH',accountId:account,idempotencyKey:'refund-partial-001',reason:'Partial return',returnedItems:[{productId,quantity:1}]}});
     assert.equal(retry.status,200);
     assert.equal((await retry.json()).duplicate,true);
-    const second=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:7500,method:'CASH',accountId:account,idempotencyKey:'refund-final-002',reason:'Final return'}});
+    const second=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:7500,method:'CASH',accountId:account,idempotencyKey:'refund-final-002',reason:'Final return',returnedItems:[{productId,quantity:1}]}});
     assert.equal(second.status,201,await second.clone().text());
     assert.equal((await second.json()).refundStatus,'REFUNDED');
     const over=await call(env,`/api/pos/orders/${orderId}/refunds`,{method:'POST',...auth,body:{amountMinor:1,method:'CASH',accountId:account,idempotencyKey:'refund-over-003'}});
@@ -1674,5 +1678,12 @@ test('customer financial refunds reconcile cash ledger atomically and support id
     const order=await env.DB.prepare("SELECT status,payload_json FROM orders WHERE business_id=? AND id=?").bind(owner.business.id,orderId).first();
     assert.equal(order.status,'refunded');
     assert.equal(JSON.parse(order.payload_json).refundedMinor,10000);
+    const returnedCatalog=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='catalogItems' AND id=?").bind(owner.business.id,productId).first();
+    const returnedMirror=await env.DB.prepare("SELECT data_json FROM business_records WHERE business_id=? AND record_type='products' AND id=?").bind(owner.business.id,productId).first();
+    assert.equal(JSON.parse(returnedCatalog.data_json).currentStock,5);
+    assert.equal(JSON.parse(returnedMirror.data_json).currentStock,5);
+    const returnMovements=await env.DB.prepare("SELECT COUNT(*) AS count,SUM(quantity_delta) AS total FROM universal_stock_movements WHERE business_id=? AND catalog_item_id=? AND movement_type='SALE_REVERSAL'").bind(owner.business.id,productId).first();
+    assert.equal(returnMovements.count,2);
+    assert.equal(returnMovements.total,2);
   } finally { env.DB.close(); }
 });
