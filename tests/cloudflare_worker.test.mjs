@@ -17,6 +17,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0009_google_oauth_nonces.sql', import.meta.url),
   new URL('../workers/api/migrations/0010_order_history_pagination.sql', import.meta.url),
   new URL('../workers/api/migrations/0011_universal_stock_ledger.sql', import.meta.url),
+  new URL('../workers/api/migrations/0012_supplier_payment_idempotency.sql', import.meta.url),
 ];
 
 function makeDatabase() {
