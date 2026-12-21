@@ -13,7 +13,7 @@ import {
 import { SeoHead } from '../../components/SeoHead';
 import { PublicNavbar } from '../../components/public/PublicNavbar';
 import { PublicFooter } from '../../components/public/PublicFooter';
-import { HeroProductPreview, ProductShowcase } from '../../components/public/ProductShowcase';
+
 import {
   BUSINESS_CHALLENGES,
   CORE_BENEFITS,
@@ -99,7 +99,25 @@ export function LandingPage() {
             </div>
 
             <div className="lg:col-span-6 min-w-0">
-              <HeroProductPreview />
+              <div className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111113] shadow-sm overflow-hidden">
+                <div className="flex items-center justify-between gap-3 border-b border-neutral-200 dark:border-neutral-800 px-5 py-4">
+                  <div><div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-violet-600 dark:text-violet-300">Workspace Preview</div><div className="mt-1 text-sm font-bold">Your Business</div></div>
+                  <span className="rounded-full border border-neutral-200 dark:border-neutral-700 px-2.5 py-1 text-[10px] text-neutral-500">Illustrative layout</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3 p-4 sm:p-5">
+                  {[
+                    { label: 'Business Profile', value: 'Your details', detail: 'Name · Category · Currency' },
+                    { label: 'Product & Service Catalog', value: 'One flexible catalog', detail: 'Products · Services · Both' },
+                    { label: 'Team Workspace', value: 'Shared access', detail: 'Owners · Managers · Staff' },
+                    { label: 'Business Records', value: 'Organized activity', detail: 'Customers · Suppliers · Operations' },
+                  ].map((item) => <div key={item.label} className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-[#FAFAFA] dark:bg-neutral-950 p-4 space-y-2">
+                    <div className="text-[10px] font-medium text-neutral-500">{item.label}</div>
+                    <div className="text-sm font-bold text-neutral-950 dark:text-white">{item.value}</div>
+                    <div className="text-[10px] text-neutral-500">{item.detail}</div>
+                  </div>)}
+                </div>
+                <div className="border-t border-neutral-200 dark:border-neutral-800 px-5 py-3 text-[10px] text-neutral-500">A flexible workspace concept · available tools depend on enabled modules</div>
+              </div>
             </div>
           </div>
         </section>
@@ -183,7 +201,7 @@ export function LandingPage() {
                 Your Business Doesn&apos;t Stop When the Internet Does.
               </h2>
               <p className="text-sm sm:text-base text-neutral-300 leading-relaxed">
-                Menus, categories, tables, and tax settings stay cached inside browser IndexedDB storage. During network drops, counter staff continue taking orders and recording manual counter tenders locally—while pending sync markers keep status completely transparent.
+                Eligible POS workflows can use locally cached workspace data and queue supported transactions during connectivity interruptions. Sync status remains visible, and cloud confirmation resumes when the connection returns.
               </p>
               <div className="pt-2">
                 <Link
@@ -201,7 +219,7 @@ export function LandingPage() {
                 {
                   step: '01 · Offline Cache',
                   title: 'Local IndexedDB Persistence',
-                  desc: 'Catalog items, table layouts, and tenant rates remain readable offline without page reload data loss.',
+                  desc: 'Supported catalog and workspace settings remain readable offline without page reload data loss.',
                 },
                 {
                   step: '02 · Counter Continuity',
@@ -216,7 +234,7 @@ export function LandingPage() {
                 {
                   step: '04 · Atomic Replay',
                   title: 'Verified Reconciliation',
-                  desc: 'Offline snapshots are validated server-side against active catalog versions when connectivity resumes.',
+                  desc: 'Queued transaction snapshots are validated server-side against active catalog versions when connectivity resumes.',
                 },
               ].map((card) => (
                 <div key={card.step} className="p-5 rounded-lg border border-neutral-800 bg-neutral-900/70 space-y-2">
@@ -291,34 +309,6 @@ export function LandingPage() {
                 );
               })}
             </div>
-          </div>
-        </section>
-
-        {/* 7. Product Experience Section */}
-        <section className="py-20 sm:py-24 border-b border-neutral-200 dark:border-neutral-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div className="max-w-2xl space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  Product Experience
-                </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
-                  Powerful Tools. Simple Experience.
-                </h2>
-                <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400">
-                  Explore the workspace interface and the operational tools available for your business.
-                </p>
-              </div>
-              <Link
-                to="/demo"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 dark:text-white hover:text-[#6D28D9] dark:hover:text-[#A78BFA] whitespace-nowrap"
-              >
-                Open Product Demo
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <ProductShowcase />
           </div>
         </section>
 
