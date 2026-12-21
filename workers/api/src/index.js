@@ -1244,7 +1244,7 @@ const handleRequest = async (request, env) => {
             env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, ?, 'purchase_order', ?, ? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id=? AND version=? AND json_extract(data_json,'$.status')=?)")
               .bind(auditId,actor.business_id,actor.user_id,action==="receive"?"purchase_order.received":"purchase_order.returned",purchaseOrderId,JSON.stringify({supplierId:po.supplierId,totalMinor,ingredientCount:ingredientAggregates.size,catalogItemCount:catalogAggregates.size}),actor.business_id,purchaseOrderId,Number(poRow.version)+1,action==="receive"?"RECEIVED":"RETURNED"),
           ]);
-          if (Number(results[0]?.meta?.changes || 0)!==updates.length || Number(results[1]?.meta?.changes || 0)!==movementRows.length) {
+          if (Number(results[0]?.meta?.changes || 0)!==updates.length || Number(results[1]?.meta?.changes || 0)!==movementRows.length || Number(results[2]?.meta?.changes || 0)!==universalMovementRows.length) {
             return respond(request,env,{error:"Purchase order or inventory changed concurrently. Refresh and retry."},409);
           }
           return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length+universalMovementRows.length});
