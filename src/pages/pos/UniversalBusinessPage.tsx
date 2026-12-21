@@ -147,6 +147,7 @@ export function UniversalBusinessPage() {
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentRequestKey, setPaymentRequestKey] = useState(() => crypto.randomUUID());
+  const [statementSupplierId, setStatementSupplierId] = useState('');
 
   const refresh = useCallback(async () => {
     if (!user?.tenantId) return;
@@ -182,6 +183,7 @@ export function UniversalBusinessPage() {
       setPurchaseSupplierId((current) => current || savedSuppliers[0]?.id || '');
       setPurchaseLines((current) => current.map((line) => ({ ...line, itemId: line.itemId || savedItems.find((item) => item.kind === 'PRODUCT' && item.trackStock && item.isActive)?.id || '' })));
       setPaymentSupplierId((current) => current || savedSuppliers[0]?.id || '');
+      setStatementSupplierId((current) => current || savedSuppliers[0]?.id || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load business data.');
     } finally {
@@ -360,6 +362,12 @@ export function UniversalBusinessPage() {
     finally { setSaving(false); }
   }
 
+  const statementSupplier = suppliers.find((supplier) => supplier.id === statementSupplierId);
+  const statementOrders = purchaseOrders.filter((order) => order.supplierId === statementSupplierId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const statementPayments = supplierPayments.filter((payment) => payment.supplierId === statementSupplierId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const statementPurchasedMinor = statementOrders.reduce((sum, order) => sum + order.totalMinor, 0);
+  const statementPaidMinor = statementOrders.reduce((sum, order) => sum + (order.paidMinor || 0), 0);
+  const statementDueMinor = statementOrders.reduce((sum, order) => sum + Math.max(0, order.totalMinor - (order.paidMinor || 0)), 0);
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -467,6 +475,21 @@ export function UniversalBusinessPage() {
             </form>
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900"><h2 className="font-display text-lg font-bold">Supplier balances</h2><div className="mt-3 space-y-2">{suppliers.length === 0 ? <p className="text-sm text-neutral-500">No suppliers added yet.</p> : suppliers.map((supplier) => <div key={supplier.id} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-100 px-3 py-2 dark:border-neutral-800"><span className="text-sm font-medium">{supplier.name}</span><span className="text-sm font-semibold tabular-nums">{formatMinorCurrency(supplier.outstandingBalanceMinor || 0, currency)}</span></div>)}</div></section>
           </div>
+          <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Supplier statement & purchase analytics</h2><p className="mt-1 text-xs text-neutral-500">Workspace-scoped purchase, payment and balance summary.</p></div><select aria-label="Supplier statement" className={inputClass + " max-w-xs"} value={statementSupplierId} onChange={(event) => setStatementSupplierId(event.target.value)}><option value="">Select supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></div>
+            {!statementSupplier ? <p className="rounded-xl border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-700">Select a supplier to view its statement.</p> : <>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Purchase total</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(statementPurchasedMinor,currency)}</div></div>
+                <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Paid against orders</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(statementPaidMinor,currency)}</div></div>
+                <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Outstanding on orders</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(statementDueMinor,currency)}</div></div>
+                <div className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><div className="text-xs text-neutral-500">Return credit balance</div><div className="mt-1 text-lg font-bold tabular-nums">{formatMinorCurrency(statementSupplier.creditBalanceMinor || 0,currency)}</div></div>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div><h3 className="mb-2 text-sm font-semibold">Purchase order statement <span className="font-normal text-neutral-500">({statementOrders.length})</span></h3>{statementOrders.length===0 ? <p className="text-xs text-neutral-500">No purchase orders for this supplier.</p> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{statementOrders.map((order) => <div key={order.id} className="py-2"><div className="flex items-center justify-between gap-2 text-sm"><span className="font-medium">{order.poNumber}</span><span className="font-semibold tabular-nums">{formatMinorCurrency(order.totalMinor,currency)}</span></div><div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-neutral-500"><span>{new Date(order.createdAt).toLocaleDateString()} · {order.status}</span><span>Paid {formatMinorCurrency(order.paidMinor || 0,currency)} · Due {formatMinorCurrency(Math.max(0,order.totalMinor-(order.paidMinor||0)),currency)}</span></div></div>)}</div>}</div>
+                <div><h3 className="mb-2 text-sm font-semibold">Payment statement <span className="font-normal text-neutral-500">({statementPayments.length})</span></h3>{statementPayments.length===0 ? <p className="text-xs text-neutral-500">No payments for this supplier.</p> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{statementPayments.map((payment) => <div key={payment.id} className="py-2"><div className="flex items-center justify-between gap-2 text-sm"><span className="font-medium">{payment.method}{payment.reference ? ` · ${payment.reference}` : ''}</span><span className="font-semibold tabular-nums">{formatMinorCurrency(payment.amountMinor,currency)}</span></div><div className="mt-1 text-xs text-neutral-500">{new Date(payment.createdAt).toLocaleString()}</div><div className="mt-1 text-xs text-neutral-500">Applied to {payment.allocations.map((allocation) => allocation.poNumber).join(', ')}</div></div>)}</div>}</div>
+              </div>
+            </>}
+          </section>
           <section className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-bold">Supplier payment history</h2><span className="text-xs text-neutral-500">{supplierPayments.length} payments</span></div>
             {supplierPayments.length === 0 ? <p className="rounded-xl border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-700">No supplier payments recorded yet.</p> : <div className="divide-y divide-neutral-100 dark:divide-neutral-800">{[...supplierPayments].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map((payment) => <div key={payment.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><div className="text-sm font-semibold">{payment.supplierName} · {payment.method}</div><div className="mt-1 text-xs text-neutral-500">{new Date(payment.createdAt).toLocaleString()} {payment.reference ? `· Ref: ${payment.reference}` : ''}</div><div className="mt-1 text-xs text-neutral-500">Allocated: {payment.allocations.map((allocation) => `${allocation.poNumber} ${formatMinorCurrency(allocation.amountMinor,currency)}`).join(', ')}</div></div><span className="text-sm font-bold tabular-nums">{formatMinorCurrency(payment.amountMinor,currency)}</span></div>)}</div>}
