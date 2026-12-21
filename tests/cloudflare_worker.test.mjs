@@ -1562,7 +1562,7 @@ test('expense posting and supplier payments create one tenant-scoped cash ledger
     assert.equal(entry.sourceType, 'expenses');
 
     const other = await createAccount(env, 'cash-ledger-other@example.com');
-    const crossTenant = await call(env, '/api/records', { method: 'GET', token: other.token, businessId: other.business.id, path: '/api/records?type=cashLedger' });
+    const crossTenant = await call(env, '/api/records?type=cashLedger', { method: 'GET', token: other.token, businessId: other.business.id });
     assert.equal(crossTenant.status, 200);
     assert.deepEqual((await crossTenant.json()).records, []);
   } finally {
