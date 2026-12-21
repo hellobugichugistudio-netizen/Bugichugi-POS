@@ -272,5 +272,3 @@ export const FAQ_ITEMS = [
   { q: 'What devices can I use?', a: 'BUGICHUGI POS is a browser-based web application designed for modern desktop and tablet browsers. Supported hardware and printer behavior can vary by browser and device.' },
   { q: 'How can I request a walkthrough or ask for support?', a: 'Visit the Product Demo page to inspect the available interactive preview, or submit the support form to contact BUGICHUGI DIGITAL.' },
 ];
-;
-];
