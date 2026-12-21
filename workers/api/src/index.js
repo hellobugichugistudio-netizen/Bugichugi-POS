@@ -1125,16 +1125,27 @@ const handleRequest = async (request, env) => {
           let supplier={};try{supplier=JSON.parse(supplierRow.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
           const enriched=[];
           for (const item of items) {
-            const ingredientId=String(item?.ingredientId || "").trim(),quantity=Number(item?.quantity),unitCostMinor=Number(item?.unitCostMinor);
-            if (!ingredientId || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000 || !Number.isSafeInteger(unitCostMinor) || unitCostMinor < 0) {
-              return respond(request,env,{error:"Each purchase item requires a valid ingredient, positive quantity and non-negative integer unit cost."},400);
+            const catalogItemId=String(item?.catalogItemId || "").trim();
+            const quantity=Number(item?.quantity),unitCostMinor=Number(item?.unitCostMinor);
+            if (!Number.isFinite(quantity) || quantity<=0 || quantity>1000000 || Number(quantity.toFixed(6))!==quantity || !Number.isSafeInteger(unitCostMinor) || unitCostMinor<0) return respond(request,env,{error:"Each purchase item requires a positive quantity (up to 6 decimals) and non-negative integer unit cost."},400);
+            if (catalogItemId) {
+              const catalogRow=await readBusinessRecord(env,actor.business_id,"catalogItems",catalogItemId);
+              if (!catalogRow) return respond(request,env,{error:"A purchase item references a catalog product outside this workspace or one that no longer exists."},404);
+              let catalogItem={};try{catalogItem=JSON.parse(catalogRow.data_json);}catch{return respond(request,env,{error:"Catalog product data is invalid."},500);}
+              if (catalogItem.kind!=="PRODUCT" || catalogItem.trackStock!==true) return respond(request,env,{error:"Only stock-tracked universal catalog products can be purchased through this workflow."},409);
+              const totalMinor=Math.round(quantity*unitCostMinor);
+              if (!Number.isSafeInteger(totalMinor)) return respond(request,env,{error:"Purchase item total exceeds safe currency limits."},400);
+              enriched.push({itemType:"CATALOG_ITEM",catalogItemId,ingredientName:String(catalogItem.name || ""),unit:String(catalogItem.unit || "piece"),quantity,unitCostMinor,totalMinor});
+              continue;
             }
+            const ingredientId=String(item?.ingredientId || "").trim();
+            if (!ingredientId) return respond(request,env,{error:"Each purchase item must reference an ingredient or stock-tracked catalog product."},400);
             const ingredientRow=await readBusinessRecord(env,actor.business_id,"ingredients",ingredientId);
             if (!ingredientRow) return respond(request,env,{error:"A purchase item references an ingredient outside this workspace or one that no longer exists."},404);
             let ingredient={};try{ingredient=JSON.parse(ingredientRow.data_json);}catch{return respond(request,env,{error:"Ingredient data is invalid."},500);}
             const totalMinor=Math.round(quantity*unitCostMinor);
             if (!Number.isSafeInteger(totalMinor)) return respond(request,env,{error:"Purchase item total exceeds safe currency limits."},400);
-            enriched.push({ingredientId,ingredientName:String(ingredient.name || ""),unit:String(ingredient.unit || ""),quantity,unitCostMinor,totalMinor});
+            enriched.push({itemType:"INGREDIENT",ingredientId,ingredientName:String(ingredient.name || ""),unit:String(ingredient.unit || ""),quantity,unitCostMinor,totalMinor});
           }
           const totalMinor=enriched.reduce((sum,item)=>sum+item.totalMinor,0);
           if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) return respond(request,env,{error:"Purchase order total is invalid."},400);
@@ -1160,16 +1171,25 @@ const handleRequest = async (request, env) => {
           const supplierRow=await readBusinessRecord(env,actor.business_id,"suppliers",String(po.supplierId || ""));
           if (!supplierRow) return respond(request,env,{error:"Purchase order supplier no longer exists."},409);
           let supplier={};try{supplier=JSON.parse(supplierRow.data_json);}catch{return respond(request,env,{error:"Supplier data is invalid."},500);}
-          const aggregates=new Map();
+          const ingredientAggregates=new Map(),catalogAggregates=new Map();
           for (const item of po.items) {
-            const ingredientId=String(item?.ingredientId || ""),quantity=Number(item?.quantity);
-            if (!ingredientId || !Number.isFinite(quantity) || quantity<=0 || quantity>1000000) return respond(request,env,{error:"Purchase order contains invalid ingredient quantities."},409);
-            const current=aggregates.get(ingredientId) || {quantity:0,name:String(item.ingredientName || ""),unit:String(item.unit || "")};
-            current.quantity+=quantity;aggregates.set(ingredientId,current);
+            const quantity=Number(item?.quantity);
+            if (!Number.isFinite(quantity) || quantity<=0 || quantity>1000000 || Number(quantity.toFixed(6))!==quantity) return respond(request,env,{error:"Purchase order contains invalid quantities."},409);
+            const catalogItemId=String(item?.catalogItemId || "");
+            if (catalogItemId) {
+              const current=catalogAggregates.get(catalogItemId) || {quantity:0,name:String(item.ingredientName || ""),unit:String(item.unit || "")};
+              current.quantity=Number((current.quantity+quantity).toFixed(6));catalogAggregates.set(catalogItemId,current);
+            } else {
+              const ingredientId=String(item?.ingredientId || "");
+              if (!ingredientId) return respond(request,env,{error:"Purchase order contains an item without a valid stock reference."},409);
+              const current=ingredientAggregates.get(ingredientId) || {quantity:0,name:String(item.ingredientName || ""),unit:String(item.unit || "")};
+              current.quantity=Number((current.quantity+quantity).toFixed(6));ingredientAggregates.set(ingredientId,current);
+            }
           }
           const updates=[];
           const movementRows=[];
-          for (const [ingredientId,aggregate] of aggregates) {
+          const universalMovementRows=[];
+          for (const [ingredientId,aggregate] of ingredientAggregates) {
             const ingredientRow=await readBusinessRecord(env,actor.business_id,"ingredients",ingredientId);
             if (!ingredientRow) return respond(request,env,{error:"A purchase ingredient no longer exists in this workspace."},409);
             let ingredient={};try{ingredient=JSON.parse(ingredientRow.data_json);}catch{return respond(request,env,{error:"Ingredient data is invalid."},500);}
@@ -1185,6 +1205,23 @@ const handleRequest = async (request, env) => {
               reason:action==="receive"?`Goods received from ${String(po.supplierName || supplier.name)}`:`Purchase return to ${String(po.supplierName || supplier.name)}`,
               createdBy:String(actor.display_name || actor.email).slice(0,120),createdAt:new Date().toISOString(),
             });
+          }
+          for (const [catalogItemId,aggregate] of catalogAggregates) {
+            const catalogRow=await readBusinessRecord(env,actor.business_id,"catalogItems",catalogItemId);
+            const mirrorRow=await readBusinessRecord(env,actor.business_id,"products",catalogItemId);
+            if (!catalogRow || !mirrorRow) return respond(request,env,{error:"A purchased universal catalog product or its POS mirror no longer exists."},409);
+            let catalogItem={},mirror={};try{catalogItem=JSON.parse(catalogRow.data_json);mirror=JSON.parse(mirrorRow.data_json);}catch{return respond(request,env,{error:"Universal catalog product data is invalid."},500);}
+            if (catalogItem.kind!=="PRODUCT" || catalogItem.trackStock!==true || mirror.sourceUniversalCatalog!==true) return respond(request,env,{error:"A purchase item is no longer configured as a stock-tracked universal product."},409);
+            const previousBalance=Number(catalogItem.currentStock);
+            if (!Number.isFinite(previousBalance) || previousBalance<0) return respond(request,env,{error:"Universal catalog stock balance is invalid."},409);
+            if (action==="return" && previousBalance<aggregate.quantity) return respond(request,env,{error:"Cannot return more universal product stock than is currently available."},409);
+            const quantityDelta=action==="receive"?aggregate.quantity:-aggregate.quantity;
+            const resultingBalance=Number((previousBalance+quantityDelta).toFixed(6));
+            const nextCatalog={...catalogItem,currentStock:resultingBalance};
+            const nextMirror=universalCatalogPosMirror(nextCatalog,actor.business_id);
+            updates.push({type:"catalogItems",id:catalogItemId,version:Number(catalogRow.version),data:nextCatalog});
+            updates.push({type:"products",id:catalogItemId,version:Number(mirrorRow.version),data:nextMirror});
+            universalMovementRows.push({id:makeId(),catalogItemId,movementType:action==="receive"?"STOCK_IN":"STOCK_OUT",quantityDelta,previousBalance,resultingBalance,idempotencyKey:"PO-"+action.toUpperCase()+"-"+purchaseOrderId+"-"+catalogItemId,reason:action==="receive"?"Purchase receipt from "+String(po.supplierName || supplier.name):"Purchase return to "+String(po.supplierName || supplier.name),actorUserId:actor.user_id,actorName:String(actor.display_name || actor.email).slice(0,120)});
           }
           const balance=Number(supplier.outstandingBalanceMinor || 0),totalMinor=Number(po.totalMinor || 0);
           if (!Number.isSafeInteger(balance) || balance<0 || !Number.isSafeInteger(totalMinor) || totalMinor<0) return respond(request,env,{error:"Supplier balance or purchase total is invalid."},409);
@@ -1202,13 +1239,15 @@ const handleRequest = async (request, env) => {
               .bind(...bindValues,actor.business_id,...whereValues,actor.business_id,...countValues,updates.length),
             env.DB.prepare("INSERT INTO business_records (id,business_id,record_type,data_json) SELECT json_extract(value,'$.id'),?,'movements',value FROM json_each(?) WHERE changes()=?")
               .bind(actor.business_id,JSON.stringify(movementRows),updates.length),
-            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, ?, 'purchase_order', ?, ? WHERE changes()=?")
-              .bind(auditId,actor.business_id,actor.user_id,action==="receive"?"purchase_order.received":"purchase_order.returned",purchaseOrderId,JSON.stringify({supplierId:po.supplierId,totalMinor,ingredientCount:aggregates.size}),movementRows.length),
+            env.DB.prepare("INSERT INTO universal_stock_movements (id,business_id,catalog_item_id,movement_type,quantity_delta,previous_balance,resulting_balance,idempotency_key,reason,actor_user_id,actor_name) SELECT json_extract(value,'$.id'),?,json_extract(value,'$.catalogItemId'),json_extract(value,'$.movementType'),CAST(json_extract(value,'$.quantityDelta') AS REAL),CAST(json_extract(value,'$.previousBalance') AS REAL),CAST(json_extract(value,'$.resultingBalance') AS REAL),json_extract(value,'$.idempotencyKey'),json_extract(value,'$.reason'),json_extract(value,'$.actorUserId'),json_extract(value,'$.actorName') FROM json_each(?) WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id=? AND version=? AND json_extract(data_json,'$.status')=?)")
+              .bind(actor.business_id,JSON.stringify(universalMovementRows),actor.business_id,purchaseOrderId,Number(poRow.version)+1,action==="receive"?"RECEIVED":"RETURNED"),
+            env.DB.prepare("INSERT INTO audit_logs (id,business_id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?, ?, 'purchase_order', ?, ? WHERE EXISTS (SELECT 1 FROM business_records WHERE business_id=? AND record_type='purchaseOrders' AND id=? AND version=? AND json_extract(data_json,'$.status')=?)")
+              .bind(auditId,actor.business_id,actor.user_id,action==="receive"?"purchase_order.received":"purchase_order.returned",purchaseOrderId,JSON.stringify({supplierId:po.supplierId,totalMinor,ingredientCount:ingredientAggregates.size,catalogItemCount:catalogAggregates.size}),actor.business_id,purchaseOrderId,Number(poRow.version)+1,action==="receive"?"RECEIVED":"RETURNED"),
           ]);
           if (Number(results[0]?.meta?.changes || 0)!==updates.length || Number(results[1]?.meta?.changes || 0)!==movementRows.length) {
             return respond(request,env,{error:"Purchase order or inventory changed concurrently. Refresh and retry."},409);
           }
-          return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length});
+          return respond(request,env,{ok:true,status:action==="receive"?"RECEIVED":"RETURNED",movementsCreated:movementRows.length+universalMovementRows.length});
         }
 
         if (request.method === "POST" && path === "/api/pos/staff") {
