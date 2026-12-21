@@ -1492,11 +1492,11 @@ const handleRequest = async (request, env) => {
           return respond(request,env,{ok:true,id,version:1},201);
         }
 
-        const cashCloseMatch=path.match(/^\\/api\\/pos\\/cash-accounts\\/([^/]+)\\/close$/);
+        const cashCloseMatch=path.match(/^\/api\/pos\/cash-accounts\/([^/]+)\/close$/);
         if(cashCloseMatch&&request.method==="POST"){
           if(!MANAGER_ROLES.has(String(actor.role).toLowerCase()))return respond(request,env,{error:"Insufficient workspace permissions."},403);
           const body=await readJson(request),accountId=cashCloseMatch[1],businessDate=String(body?.businessDate||"").trim(),countedBalanceMinor=Number(body?.countedBalanceMinor),idempotencyKey=String(body?.idempotencyKey||"").trim();
-          if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(businessDate)||!Number.isSafeInteger(countedBalanceMinor)||countedBalanceMinor<0||idempotencyKey.length<8||idempotencyKey.length>120)return respond(request,env,{error:"A valid business date, non-negative counted balance and unique close reference are required."},400);
+          if(!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)||!Number.isSafeInteger(countedBalanceMinor)||countedBalanceMinor<0||idempotencyKey.length<8||idempotencyKey.length>120)return respond(request,env,{error:"A valid business date, non-negative counted balance and unique close reference are required."},400);
           const accountRow=await readBusinessRecord(env,actor.business_id,"cashAccounts",accountId);if(!accountRow)return respond(request,env,{error:"Cash account not found."},404);
           let account={};try{account=JSON.parse(accountRow.data_json)}catch{return respond(request,env,{error:"Cash account data is invalid."},500);}
           if(account.isActive!==true)return respond(request,env,{error:"This cash account is inactive."},409);
