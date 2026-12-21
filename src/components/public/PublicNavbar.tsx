@@ -7,7 +7,6 @@ import { useAuth } from '../../context/AuthContext';
 const PRIMARY_NAV_LINKS = [
   { label: 'Features', to: '/features' },
   { label: 'Solutions', to: '/solutions' },
-  { label: 'AI Intelligence', to: '/ai-intelligence' },
   { label: 'Pricing', to: '/pricing' },
   { label: 'FAQ', to: '/faq' },
 ];
