@@ -60,7 +60,7 @@ describe('Public BUGICHUGI POS Website', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/BUGICHUGI DIGITAL PRESENTS/i)).toBeInTheDocument();
+    expect(screen.getByText(/A BUGICHUGI STUDIO PRODUCT/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Business Never Stops\./i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/One Platform\. Every Business\./i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Your Business Doesn't Stop When the Internet Does\./i)).toBeInTheDocument();
@@ -162,7 +162,7 @@ describe('Public BUGICHUGI POS Website', () => {
         <GuidedWalkthroughPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('link', { name: /Book a Free Demo/i })).toHaveAttribute('href', '/demo#book-demo');
+    expect(screen.getByRole('link', { name: /Book a Demo/i })).toHaveAttribute('href', '/demo#book-demo');
     wt.unmount();
 
     render(
