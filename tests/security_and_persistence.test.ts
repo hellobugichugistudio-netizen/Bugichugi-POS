@@ -422,6 +422,21 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     const expectedSingleDeduct = burger.recipe[0].quantity * 2;
     const stockBefore = bootstrapBefore.ingredients.find((i) => i.id === trackedIngId)!.currentStock;
 
+    const orphanUuid = 'prod_orphan_uuid_1000';
+    mem.store.set(`tenants/tenant_dhaka_real/idempotency/${orphanUuid}`, {
+      clientUuid: orphanUuid,
+      orderId: 'missing_order_doc',
+      orderNumber: 'ORD-ORPHAN',
+    });
+    await assert.rejects(
+      () => createOrderAtomicInFirestore(cashier, 'tenant_dhaka_real', {
+        clientUuid: orphanUuid,
+        orderType: 'TAKEAWAY',
+        items: [{ productId: burger.id, quantity: 1 }],
+      }),
+      (err: unknown) => (err as { status?: number })?.status === 409
+    );
+
     const offlineUuid = 'prod_offline_uuid_1001';
     const orderPayload = {
       type: 'CREATE_ORDER',
@@ -482,23 +497,26 @@ describe('2. Real Firestore Restaurant POS Orders, Idempotency, Math & Stock Rev
     assert.equal(kdsRes.ok, true);
     assert.equal(mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`)?.kitchenStatus, 'PREPARING');
 
-    // Settle open order resolved by offline clientUuid with bKash manual record
-    const settleRes = await handleFirestoreRequest<{ ok: boolean; status: string }>(
-      `/pos/orders/${offlineUuid}/settle`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
-        }),
-      },
-      cashier
+    // Offline sync must not record payment locally when the trusted endpoint is unavailable.
+    await assert.rejects(
+      () => handleFirestoreRequest(
+        `/pos/orders/${offlineUuid}/settle`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            idempotencyKey: 'stl_offline_no_endpoint',
+            payments: [{ method: 'BKASH', amountMinor: first.totalMinor, reference: 'MANUAL-TRX-99' }],
+          }),
+        },
+        cashier
+      ),
+      (err: unknown) => (err as { status?: number })?.status === 503
     );
-    assert.equal(settleRes.ok, true);
-    assert.equal(settleRes.status, 'PAID');
-    assert.equal(mem.store.get('tenants/tenant_dhaka_real/tables/tbl_t1')?.status, 'AVAILABLE');
     const savedOrder = mem.store.get(`tenants/tenant_dhaka_real/orders/${first.orderId}`);
-    const savedPayments = (savedOrder?.payments as Array<{ isManualRecord?: boolean }>) || [];
-    assert.equal(savedPayments[0]?.isManualRecord, true);
+    assert.equal(savedOrder?.paidMinor, 0);
+    assert.deepEqual(savedOrder?.payments, []);
+    assert.equal(savedOrder?.paymentStatus, 'UNPAID');
+    assert.equal(mem.store.get('tenants/tenant_dhaka_real/tables/tbl_t1')?.status, 'OCCUPIED');
 
     // Owner voids order with stock reversal
     const voidRes = await handleFirestoreRequest<{ ok: boolean; status: string; stockReversed: boolean }>(
@@ -679,7 +697,7 @@ describe('3. Client Workspace RBAC, Ingredient/Customer Edits & Subscription Gat
   });
 });
 
-describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purity', () => {
+describe('4. Legacy Firebase Isolation, Cloudflare Auth, Offline Sync & Zero-Demo Purity', () => {
   const rootDir = path.resolve(process.cwd());
   const rulesText = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
   const blueprintText = fs.readFileSync(path.join(rootDir, 'firebase-blueprint.json'), 'utf8');
@@ -690,14 +708,14 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
   const routeGuardsTsx = fs.readFileSync(path.join(rootDir, 'src/components/RouteGuards.tsx'), 'utf8');
   const headersPath = path.join(rootDir, 'public/_headers');
 
-  it('requires a ready, verified Firebase identity before protected workspace and admin routes', () => {
+  it('requires a ready Cloudflare session and role-scopes protected workspace routes', () => {
     assert.match(routeGuardsTsx, /if \(!isAuthReady\)/);
-    assert.match(routeGuardsTsx, /if \(!firebaseUser \|\| !firebaseUser\.emailVerified\)/);
+    assert.match(routeGuardsTsx, /if \(!user\) return <Navigate to="\/auth\/login" replace \/>/);
     assert.match(routeGuardsTsx, /export function RequireAuthenticatedGoogle/);
     assert.match(routeGuardsTsx, /export function RequirePosAuth/);
     assert.match(routeGuardsTsx, /export function RequireSuperAdmin/);
-    assert.match(routeGuardsTsx, /normalizeEmailLower\(firebaseUser\.email\) === BOOTSTRAP_OWNER_EMAIL/);
-    assert.match(routeGuardsTsx, /user\.role !== 'SUPER_ADMIN'/);
+    assert.match(routeGuardsTsx, /OWNER.*MANAGER.*SUPER_ADMIN/);
+    assert.doesNotMatch(routeGuardsTsx, /firebaseUser|BOOTSTRAP_OWNER_EMAIL|normalizeEmailLower/);
   });
 
   it('enforces default-deny, strict verified hello.bugichugistudio@gmail.com admin claim, and tenant isolation in firestore.rules', () => {
@@ -713,16 +731,14 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(blueprintText, /"enum": \["LIVE", "LIVE_DEMO", "COMING_SOON"\]/);
   });
 
-  it('configures named Firestore database, Google Auth persistence, and Cloudflare COOP headers without secrets', () => {
+  it('keeps legacy Firebase code isolated while active auth uses Cloudflare and preserves COOP headers', () => {
     assert.match(firebaseTs, /getFirestore\(firebaseApp,\s*firebaseConfig\.firestoreDatabaseId\)/);
     assert.match(firebaseTs, /initializeAuth\(/);
     assert.match(firebaseTs, /indexedDBLocalPersistence/);
-    assert.match(authContextTsx, /await ensureAuthPersistence\(\)/);
-    assert.match(authContextTsx, /await auth\.authStateReady\(\)/);
-    assert.match(authContextTsx, /await getRedirectResult\(auth\)/);
-    assert.match(authContextTsx, /onIdTokenChanged\(auth,/);
-    const signOutMatches = authContextTsx.match(/signOut\(auth\)/g) || [];
-    assert.equal(signOutMatches.length, 1);
+    assert.match(authContextTsx, /registerCloudflareTransport\(\)/);
+    assert.match(authContextTsx, /cloudflareGoogleLogin/);
+    assert.match(authContextTsx, /cloudflareLogin/);
+    assert.doesNotMatch(authContextTsx, /ensureAuthPersistence|authStateReady|getRedirectResult|onIdTokenChanged|from ['"].*firebase/);
 
     assert.equal(fs.existsSync(headersPath), true);
     assert.match(fs.readFileSync(headersPath, 'utf8'), /Cross-Origin-Opener-Policy:\s*same-origin-allow-popups/);
@@ -731,7 +747,9 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
 
     assert.equal(isFirestoreTransientNetworkError({ code: 'unavailable', message: 'Service unavailable' }), true);
     assert.equal(isFirestoreTransientNetworkError({ code: 'permission-denied', message: 'Denied' }), false);
-    assert.match(posContextTsx, /syncQueue\.some\(\(q\) => q\.status === 'PENDING'\)/);
+    assert.match(posContextTsx, /const hasDueItems = syncQueue\.some\(\(item\) =>/);
+    assert.match(posContextTsx, /const retryDelayMs = Math\.min\(5 \* 60 \* 1000, 1000 \* \(2 \*\* Math\.min\(retryCount - 1, 8\)\)\)/);
+    assert.match(posContextTsx, /nextRetryAt/);
     assert.match(posContextTsx, /const resolvedOrderIds = new Map<string, string>\(\)/);
     assert.match(firestoreDataTs, /const resolveOrderDocRef = async/);
   });
@@ -778,7 +796,9 @@ describe('4. Cloud Firestore Rules, Auth Hygiene, Offline Sync & Zero-Demo Purit
     assert.match(vercelJson, /Cross-Origin-Opener-Policy/);
     assert.match(vercelJson, /X-Content-Type-Options/);
 
-    assert.match(rulesText, /incoming\(\)\.status != 'PAID' \|\| incoming\(\)\.paidMinor >= existing\(\)\.totalMinor/);
+    assert.match(rulesText, /incoming\(\)\.paidMinor == 0/);
+    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;/);
+    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;/);
     assert.match(rulesText, /existing\(\)\.role != 'OWNER' && incoming\(\)\.role != 'OWNER'/);
     assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(\['name', 'sortOrder', 'isActive', 'updatedAt'\]\)/);
     assert.match(blueprintText, /"\/tenants\/\{tenantId\}\/paymentLedger\/\{ledgerId\}"/);

@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle, Sparkles } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { Plus, Receipt, AlertTriangle, ChefHat, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
-import { apiRequest } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { RoleDashboardPage } from './RoleDashboardPage';
 import { calculateFinancialReport } from '../../services/financialReports';
 import { formatBDT } from '../../utils/money';
 import { RevenueBarChart, HorizontalBreakdown } from '../../components/ui/Charts';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
+import { BusinessTemplateStatusCard } from '../../components/dashboard/BusinessTemplateStatusCard';
 import type { PosOrder } from '../../types/domain';
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const { tenant, products, tables, staff, orders, customers, ingredients, isLoading, refreshData } = usePos();
+  const { tenant, products, staff, orders, customers, ingredients, isLoading, refreshData } = usePos();
   const [dateRange, setDateRange] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('MONTH');
   const [chartView, setChartView] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
   const [receiptOrder, setReceiptOrder] = useState<PosOrder | null>(null);
@@ -24,36 +25,6 @@ export function DashboardPage() {
       return false;
     }
   });
-  const [loadingStarterMenu, setLoadingStarterMenu] = useState(false);
-  const [starterMenuMsg, setStarterMenuMsg] = useState('');
-  const [starterMenuErr, setStarterMenuErr] = useState('');
-
-  const handleLoadStarterMenu = async () => {
-    if (loadingStarterMenu) return;
-    setLoadingStarterMenu(true);
-    setStarterMenuErr('');
-    setStarterMenuMsg('');
-    try {
-      const res = await apiRequest<{
-        ok: boolean;
-        alreadyPopulated: boolean;
-        categoriesCreated: number;
-        ingredientsCreated: number;
-        productsCreated: number;
-      }>('/pos/starter-menu', { method: 'POST' });
-      await refreshData();
-      setStarterMenuMsg(
-        res.alreadyPopulated
-          ? 'Menu items already exist in this workspace.'
-          : `Added ${res.productsCreated} starter dishes, ${res.ingredientsCreated} ingredients, and ${res.categoriesCreated} categories.`
-      );
-    } catch (err) {
-      setStarterMenuErr(err instanceof Error ? err.message : 'Unable to load starter menu.');
-    } finally {
-      setLoadingStarterMenu(false);
-    }
-  };
-
   const handleDismissChecklist = () => {
     setChecklistDismissed(true);
     try {
@@ -238,11 +209,13 @@ export function DashboardPage() {
   const activeSeries =
     chartView === 'DAILY' ? metrics.dailySeries : chartView === 'WEEKLY' ? metrics.weeklySeries : metrics.monthlySeries;
 
+  if (user && user.role !== 'OWNER' && user.role !== 'SUPER_ADMIN') return <RoleDashboardPage />;
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Restaurant Owner Dashboard</h1>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Owner Dashboard</h1>
           <p className="text-xs text-neutral-500 mt-0.5">
             Live metrics computed from persisted orders &amp; inventory · {tenant?.name}
           </p>
@@ -283,6 +256,8 @@ export function DashboardPage() {
         </div>
       </div>
 
+      <BusinessTemplateStatusCard tenantId={tenant?.id} />
+
       {/* First-Run Workspace Setup Checklist (Real Empty/New Workspaces) */}
       {showOnboardingChecklist && (
         <div className="p-5 rounded-xl border border-violet-200 dark:border-violet-800 bg-white dark:bg-neutral-900 space-y-4">
@@ -292,24 +267,13 @@ export function DashboardPage() {
                 First-Run Workspace Setup Checklist
               </div>
               <h2 className="font-display text-lg font-bold mt-0.5">
-                Prepare {tenant?.name || 'Your Restaurant'} for Live Service
+                Set Up {tenant?.name || 'Your Business'}
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Your Cloud Firestore workspace starts clean with zero preloaded revenue or customer records. Add your own dishes or optionally load a Bangladeshi starter menu below.
+                Your workspace starts with no preloaded business records. Add your own business information and catalog items to get started.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {products.length === 0 && user && ['OWNER', 'MANAGER'].includes(user.role) && (
-                <button
-                  type="button"
-                  disabled={loadingStarterMenu}
-                  onClick={() => void handleLoadStarterMenu()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-60 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {loadingStarterMenu ? 'Loading Starter Menu...' : 'Load Bangladeshi Starter Menu'}
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleDismissChecklist}
@@ -320,53 +284,37 @@ export function DashboardPage() {
             </div>
           </div>
 
-          {starterMenuMsg && (
-            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200">
-              {starterMenuMsg}
-            </div>
-          )}
-          {starterMenuErr && (
-            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-              {starterMenuErr}
-            </div>
-          )}
-
           <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {[
               {
-                label: '1. Store Tax & Receipt',
+                label: '1. Business Profile & Tax',
                 done: Boolean(tenant?.address && tenant?.receiptFooter),
                 to: '/pos/profile',
-                cta: 'Review Store Profile',
+                cta: 'Review Business Profile',
               },
               {
-                label: '2. Menu & Recipe BOMs',
-                done: products.length > 0 && hasLinkedRecipes,
+                label: '2. Product Catalog',
+                done: products.length > 0,
                 to: '/pos/menu',
-                cta:
-                  products.length > 0
-                    ? hasLinkedRecipes
-                      ? `${products.length} items · BOM ready`
-                      : `${products.length} items (link recipes)`
-                    : 'Add Menu Items',
+                cta: products.length > 0 ? `${products.length} items added` : 'Add Catalog Items',
               },
               {
-                label: '3. Dining Floor Tables',
-                done: tables.length > 0,
-                to: '/pos/tables',
-                cta: tables.length > 0 ? `${tables.length} tables active` : 'Configure Tables',
+                label: '3. Business Profile',
+                done: Boolean(tenant?.name),
+                to: '/pos/business',
+                cta: tenant?.name ? 'Review Business Setup' : 'Set Up Business',
               },
               {
-                label: '4. Team Staff Invites',
+                label: '4. Team Access',
                 done: staff.length > 1,
                 to: '/pos/staff',
                 cta: staff.length > 1 ? `${staff.length} team records` : 'Invite Staff',
               },
               {
-                label: '5. First Live / Offline Order',
+                label: '5. First Transaction',
                 done: orders.length > 0,
                 to: '/pos/counter',
-                cta: orders.length > 0 ? `${orders.length} orders synced` : 'Open POS Counter',
+                cta: orders.length > 0 ? `${orders.length} transactions recorded` : 'Open POS Counter',
               },
             ].map((step) => (
               <Link
@@ -396,16 +344,16 @@ export function DashboardPage() {
       {/* 8 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "Today's Sales", value: formatBDT(metrics.todaySalesMinor), sub: `${metrics.todayOrdersCount} orders today` },
-          { label: "Today's Orders", value: String(metrics.todayOrdersCount), sub: 'Dine-In, Takeaway & Delivery' },
-          { label: 'Monthly Revenue', value: formatBDT(metrics.monthlyRevenueMinor), sub: 'Last 30 days valid orders' },
+          { label: "Today's Recorded Sales", value: formatBDT(metrics.todaySalesMinor), sub: `${metrics.todayOrdersCount} transactions today` },
+          { label: "Today's Transactions", value: String(metrics.todayOrdersCount), sub: 'Recorded sales activity' },
+          { label: 'Monthly Sales', value: formatBDT(metrics.monthlyRevenueMinor), sub: 'Last 30 days recorded sales' },
           { label: 'Total Customers', value: String(metrics.totalCustomers), sub: 'Active CRM profiles' },
-          { label: 'Average Order Value', value: formatBDT(metrics.avgOrderValueMinor), sub: `Selected range (${dateRange.toLowerCase()})` },
-          { label: 'Pending Orders', value: String(metrics.pendingOrdersCount), sub: 'Active in Kitchen Display' },
+          { label: 'Average Transaction Value', value: formatBDT(metrics.avgOrderValueMinor), sub: `Selected range (${dateRange.toLowerCase()})` },
+          { label: 'Pending Orders', value: String(metrics.pendingOrdersCount), sub: 'Awaiting operational processing' },
           {
             label: 'Inventory Alerts',
             value: String(metrics.lowStockCount),
-            sub: metrics.lowStockCount > 0 ? 'Ingredients at/below min stock' : 'All stock levels healthy',
+            sub: metrics.lowStockCount > 0 ? 'Items at/below minimum stock' : 'All stock levels healthy',
             alert: metrics.lowStockCount > 0,
           },
           {
@@ -460,7 +408,7 @@ export function DashboardPage() {
 
         <div className="lg:col-span-5 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
           <div>
-            <h2 className="font-display font-semibold text-base">Top-Selling Food Items</h2>
+            <h2 className="font-display font-semibold text-base">Top-Selling Items</h2>
             <p className="text-xs text-neutral-500">By net item revenue in selected period</p>
           </div>
           <HorizontalBreakdown
@@ -479,7 +427,7 @@ export function DashboardPage() {
         <div className="lg:col-span-5 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
           <div>
             <h2 className="font-display font-semibold text-base">Order Channel Mix</h2>
-            <p className="text-xs text-neutral-500">Dine-In vs Takeaway vs Delivery in selected range</p>
+            <p className="text-xs text-neutral-500">Transaction channel mix in selected range</p>
           </div>
           <HorizontalBreakdown rows={metrics.channelBreakdown} emptyLabel="No channel activity recorded yet." />
         </div>
@@ -487,7 +435,7 @@ export function DashboardPage() {
         <div className="lg:col-span-7 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
           <div>
             <h2 className="font-display font-semibold text-base">Hourly Order Volume (Today)</h2>
-            <p className="text-xs text-neutral-500">Peak dining traffic across 2-hour kitchen windows</p>
+            <p className="text-xs text-neutral-500">Hourly transaction volume</p>
           </div>
           <RevenueBarChart data={metrics.hourlyVolumeSeries} height={175} formatMode="COUNT" />
         </div>

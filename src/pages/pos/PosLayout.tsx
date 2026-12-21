@@ -37,20 +37,20 @@ const NAV_ITEMS: Array<{
   roles: UserRole[];
   end?: boolean;
 }> = [
-  { to: '/pos', label: 'Dashboard', icon: LayoutDashboard, roles: ['OWNER', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'], end: true },
-  { to: '/pos/counter', label: 'POS Counter', icon: ShoppingCart, roles: ['OWNER', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
-  { to: '/pos/tables', label: 'Tables & Floor', icon: Grid2x2, roles: ['OWNER', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
-  { to: '/pos/kitchen', label: 'Kitchen Display', icon: ChefHat, roles: ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
-  { to: '/pos/menu', label: 'Menu Manager', icon: Utensils, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
-  { to: '/pos/business', label: 'Business Setup & Catalog', icon: BriefcaseBusiness, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
-  { to: '/pos/inventory', label: 'Inventory & Recipes', icon: Boxes, roles: ['OWNER', 'MANAGER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
-  { to: '/pos/suppliers', label: 'Suppliers & POs', icon: Truck, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
-  { to: '/pos/customers', label: 'Customer CRM', icon: Users, roles: ['OWNER', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
-  { to: '/pos/staff', label: 'Staff & Roles', icon: UserCog, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
-  { to: '/pos/reports', label: 'Finance & Reports', icon: BarChart3, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
-  { to: '/pos/sync', label: 'Offline Sync Engine', icon: Wifi, roles: ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
-  { to: '/pos/profile', label: 'Account Profile', icon: UserCircle, roles: ['OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
-  { to: '/pos/settings/payments', label: 'Payment Settings', icon: Settings2, roles: ['OWNER', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos', label: 'Dashboard', icon: LayoutDashboard, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'], end: true },
+  { to: '/pos/counter', label: 'POS Counter', icon: ShoppingCart, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
+  { to: '/pos/tables', label: 'Tables & Floor', icon: Grid2x2, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
+  { to: '/pos/kitchen', label: 'Kitchen Display', icon: ChefHat, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
+  { to: '/pos/menu', label: 'Menu Manager', icon: Utensils, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/business', label: 'Business Setup & Catalog', icon: BriefcaseBusiness, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/inventory', label: 'Inventory & Recipes', icon: Boxes, roles: ['OWNER', 'ADMIN', 'MANAGER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
+  { to: '/pos/suppliers', label: 'Suppliers & POs', icon: Truck, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/customers', label: 'Customer CRM', icon: Users, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
+  { to: '/pos/staff', label: 'Staff & Roles', icon: UserCog, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/reports', label: 'Finance & Reports', icon: BarChart3, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/sync', label: 'Offline Sync Engine', icon: Wifi, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
+  { to: '/pos/profile', label: 'Account Profile', icon: UserCircle, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
+  { to: '/pos/settings/payments', label: 'Payment Settings', icon: Settings2, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
 ];
 
 export function PosLayout() {
@@ -100,7 +100,7 @@ export function PosLayout() {
   ).length;
   const lowStockCount = ingredients.filter((i) => i.currentStock <= i.minStockLevel).length;
 
-  let syncStatusLabel = 'Online • Synced to Cloud Firestore';
+  let syncStatusLabel = 'Online • Synced to Cloudflare D1';
   let syncTone =
     'text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40';
 

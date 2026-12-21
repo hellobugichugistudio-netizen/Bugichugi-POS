@@ -1,6 +1,7 @@
 export type UserRole =
   | 'SUPER_ADMIN'
   | 'OWNER'
+  | 'ADMIN'
   | 'MANAGER'
   | 'CASHIER'
   | 'KITCHEN_STAFF';
@@ -25,6 +26,7 @@ export interface UserAccount {
   role: UserRole;
   tenantId: string | null;
   isActive: boolean;
+  emailVerified?: boolean;
   createdAt: string;
 }
 
@@ -171,6 +173,13 @@ export interface MenuProduct {
   isAvailable: boolean;
   isArchived: boolean;
   imageUrl?: string;
+  /** Metadata present only on products mirrored from the universal catalog. */
+  sourceUniversalCatalog?: boolean;
+  universalKind?: 'PRODUCT' | 'SERVICE';
+  /** Unit label from the universal catalog (kg, litre, hour, piece, etc.). */
+  unit?: string;
+  trackStock?: boolean;
+  currentStock?: number | null;
 }
 
 export interface RestaurantTable {
@@ -207,6 +216,7 @@ export interface PaymentRecord {
   method: PaymentMethod;
   amountMinor: number;
   reference: string;
+  accountId?: string;
   isManualRecord?: boolean;
   verificationStatus?: PaymentVerificationStatus;
   recordedByUid?: string;
@@ -266,8 +276,12 @@ export interface PosOrder {
   serviceChargeMinor: number;
   totalMinor: number;
   paidMinor: number;
+  refundedMinor?: number;
+  refundStatus?: 'PARTIALLY_REFUNDED' | 'REFUNDED';
   changeMinor: number;
   payments: PaymentRecord[];
+  /** Locally queued tender only; never included in server-settled paidMinor/paymentStatus. */
+  pendingPayments?: PaymentRecord[];
   paymentStatus?: PaymentStatus;
   loyaltyAwarded?: boolean;
   status: OrderStatus;
@@ -319,7 +333,9 @@ export interface Supplier {
 }
 
 export interface PurchaseOrderItem {
-  ingredientId: string;
+  ingredientId?: string;
+  catalogItemId?: string;
+  itemType?: 'INGREDIENT' | 'CATALOG_ITEM';
   ingredientName: string;
   unit: string;
   quantity: number;
@@ -409,6 +425,7 @@ export interface SyncQueueItem {
   status: 'PENDING' | 'SYNCING' | 'FAILED' | 'SYNCED';
   retryCount: number;
   lastError?: string;
+  nextRetryAt?: string;
   createdAt: string;
   updatedAt: string;
 }

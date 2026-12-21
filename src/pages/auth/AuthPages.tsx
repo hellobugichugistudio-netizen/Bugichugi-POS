@@ -19,69 +19,43 @@ import { SubscriptionRenewalModal } from '../../components/ui/SubscriptionRenewa
 import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
-import { BOOTSTRAP_OWNER_EMAIL, IS_STAGING_FIREBASE } from '../../services/firebase';
-import { normalizeEmailLower } from '../../services/firestoreData';
 import { formatBDT } from '../../utils/money';
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const {
-    signInWithGoogle,
-    user,
-    firebaseUser,
-    workspaces,
-    isSuperAdmin,
-    workspaceError,
-    retryWorkspaceSync,
-    logout,
-    hasClaimedAdmin,
-    backendConnected,
-    isAuthLoading,
-    isAuthReady,
-  } = useAuth();
+  const { signInWithGoogle, signInWithPassword, user, workspaces, workspaceError, retryWorkspaceSync, logout, backendConnected, isAuthLoading, isAuthReady } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
 
-  // If the user is already signed in with Google, redirect cleanly instead of leaving them on Login
   useEffect(() => {
-    if (!isAuthReady || !firebaseUser || workspaceError) return;
-    if (user?.role === 'SUPER_ADMIN' && !user.tenantId) {
-      navigate('/admin', { replace: true });
-      return;
-    }
-    if (workspaces.length > 1 || (isSuperAdmin && workspaces.length > 0)) {
-      navigate('/workspaces', { replace: true });
-      return;
-    }
-    if (user?.tenantId) {
-      navigate('/pos', { replace: true });
-      return;
-    }
-    if (firebaseUser.emailVerified && workspaces.length === 0 && !isSuperAdmin) {
-      setNeedsOnboarding(true);
-    }
-  }, [isAuthReady, firebaseUser, user, workspaces.length, isSuperAdmin, workspaceError, navigate]);
+    if (!isAuthReady || !user || workspaceError) return;
+    if (workspaces.length > 1) navigate('/workspaces', { replace: true });
+    else if (user.tenantId) navigate('/pos', { replace: true });
+  }, [isAuthReady, user, workspaces.length, workspaceError, navigate]);
+
+  const completeLogin = (count: number) => {
+    navigate(count > 1 ? '/workspaces' : '/pos', { replace: true });
+  };
 
   const handleGoogleLogin = async () => {
     setError('');
-    setNeedsOnboarding(false);
     try {
       const result = await signInWithGoogle();
-      if (result.user) {
-        if (result.isSuperAdmin && result.workspacesCount > 0) {
-          navigate('/workspaces');
-        } else if (result.user.role === 'SUPER_ADMIN') {
-          navigate('/admin');
-        } else if (result.workspacesCount > 1) {
-          navigate('/workspaces');
-        } else {
-          navigate('/pos');
-        }
-      } else if (result.needsOnboarding) {
-        setNeedsOnboarding(true);
-      }
+      if (result.user) completeLogin(result.workspacesCount);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    }
+  };
+
+  const handlePasswordLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    try {
+      const result = await signInWithPassword(email.trim(), password);
+      if (result.user) completeLogin(result.workspacesCount);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Email/password sign-in failed.');
     }
   };
 
@@ -89,242 +63,157 @@ export function LoginPage() {
     <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex flex-col justify-center py-12 px-4 sm:px-6">
       <div className="max-w-md w-full mx-auto space-y-6">
         <div className="flex items-center justify-between">
-          <Link to="/">
-            <BrandLogo showSubtext />
-          </Link>
+          <Link to="/"><BrandLogo showSubtext /></Link>
           <Link to="/" className="inline-flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to site
           </Link>
         </div>
-
-        <div className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-6">
+        <div className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mb-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-medium mb-1">
               <Cloud className="w-3.5 h-3.5" />
-              {backendConnected ? 'Cloud Firestore Persistent Storage Ready' : 'Cloud Firestore Unreachable'}
+              <span className={backendConnected ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
+                {backendConnected ? 'Cloudflare Worker & D1 Connected' : 'Cloudflare API Unavailable'}
+              </span>
             </div>
             <h1 className="font-display text-2xl font-bold tracking-tight">Sign in to Bugichugi POS</h1>
-            <p className="text-xs text-neutral-500 mt-1">
-              Verified Google Authentication with persistent Cloud Firestore tenant isolation
-            </p>
+            <p className="text-xs text-neutral-500 mt-1">Cloudflare-native authentication with tenant-isolated workspaces.</p>
           </div>
 
-          <div className="space-y-3">
-            <button
-              type="button"
-              disabled={isAuthLoading}
-              onClick={() => void handleGoogleLogin()}
-              className="w-full py-3 px-4 rounded-lg bg-neutral-950 dark:bg-violet-600 text-white text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-violet-700 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              <LogIn className="w-4 h-4" />
-              {isAuthLoading
-                ? 'Verifying Google Session...'
-                : `Sign in with Google (${IS_STAGING_FIREBASE ? 'Cloud Staging' : 'Cloud Production'})`}
+          <button type="button" disabled={isAuthLoading} onClick={() => void handleGoogleLogin()}
+            className="w-full py-3 px-4 rounded-lg bg-neutral-950 dark:bg-violet-600 text-white text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-violet-700 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60">
+            <LogIn className="w-4 h-4" />
+            {isAuthLoading ? 'Verifying Google Account…' : 'Continue with Google'}
+          </button>
+
+          <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-neutral-400">
+            <div className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
+            or email and password
+            <div className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
+          </div>
+
+          <form onSubmit={(event) => void handlePasswordLogin(event)} className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Email address</label>
+              <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Password</label>
+              <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
+            </div>
+            <button type="submit" disabled={isAuthLoading}
+              className="w-full py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-sm font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800 disabled:opacity-60">
+              {isAuthLoading ? 'Signing in…' : 'Sign in with Email'}
             </button>
-
-            {workspaceError && firebaseUser && (
-              <div className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-xs space-y-2.5">
-                <div className="font-semibold text-amber-900 dark:text-amber-200">
-                  Signed in as {firebaseUser.email}, but Cloud workspace sync hit an error
-                </div>
-                <p className="text-amber-800 dark:text-amber-300">{workspaceError}</p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={isAuthLoading}
-                    onClick={() => void retryWorkspaceSync()}
-                    className="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold hover:bg-violet-700 inline-flex items-center gap-1.5"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isAuthLoading ? 'animate-spin' : ''}`} />
-                    Retry Cloud Sync
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void logout()}
-                    className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 font-medium"
-                  >
-                    Sign Out
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {needsOnboarding && (
-              <div className="p-3.5 rounded-lg border border-violet-300 dark:border-violet-800 bg-violet-50/70 dark:bg-violet-950/30 text-xs space-y-2">
-                <div className="font-semibold text-neutral-900 dark:text-white">
-                  Signed in as {firebaseUser?.email}
-                </div>
-                <p className="text-neutral-600 dark:text-neutral-300">
-                  No active cloud business workspace was found for this Google account yet.
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Link
-                    to="/auth/register"
-                    className="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold hover:bg-violet-700"
-                  >
-                    Create Free Workspace
-                  </Link>
-                  {!hasClaimedAdmin && normalizeEmailLower(firebaseUser?.email) === BOOTSTRAP_OWNER_EMAIL && (
-                    <Link
-                      to="/auth/claim-admin"
-                      className="px-3 py-1.5 rounded-lg border border-violet-400 text-violet-700 dark:text-violet-300 font-semibold"
-                    >
-                      Claim Super Admin
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {error && (
-              <div className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 p-3 rounded-lg">
-                {error}
-              </div>
-            )}
-          </div>
-
-          <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
-            <div className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-              Individual Staff &amp; Client Access
+            <div className="text-right">
+              <Link to="/auth/forgot-password" className="text-[11px] text-violet-700 dark:text-violet-400 hover:underline">Password recovery</Link>
             </div>
-            <p className="text-[11px] text-neutral-500 leading-relaxed">
-              Restaurant owners, managers, cashiers, and kitchen staff sign in with their own Google email address. Invited staff are linked to their assigned restaurant workspace automatically.
-            </p>
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <Link
-                to="/auth/register"
-                className="px-3 py-2.5 rounded-lg bg-violet-600 text-white text-xs font-semibold text-center hover:bg-violet-700 transition-colors"
-              >
-                Start Free
-              </Link>
-              <Link
-                to="/demo#book-demo"
-                className="px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold text-center hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-              >
-                Contact Sales
-              </Link>
-            </div>
-          </div>
+          </form>
 
-          {!hasClaimedAdmin && backendConnected && (
-            <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-2">
-              <Link
-                to="/auth/claim-admin"
-                className="text-xs font-medium text-violet-700 dark:text-violet-400 hover:underline inline-flex items-center gap-1.5"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                First-Run Setup: Claim Production Super Admin
-              </Link>
+          {workspaceError && user && (
+            <div className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-xs space-y-2">
+              <div className="font-semibold text-amber-900 dark:text-amber-200">Workspace synchronization failed for {user.email}</div>
+              <p className="text-amber-800 dark:text-amber-300">{workspaceError}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={isAuthLoading} onClick={() => void retryWorkspaceSync()}
+                  className="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold">Retry Cloud Sync</button>
+                <button type="button" onClick={() => void logout()}
+                  className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 font-medium">Sign Out</button>
+              </div>
             </div>
           )}
+          {error && <div className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 p-3 rounded-lg">{error}</div>}
+
+          <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-2">
+            <div className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">Workspace access</div>
+            <p className="text-[11px] text-neutral-500 leading-relaxed">
+              Public registration is disabled during staging. New staff must be invited by a workspace owner; the first owner account uses the private one-time staging bootstrap.
+            </p>
+            <Link to="/demo#book-demo" className="block text-center px-3 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800">
+              Contact Sales
+            </Link>
+            <Link to="/auth/bootstrap" className="block text-center text-[10px] text-neutral-400 hover:text-violet-600">Private staging owner setup</Link>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-export function ClaimAdminPage() {
+export function StagingBootstrapPage() {
   const navigate = useNavigate();
-  const { claimProductionAdmin, hasClaimedAdmin, backendConnected, firebaseUser, isAuthLoading } = useAuth();
-  const [displayName, setDisplayName] = useState('Bugichugi Studio Super Admin');
+  const { bootstrapStagingOwner, isAuthLoading } = useAuth();
+  const [bootstrapToken, setBootstrapToken] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [businessType, setBusinessType] = useState('RESTAURANT');
   const [error, setError] = useState('');
 
-  const handleClaim = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError('');
     try {
-      await claimProductionAdmin(displayName);
-      navigate('/admin');
+      const result = await bootstrapStagingOwner({
+        bootstrapToken,
+        email: email.trim(),
+        password,
+        displayName: displayName.trim(),
+        businessName: businessName.trim(),
+        businessType,
+      });
+      setBootstrapToken('');
+      if (result.user) navigate('/pos', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to claim Super Admin account.');
+      setError(err instanceof Error ? err.message : 'Staging owner bootstrap failed.');
+    } finally {
+      setBootstrapToken('');
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex flex-col justify-center py-12 px-4 sm:px-6">
-      <div className="max-w-md w-full mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <Link to="/">
-            <BrandLogo showSubtext />
-          </Link>
-          <Link to="/auth/login" className="inline-flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white">
-            <ArrowLeft className="w-3.5 h-3.5" /> Login
-          </Link>
+    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center p-4">
+      <div className="max-w-lg w-full p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
+        <div className="flex items-center justify-between"><Link to="/"><BrandLogo compact /></Link><Link to="/auth/login" className="text-xs text-violet-700 dark:text-violet-400">Back to sign in</Link></div>
+        <div>
+          <div className="text-[10px] font-semibold tracking-[0.18em] uppercase text-amber-700 dark:text-amber-400">Private staging setup</div>
+          <h1 className="font-display text-2xl font-bold mt-1">Create the first owner</h1>
+          <p className="text-xs text-neutral-500 mt-2 leading-relaxed">This one-time setup works only while the clean staging D1 database has no users or businesses and the Worker bootstrap secret is configured. The token is used only for this request and is never saved in browser storage.</p>
         </div>
-
-        <div className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
-              <KeyRound className="w-4 h-4" />
-            </div>
-            <div>
-              <h1 className="font-display text-xl font-bold tracking-tight">Production Super Admin Setup</h1>
-              <p className="text-xs text-neutral-500 mt-1">
-                Atomic, one-time Cloud Firestore claim for Bugichugi POS Control Center.
-              </p>
-            </div>
+        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-medium">One-time bootstrap token</label>
+            <input type="password" autoComplete="off" required minLength={32} value={bootstrapToken} onChange={(event) => setBootstrapToken(event.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
           </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-1"><label className="text-xs font-medium">Owner name</label><input required value={displayName} onChange={(event) => setDisplayName(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Business name</label><input required value={businessName} onChange={(event) => setBusinessName(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Owner email</label><input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Business type</label><select value={businessType} onChange={(event) => setBusinessType(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"><option value="RESTAURANT">Restaurant</option><option value="RETAIL">Retail</option><option value="SERVICE">Service</option><option value="OTHER">Other</option></select></div>
+          </div>
+          <div className="space-y-1"><label className="text-xs font-medium">Password (12+ characters)</label><input type="password" required minLength={12} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" /></div>
+          {error && <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-600 dark:text-red-400">{error}</div>}
+          <button type="submit" disabled={isAuthLoading} className="w-full py-3 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-60">{isAuthLoading ? 'Creating staging owner…' : 'Create first owner'}</button>
+        </form>
+        <p className="text-[10px] text-neutral-500 leading-relaxed">After the first owner is created, remove <code>STAGING_BOOTSTRAP_TOKEN</code> from Worker secrets. Public registration remains disabled.</p>
+      </div>
+    </div>
+  );
+}
 
-          {!backendConnected ? (
-            <div className="p-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-950/30 text-xs text-red-800 dark:text-red-200 space-y-1">
-              <div className="font-semibold">Cloud Persistence Required</div>
-              <p>
-                Production Super Admin claim cannot run while Cloud Firestore is unreachable. Verified Google authentication is required.
-              </p>
-            </div>
-          ) : hasClaimedAdmin ? (
-            <div className="space-y-4">
-              <div className="p-4 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 space-y-1">
-                <div className="font-semibold">Admin Claim Permanently Locked</div>
-                <p>
-                  The first production Super Admin account has already been permanently recorded in Cloud Firestore. Repeated claims are blocked by database security rules.
-                </p>
-              </div>
-              <Link
-                to="/auth/login"
-                className="block w-full text-center py-2.5 rounded-lg bg-neutral-950 dark:bg-violet-600 text-white text-sm font-semibold"
-              >
-                Go to Sign In
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={(e) => void handleClaim(e)} className="space-y-4">
-              <div className="p-3.5 rounded-lg bg-neutral-100 dark:bg-neutral-800/70 text-xs text-neutral-700 dark:text-neutral-300 space-y-1.5">
-                <div className="font-semibold">Authorized Owner Verification</div>
-                <p>
-                  Cloud Firestore rules permit first-run initialization strictly for verified Google account{' '}
-                  <span className="font-mono font-semibold">{BOOTSTRAP_OWNER_EMAIL}</span>. Once executed, the lock document in Cloud Firestore becomes immutable.
-                </p>
-                {firebaseUser && (
-                  <div className="pt-1 font-mono text-[11px] text-violet-700 dark:text-violet-300">
-                    Current Google session: {firebaseUser.email}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Administrator Display Name</label>
-                <input
-                  type="text"
-                  required
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-                />
-              </div>
-
-              {error && <div className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 p-3 rounded-lg">{error}</div>}
-
-              <button
-                type="submit"
-                disabled={isAuthLoading}
-                className="w-full py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors disabled:opacity-60"
-              >
-                {isAuthLoading ? 'Claiming in Cloud Firestore...' : 'Verify Google & Claim Production Super Admin'}
-              </button>
-            </form>
-          )}
-        </div>
+export function ClaimAdminPage() {
+  return (
+    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center p-4">
+      <div className="max-w-md w-full p-6 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
+        <h1 className="font-display text-xl font-bold">Platform Admin Console</h1>
+        <p className="text-xs text-neutral-600 dark:text-neutral-300">
+          The legacy Firebase-backed platform Super Admin console is not part of this Cloudflare POS staging migration. No production admin account or resource is modified here.
+        </p>
+        <Link to="/auth/login" className="block text-center py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold">Back to Sign In</Link>
       </div>
     </div>
   );
@@ -332,20 +221,9 @@ export function ClaimAdminPage() {
 
 export function WorkspaceSelectPage() {
   const navigate = useNavigate();
-  const {
-    firebaseUser,
-    workspaces,
-    isSuperAdmin,
-    hasClaimedAdmin,
-    workspaceError,
-    selectWorkspace,
-    retryWorkspaceSync,
-    logout,
-    isAuthLoading,
-  } = useAuth();
+  const { user, workspaces, selectWorkspace, logout, isAuthLoading } = useAuth();
   const [selectErr, setSelectErr] = useState('');
-
-  if (!firebaseUser) return null;
+  if (!user) return null;
 
   const handleOpenTenant = async (tenantId: string) => {
     setSelectErr('');
@@ -357,175 +235,42 @@ export function WorkspaceSelectPage() {
     }
   };
 
-  const handleOpenAdmin = async () => {
-    setSelectErr('');
-    try {
-      await selectWorkspace('__ADMIN__');
-      navigate('/admin');
-    } catch (err) {
-      setSelectErr(err instanceof Error ? err.message : 'Unable to open Central Super Admin.');
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 py-10 px-4 sm:px-6">
       <div className="max-w-3xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4">
-          <Link to="/">
-            <BrandLogo showSubtext />
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link
-              to="/"
-              className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-900"
-            >
-              Public Home
-            </Link>
-            <button
-              type="button"
-              onClick={async () => {
-                await logout();
-                navigate('/');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          </div>
+          <Link to="/"><BrandLogo showSubtext /></Link>
+          <button type="button" onClick={async () => { await logout(); navigate('/'); }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-medium">
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
         </div>
-
-        <div className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-200 dark:border-neutral-800 pb-5">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                <Cloud className="w-3.5 h-3.5" />
-                Verified Google Session · {firebaseUser.email}
-              </div>
-              <h1 className="font-display text-2xl font-bold tracking-tight mt-1">Select Cloud Workspace</h1>
-              <p className="text-xs text-neutral-500 mt-0.5">
-                Choose a verified business workspace or create a permanent free workspace.
-              </p>
-            </div>
-            <Link
-              to="/auth/register"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 whitespace-nowrap self-start"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              New Business Workspace
-            </Link>
+        <div className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
+          <div>
+            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Authenticated account · {user.email}</div>
+            <h1 className="font-display text-2xl font-bold tracking-tight mt-1">Select Workspace</h1>
+            <p className="text-xs text-neutral-500 mt-1">Choose a workspace where your account has active membership.</p>
           </div>
-
-          {workspaceError && (
-            <div className="p-4 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-xs space-y-2">
-              <div className="font-semibold text-amber-900 dark:text-amber-200">Cloud Sync Warning</div>
-              <p className="text-amber-800 dark:text-amber-300">{workspaceError}</p>
-              <button
-                type="button"
-                disabled={isAuthLoading}
-                onClick={() => void retryWorkspaceSync()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isAuthLoading ? 'animate-spin' : ''}`} />
-                Retry Cloud Sync
-              </button>
-            </div>
-          )}
-
           {selectErr && <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-600">{selectErr}</div>}
-
-          {isSuperAdmin && (
-            <div className="p-4 rounded-xl border border-violet-300 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-violet-600 text-white flex items-center justify-center shrink-0">
-                  <Shield className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-display font-semibold text-sm">Bugichugi Central Super Admin</div>
-                  <div className="text-xs text-neutral-600 dark:text-neutral-300">
-                    Manage platform clients, subscriptions, trial extensions, and multi-industry entitlements.
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={isAuthLoading}
-                onClick={() => void handleOpenAdmin()}
-                className="px-4 py-2 rounded-lg bg-neutral-950 dark:bg-violet-600 text-white text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-violet-700 whitespace-nowrap"
-              >
-                Open Super Admin
-              </button>
+          {workspaces.length === 0 ? (
+            <div className="p-5 rounded-lg border border-dashed border-neutral-300 dark:border-neutral-700 text-center space-y-2">
+              <Building2 className="w-7 h-7 text-neutral-400 mx-auto" />
+              <div className="text-sm font-semibold">No active workspace</div>
+              <p className="text-xs text-neutral-500">Ask a workspace owner to invite this verified email address.</p>
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-3">
+              {workspaces.map((workspace) => (
+                <button key={workspace.tenant.id} type="button" disabled={isAuthLoading}
+                  onClick={() => void handleOpenTenant(workspace.tenant.id)}
+                  className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-left hover:border-violet-500 hover:bg-violet-50/40 dark:hover:bg-violet-950/20 disabled:opacity-60">
+                  <div className="flex items-center gap-2"><Building2 className="w-4 h-4 text-violet-600" /><span className="font-semibold text-sm">{workspace.tenant.name}</span></div>
+                  <div className="mt-2 text-[11px] text-neutral-500">{workspace.role} · {workspace.tenant.currency}</div>
+                  <div className="mt-3 text-xs font-semibold text-violet-700 dark:text-violet-400">Open Workspace <span aria-hidden="true">→</span></div>
+                </button>
+              ))}
             </div>
           )}
-
-          {!hasClaimedAdmin && normalizeEmailLower(firebaseUser.email) === BOOTSTRAP_OWNER_EMAIL && (
-            <div className="p-4 rounded-xl border border-violet-300 dark:border-violet-800 bg-violet-50/50 dark:bg-violet-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="text-xs">
-                <div className="font-semibold">Production Super Admin Not Yet Claimed</div>
-                <p className="text-neutral-600 dark:text-neutral-400 mt-0.5">
-                  Initialize your permanent Central Super Admin record in Cloud Firestore.
-                </p>
-              </div>
-              <Link
-                to="/auth/claim-admin"
-                className="px-3.5 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 whitespace-nowrap"
-              >
-                Claim Super Admin
-              </Link>
-            </div>
-          )}
-
-          <div className="space-y-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Authorized Restaurant Workspaces ({workspaces.length})
-            </h2>
-            {workspaces.length === 0 ? (
-              <div className="p-6 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-700 text-center space-y-3">
-                <Building2 className="w-7 h-7 text-neutral-400 mx-auto" />
-                <div className="text-sm font-semibold">No Restaurant Workspace Linked Yet</div>
-                <p className="text-xs text-neutral-500 max-w-md mx-auto">
-                  Create a dedicated business workspace and start using the available POS features for free.
-                </p>
-                <Link
-                  to="/auth/register"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Create Free Workspace
-                </Link>
-              </div>
-            ) : (
-              <div className="grid sm:grid-cols-2 gap-3">
-                {workspaces.map((ws) => (
-                  <div
-                    key={ws.tenant.id}
-                    className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-950 flex flex-col justify-between gap-4"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-semibold text-base truncate">{ws.tenant.name}</span>
-                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-neutral-200/70 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-                          {ws.role}
-                        </span>
-                      </div>
-                      <div className="text-xs text-neutral-500 truncate">{ws.tenant.address}</div>
-                      <div className="text-[11px] font-medium capitalize text-violet-700 dark:text-violet-400">
-                        {ws.tenant.planId} plan · {ws.tenant.subscriptionStatus}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isAuthLoading}
-                      onClick={() => void handleOpenTenant(ws.tenant.id)}
-                      className="w-full py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 transition-colors"
-                    >
-                      Open Restaurant POS
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       </div>
     </div>
@@ -533,227 +278,15 @@ export function WorkspaceSelectPage() {
 }
 
 export function RegisterBusinessPage() {
-  const navigate = useNavigate();
-  const { publicProducts, firebaseUser, registerBusiness, isAuthLoading } = useAuth();
-
-  const [form, setForm] = useState({
-    businessName: '',
-    ownerName: firebaseUser?.displayName || '',
-    email: firebaseUser?.email || '',
-    phone: '+880 ',
-    industryId: 'restaurant-pos',
-    address: '',
-    // Permanent free workspace; paid plan selection is not part of public registration.
-    planId: 'free',
-    currency: 'BDT',
-    billingCycle: 'MONTHLY' as 'MONTHLY' | 'YEARLY',
-    vatPercent: '5',
-    serviceChargePercent: '5',
-    businessHours: '10:00 AM – 11:00 PM',
-    receiptFooter: 'Thank you for your business!',
-  });
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (firebaseUser) {
-      setForm((prev) => ({
-        ...prev,
-        ownerName: prev.ownerName || firebaseUser.displayName || '',
-        email: prev.email || firebaseUser.email || '',
-      }));
-    }
-  }, [firebaseUser]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    try {
-      await registerBusiness({
-        ...form,
-        vatRateBps: Math.max(0, Math.min(3000, Math.round((Number(form.vatPercent) || 0) * 100))),
-        serviceChargeBps: Math.max(0, Math.min(2500, Math.round((Number(form.serviceChargePercent) || 0) * 100))),
-      });
-      navigate('/pos');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Business registration failed.');
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 py-10 px-4 sm:px-6">
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <Link to="/">
-            <BrandLogo showSubtext />
-          </Link>
-          <Link to="/auth/login" className="text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white">
-            Already have an account? Login
-          </Link>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-5">
-          <div>
-            <p className="text-xs font-medium text-violet-700 dark:text-violet-400">Free Workspace Setup · Cloud Firestore</p>
-            <h1 className="font-display text-2xl font-bold tracking-tight mt-1">Register Your Business</h1>
-            <p className="text-xs text-neutral-500 mt-1">
-              {firebaseUser
-                ? `Signed in with Google (${firebaseUser.email}). Submitting creates your isolated tenant workspace.`
-                : 'Submitting will sign you in with Google and provision an isolated Cloud Firestore workspace.'}
-            </p>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Business Name</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Dhaka Spice Bistro"
-                value={form.businessName}
-                onChange={(e) => setForm((f) => ({ ...f, businessName: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Owner Name</label>
-              <input
-                type="text"
-                required
-                placeholder="Full Name"
-                value={form.ownerName}
-                onChange={(e) => setForm((f) => ({ ...f, ownerName: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Phone Number</label>
-              <input
-                type="tel"
-                required
-                placeholder="+880 17XX-XXXXXX"
-                value={form.phone}
-                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Business Industry</label>
-              <select
-                value={form.industryId}
-                onChange={(e) => setForm((f) => ({ ...f, industryId: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm"
-              >
-                {publicProducts.map((p) => {
-                  const isLive = p.status === 'LIVE' || p.status === 'LIVE_DEMO';
-                  return (
-                    <option key={p.id} value={p.id} disabled={!isLive}>
-                      {p.indexNumber} — {p.name} {isLive ? '(Available)' : '(Coming Soon)'}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Preferred Currency</label>
-              <select
-                value={form.currency}
-                onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm"
-              >
-                <option value="BDT">BDT (৳) — Bangladeshi Taka</option>
-                <option value="USD">USD ($) — US Dollar</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Business Address</label>
-              <input
-                type="text"
-                required
-                placeholder="House, Road, Area, Dhaka, Bangladesh"
-                value={form.address}
-                onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">VAT / Tax Rate (%)</label>
-              <input
-                type="number"
-                min={0}
-                max={30}
-                step="0.5"
-                value={form.vatPercent}
-                onChange={(e) => setForm((f) => ({ ...f, vatPercent: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Default Service Charge (%)</label>
-              <input
-                type="number"
-                min={0}
-                max={25}
-                step="0.5"
-                value={form.serviceChargePercent}
-                onChange={(e) => setForm((f) => ({ ...f, serviceChargePercent: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm font-mono"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Business Hours</label>
-              <input
-                type="text"
-                maxLength={160}
-                placeholder="e.g. 10:00 AM – 11:00 PM"
-                value={form.businessHours}
-                onChange={(e) => setForm((f) => ({ ...f, businessHours: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Receipt Footer Text</label>
-              <input
-                type="text"
-                maxLength={300}
-                placeholder="e.g. Thank you for your business!"
-                value={form.receiptFooter}
-                onChange={(e) => setForm((f) => ({ ...f, receiptFooter: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="p-4 rounded-lg border border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/20 space-y-1.5">
-            <div className="text-xs font-semibold text-neutral-900 dark:text-white">Permanent Free Workspace</div>
-            <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
-              Your business gets a permanent free workspace with no trial countdown, expiry date, or payment required to register. Optional paid upgrades may be introduced separately; no paid plan is selected or charged during registration.
-            </p>
-          </div>
-
-          <div className="p-3 rounded-lg bg-neutral-100 dark:bg-neutral-800/70 text-[11px] text-neutral-600 dark:text-neutral-300">
-            Note: Automated live bKash/Nagad/Card payment processing is not available. Payments recorded at the POS counter serve as manual/reconciliation records.
-          </div>
-
-          {error && <div className="text-xs text-red-600 bg-red-50 dark:bg-red-950/40 p-3 rounded-lg">{error}</div>}
-
-          <button
-            type="submit"
-            disabled={isAuthLoading}
-            className="w-full py-3 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors disabled:opacity-60"
-          >
-            {isAuthLoading
-              ? 'Provisioning Cloud Workspace...'
-              : firebaseUser
-                ? 'Create Business & Start Free'
-                : 'Continue with Google & Start Free'}
-          </button>
-        </form>
+    <div className="min-h-screen bg-[#FAF9F7] dark:bg-neutral-950 flex items-center justify-center p-4">
+      <div className="max-w-md w-full p-6 sm:p-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-4">
+        <BrandLogo compact />
+        <h1 className="font-display text-xl font-bold">Workspace registration is closed</h1>
+        <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+          Public registration remains disabled while the Cloudflare staging migration is under acceptance testing. The first staging owner must use the private one-time bootstrap; additional staff join through verified workspace invitations.
+        </p>
+        <Link to="/auth/login" className="block w-full text-center py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold">Return to Sign In</Link>
       </div>
     </div>
   );
@@ -771,10 +304,10 @@ export function ForgotResetPasswordPage({ mode }: { mode: 'forgot' | 'reset' }) 
         </div>
 
         <h1 className="font-display text-xl font-bold">
-          {mode === 'forgot' ? 'Google Account Recovery' : 'Account Security'}
+          {mode === 'forgot' ? 'Password Recovery' : 'Account Security'}
         </h1>
         <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
-          Bugichugi POS uses verified Google Sign-In for cloud production workspaces, so passwords are never stored in application databases. To recover or update your credentials, manage your Google Account security settings directly.
+          Cloudflare email/password recovery delivery is not configured yet. If you signed in with Google, continue with the same verified Google account. If you use a password account, contact the workspace owner before resetting credentials.
         </p>
         <Link
           to="/auth/login"
@@ -839,7 +372,7 @@ export function AccountProfilePage() {
         body: JSON.stringify({ name, phone }),
       });
       await refreshMe();
-      setStatusMsg('Profile updated in Cloud Firestore.');
+      setStatusMsg('Profile updated in Cloudflare D1.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to update profile.');
     }
@@ -982,11 +515,11 @@ export function AccountProfilePage() {
           <div className="text-xs space-y-2 text-neutral-600 dark:text-neutral-300">
             <div>
               <span className="text-neutral-500 block">Authentication Provider</span>
-              <span className="font-medium">Verified Google OAuth (Firebase Auth)</span>
+              <span className="font-medium">Cloudflare Worker Auth (Google OIDC / Password)</span>
             </div>
             <div>
               <span className="text-neutral-500 block">Storage Mode</span>
-              <span className="font-mono font-medium">Persistent Cloud Firestore</span>
+              <span className="font-mono font-medium">Cloudflare D1 + IndexedDB</span>
             </div>
             <div>
               <span className="text-neutral-500 block">Role</span>
@@ -1099,7 +632,7 @@ export function AccountProfilePage() {
             <input
               type="text"
               maxLength={300}
-              placeholder="Thank you for your business!"
+              placeholder="Thank you for dining with us!"
               value={storeForm.receiptFooter}
               onChange={(e) => setStoreForm((s) => ({ ...s, receiptFooter: e.target.value }))}
               className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm"
@@ -1154,7 +687,7 @@ export function AccountProfilePage() {
               <strong>Safe Restore Scope:</strong> Catalog restore only updates categories, ingredients, menu items, and new tables within <code>{tenant.id}</code>; historical orders, payments, invoices, and subscriptions are never overwritten.
             </div>
             <div>
-              <strong>Free Hosting Tier Note:</strong> Automated scheduled server-side Firestore exports to Cloud Storage buckets (<code>gcloud firestore exports</code>) require a paid Google Cloud Blaze billing account.
+              <strong>Free Hosting Tier Note:</strong> Cloudflare D1 catalog backups are downloadable JSON files. No paid object storage is enabled.
             </div>
           </div>
         </div>

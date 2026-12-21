@@ -30,6 +30,11 @@ export class ApiError extends Error {
   }
 }
 
+export function isRetryableApiError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return error.isNetworkError || error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
+}
+
 export type ApiTransportDelegate = <T>(
   path: string,
   options: RequestInit,
@@ -44,7 +49,7 @@ export function registerApiTransport(delegate: ApiTransportDelegate): void {
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!transportDelegate) {
-    throw new ApiError('Cloud Firestore transport is not initialized.', 503, true);
+    throw new ApiError('API transport is not initialized.', 503, true);
   }
   return transportDelegate<T>(path, options, activeSessionUser);
 }

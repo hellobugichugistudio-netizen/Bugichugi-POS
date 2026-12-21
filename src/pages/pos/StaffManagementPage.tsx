@@ -14,7 +14,9 @@ const SHIFT_PRESETS = [
 
 export function StaffManagementPage() {
   const { user } = useAuth();
-  const canAssignOwner = Boolean(user && (user.role === 'OWNER' || user.role === 'SUPER_ADMIN'));
+  const canAssignOwner = Boolean(user && user.role === 'OWNER');
+  const canAssignAdmin = Boolean(user && user.role === 'OWNER');
+  const canAssignManager = Boolean(user && (user.role === 'OWNER' || user.role === 'ADMIN'));
   const { staff, auditLogs, refreshData } = usePos();
   const [modalOpen, setModalOpen] = useState(false);
   const [roleFilter, setRoleFilter] = useState<'ALL' | Exclude<UserRole, 'SUPER_ADMIN'>>('ALL');
@@ -118,7 +120,7 @@ export function StaffManagementPage() {
       {/* Staff Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs">
-          {(['ALL', 'OWNER', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF'] as const).map((r) => (
+          {(['ALL', 'OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF'] as const).map((r) => (
             <button
               key={r}
               type="button"
@@ -179,7 +181,8 @@ export function StaffManagementPage() {
                         className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs disabled:opacity-50"
                       >
                         {(canAssignOwner || st.role === 'OWNER') && <option value="OWNER">Owner</option>}
-                        <option value="MANAGER">Manager</option>
+                        {canAssignAdmin && <option value="ADMIN">Admin</option>}
+                  {canAssignManager && <option value="MANAGER">Manager</option>}
                         <option value="CASHIER">Cashier</option>
                         <option value="KITCHEN_STAFF">Kitchen Staff</option>
                       </select>
@@ -324,7 +327,8 @@ export function StaffManagementPage() {
             <input type="email" required placeholder="Google Email Address" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <input type="tel" required placeholder="Phone" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
             <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm">
-              <option value="MANAGER">Manager</option>
+              {canAssignAdmin && <option value="ADMIN">Admin</option>}
+            {canAssignManager && <option value="MANAGER">Manager</option>}
               <option value="CASHIER">Cashier</option>
               <option value="KITCHEN_STAFF">Kitchen Staff</option>
               {canAssignOwner && <option value="OWNER">Owner</option>}

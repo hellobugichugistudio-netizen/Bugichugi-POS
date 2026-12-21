@@ -2,9 +2,9 @@ name: Bugichugi POS CI
 
 on:
   push:
-    branches: [main, feature/universal-business-platform]
+    branches: [main, feature/universal-business-platform, 'integration/**', 'migration/cloudflare-clean-staging']
   pull_request:
-    branches: [main]
+    branches: [main, feature/universal-business-platform]
 
 permissions:
   contents: read
@@ -35,11 +35,8 @@ jobs:
       - name: Install dependencies from bun.lock
         run: bun install --frozen-lockfile
 
-      - name: Install pinned Firestore Rules test utility
-        run: bun install @firebase/rules-unit-testing@6.0.0 --no-save --ignore-scripts
-
-      - name: Ensure Testing Library DOM peer dependency is installed
-        run: bun install @testing-library/dom@10.4.2 --no-save --ignore-scripts
+      - name: Verify Cloudflare runtime has no Firebase imports
+        run: bun run check:cloudflare-runtime
 
       - name: TypeScript typecheck & ESLint security rules
         run: bun run lint
@@ -53,8 +50,11 @@ jobs:
       - name: Run Vitest component & route guard tests
         run: bun run test:vitest
 
-      - name: Run Vite production build
-        run: bun run build
+      - name: Run Cloudflare staging production build
+        run: VITE_POS_BACKEND=cloudflare bun run build
+
+      - name: Verify Firebase compatibility build for Vercel production
+        run: VITE_POS_BACKEND=firebase bun run build
 
   verify-functions-typecheck:
     name: Cloud Functions TypeScript Check

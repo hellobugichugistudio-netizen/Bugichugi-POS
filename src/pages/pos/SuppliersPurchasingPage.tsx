@@ -6,13 +6,15 @@ import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import type { PurchaseOrder, Supplier } from '../../types/domain';
 
 interface PoDraftLine {
-  ingredientId: string;
+  itemType: 'INGREDIENT' | 'CATALOG_ITEM';
+  itemId: string;
   quantity: string;
   unitCostBdt: string;
 }
 
 export function SuppliersPurchasingPage() {
-  const { suppliers, purchaseOrders, ingredients, refreshData } = usePos();
+  const { suppliers, purchaseOrders, ingredients, products, refreshData } = usePos();
+  const purchasableProducts = products.filter((product) => product.sourceUniversalCatalog === true && product.trackStock === true && !product.isArchived);
   const [search, setSearch] = useState('');
   const [poStatusFilter, setPoStatusFilter] = useState<'ALL' | PurchaseOrder['status']>('ALL');
   const [supModal, setSupModal] = useState(false);
@@ -47,22 +49,17 @@ export function SuppliersPurchasingPage() {
 
   const openPoModal = () => {
     setStatusMessage(null);
-    if (suppliers.length === 0 || ingredients.length === 0) {
-      setStatusMessage({
-        type: 'err',
-        text: 'Add at least one supplier and one inventory ingredient before creating a Purchase Order.',
-      });
+    if (suppliers.length === 0 || (ingredients.length === 0 && purchasableProducts.length === 0)) {
+      setStatusMessage({type:'err',text:'Add a supplier and at least one ingredient or stock-tracked universal catalog product before creating a Purchase Order.'});
       return;
     }
-    const firstIng = ingredients[0];
+    const firstIng=ingredients[0];
+    const firstProduct=purchasableProducts[0];
+    const firstLine:PoDraftLine=firstIng
+      ? {itemType:'INGREDIENT',itemId:firstIng.id,quantity:'20',unitCostBdt:String(Math.max(1,minorToBdt(firstIng.costPerUnitMinor)))}
+      : {itemType:'CATALOG_ITEM',itemId:firstProduct.id,quantity:'1',unitCostBdt:String(Math.max(1,minorToBdt(firstProduct.costPriceMinor || 0)))};
     setPoSupplierId((prev) => (prev && suppliers.some((s) => s.id === prev) ? prev : suppliers[0].id));
-    setPoLines([
-      {
-        ingredientId: firstIng.id,
-        quantity: '20',
-        unitCostBdt: String(Math.max(1, minorToBdt(firstIng.costPerUnitMinor))),
-      },
-    ]);
+    setPoLines([firstLine]);
     setPoModal(true);
   };
 
@@ -105,23 +102,20 @@ export function SuppliersPurchasingPage() {
     if (submitting) return;
     setStatusMessage(null);
     const supId = poSupplierId || suppliers[0]?.id;
-    const validItems = poLines
-      .map((line) => {
-        const ing = ingredients.find((i) => i.id === line.ingredientId);
-        const qty = Number(line.quantity) || 0;
-        if (!ing || qty <= 0) return null;
-        return {
-          ingredientId: ing.id,
-          ingredientName: ing.name,
-          unit: ing.unit,
-          quantity: qty,
-          unitCostMinor: bdtToMinor(Number(line.unitCostBdt) || 0),
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    const validItems = poLines.map((line) => {
+      const qty=Number(line.quantity)||0;
+      if(qty<=0)return null;
+      const unitCostMinor=bdtToMinor(Number(line.unitCostBdt)||0);
+      if(line.itemType==='INGREDIENT'){
+        const ingredient=ingredients.find((item)=>item.id===line.itemId);
+        return ingredient?{ingredientId:ingredient.id,ingredientName:ingredient.name,unit:ingredient.unit,quantity:qty,unitCostMinor}:null;
+      }
+      const product=purchasableProducts.find((item)=>item.id===line.itemId);
+      return product?{catalogItemId:product.id,catalogItemName:product.name,unit:product.unit||'piece',quantity:qty,unitCostMinor}:null;
+    }).filter((item):item is NonNullable<typeof item>=>Boolean(item));
 
     if (!supId || validItems.length === 0) {
-      setStatusMessage({ type: 'err', text: 'Select a valid supplier and at least one purchase item with quantity > 0.' });
+      setStatusMessage({ type: 'err', text: 'Select a valid supplier and at least one stock item with quantity > 0.' });
       return;
     }
     setSubmitting(true);
@@ -149,7 +143,7 @@ export function SuppliersPurchasingPage() {
     setStatusMessage(null);
     try {
       await apiRequest(`/pos/purchase-orders/${poId}/receive`, { method: 'POST' });
-      setStatusMessage({ type: 'ok', text: 'Goods received and ingredient stock increased.' });
+      setStatusMessage({ type: 'ok', text: 'Goods received and linked stock balances updated.' });
       await refreshData();
     } catch (err) {
       setStatusMessage({ type: 'err', text: err instanceof Error ? err.message : 'Unable to receive goods.' });
@@ -442,16 +436,10 @@ export function SuppliersPurchasingPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const ing = ingredients[0];
-                    if (!ing) return;
-                    setPoLines((prev) => [
-                      ...prev,
-                      {
-                        ingredientId: ing.id,
-                        quantity: '10',
-                        unitCostBdt: String(Math.max(1, minorToBdt(ing.costPerUnitMinor))),
-                      },
-                    ]);
+                    const ing=ingredients[0],product=purchasableProducts[0];
+                    if(!ing&&!product)return;
+                    const next:PoDraftLine=ing?{itemType:'INGREDIENT',itemId:ing.id,quantity:'10',unitCostBdt:String(Math.max(1,minorToBdt(ing.costPerUnitMinor)))}:{itemType:'CATALOG_ITEM',itemId:product!.id,quantity:'1',unitCostBdt:String(Math.max(1,minorToBdt(product!.costPriceMinor||0)))};
+                    setPoLines((prev)=>[...prev,next]);
                   }}
                   className="text-xs font-medium text-violet-700 dark:text-violet-400 hover:underline"
                 >
@@ -459,7 +447,7 @@ export function SuppliersPurchasingPage() {
                 </button>
               </div>
               <div className="grid grid-cols-12 gap-2 text-[11px] text-neutral-500">
-                <span className="col-span-6">Ingredient</span>
+                <span className="col-span-6">Ingredient / Product</span>
                 <span className="col-span-2">Qty</span>
                 <span className="col-span-3">Unit Cost (৳)</span>
                 <span className="col-span-1" />
@@ -467,30 +455,24 @@ export function SuppliersPurchasingPage() {
               {poLines.map((line, idx) => (
                 <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                   <select
-                    value={line.ingredientId}
+                    value={line.itemType+':'+line.itemId}
                     onChange={(e) => {
-                      const nextIng = ingredients.find((i) => i.id === e.target.value);
-                      setPoLines((prev) =>
-                        prev.map((x, i) =>
-                          i === idx
-                            ? {
-                                ...x,
-                                ingredientId: e.target.value,
-                                unitCostBdt: nextIng ? String(Math.max(1, minorToBdt(nextIng.costPerUnitMinor))) : x.unitCostBdt,
-                              }
-                            : x
-                        )
-                      );
+                      const [itemType,itemId]=e.target.value.split(':') as [PoDraftLine['itemType'],string];
+                      const ingredient=itemType==='INGREDIENT'?ingredients.find((item)=>item.id===itemId):undefined;
+                      const product=itemType==='CATALOG_ITEM'?purchasableProducts.find((item)=>item.id===itemId):undefined;
+                      const cost=ingredient?.costPerUnitMinor ?? product?.costPriceMinor ?? 0;
+                      setPoLines((prev)=>prev.map((line,i)=>i===idx?{...line,itemType,itemId,unitCostBdt:String(Math.max(1,minorToBdt(cost)))}:line));
                     }}
                     className="col-span-6 px-2.5 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
                   >
-                    {ingredients.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
+                    <optgroup label="Ingredients">{ingredients.map((item)=><option key={item.id} value={'INGREDIENT:'+item.id}>{item.name} ({item.unit})</option>)}</optgroup>
+                    <optgroup label="Universal catalog products">{purchasableProducts.map((item)=><option key={item.id} value={'CATALOG_ITEM:'+item.id}>{item.name} ({item.unit||'piece'})</option>)}</optgroup>
                   </select>
                   <input
                     type="number"
                     required
-                    min={0.1}
-                    step="0.1"
+                    min={line.itemType === 'CATALOG_ITEM' ? 0.001 : 0.1}
+                    step={line.itemType === 'CATALOG_ITEM' ? 0.001 : 0.1}
                     value={line.quantity}
                     onChange={(e) => setPoLines((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)))}
                     className="col-span-2 px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"

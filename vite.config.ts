@@ -4,9 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-const ROOT_DIR = import.meta.dirname;
+const ROOT_DIR = process.cwd();
 
 export default defineConfig(() => {
+  // Cloudflare Pages previews use the clean D1 backend. Vercel remains on the
+  // established Firebase production/preview backend until a production cutover is approved.
+  const backendProvider = process.env.VITE_POS_BACKEND || (process.env.VERCEL_ENV ? 'firebase' : 'cloudflare');
+  const authContextModule = path.resolve(ROOT_DIR, backendProvider === 'firebase' ? 'src/context/AuthContext.firebase.tsx' : 'src/context/AuthContext.tsx');
+  const authPagesModule = path.resolve(ROOT_DIR, backendProvider === 'firebase' ? 'src/pages/auth/AuthPages.firebase.tsx' : 'src/pages/auth/AuthPages.tsx');
   return {
     define: {
       'import.meta.env.VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV ?? ''),
@@ -46,9 +51,14 @@ export default defineConfig(() => {
       },
     },
     resolve: {
-      alias: {
-        '@': path.resolve(ROOT_DIR, '.'),
-      },
+      alias: [
+        { find: /^(?:\.\.?\/)*context\/AuthContext$/, replacement: authContextModule },
+        { find: /^(?:\.\.?\/)*pages\/auth\/AuthPages$/, replacement: authPagesModule },
+        {
+          find: '@',
+          replacement: path.resolve(ROOT_DIR, '.'),
+        },
+      ],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

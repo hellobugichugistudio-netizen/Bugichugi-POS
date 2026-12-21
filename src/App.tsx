@@ -7,13 +7,13 @@ import {
   RequirePosAuth,
   RequireSuperAdmin,
   RequirePaymentSettingsRole,
+  RequireWorkspaceRoles,
 } from './components/RouteGuards';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const LandingPage = lazy(() => import('./pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
 const FeaturesPage = lazy(() => import('./pages/public/FeaturesPage').then((m) => ({ default: m.FeaturesPage })));
 const SolutionsPage = lazy(() => import('./pages/public/SolutionsPage').then((m) => ({ default: m.SolutionsPage })));
-const AiIntelligencePage = lazy(() => import('./pages/public/AiIntelligencePage').then((m) => ({ default: m.AiIntelligencePage })));
 const PricingPage = lazy(() => import('./pages/public/PricingPage').then((m) => ({ default: m.PricingPage })));
 const ProductDemoPage = lazy(() => import('./pages/public/ProductDemoPage').then((m) => ({ default: m.ProductDemoPage })));
 const SupportFaqPage = lazy(() => import('./pages/public/SupportFaqPage').then((m) => ({ default: m.SupportFaqPage })));
@@ -24,6 +24,7 @@ const LoginPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ def
 const RegisterBusinessPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.RegisterBusinessPage })));
 const ForgotResetPasswordPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ForgotResetPasswordPage })));
 const AccountProfilePage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.AccountProfilePage })));
+const StagingBootstrapPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.StagingBootstrapPage })));
 const ClaimAdminPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ClaimAdminPage })));
 const WorkspaceSelectPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.WorkspaceSelectPage })));
 
@@ -77,7 +78,7 @@ export default function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/features" element={<FeaturesPage />} />
               <Route path="/solutions" element={<SolutionsPage />} />
-              <Route path="/ai-intelligence" element={<AiIntelligencePage />} />
+              <Route path="/ai-intelligence" element={<Navigate to="/features" replace />} />
               <Route path="/pricing" element={<PricingPage />} />
               <Route path="/demo" element={<ProductDemoPage />} />
               <Route path="/faq" element={<SupportFaqPage />} />
@@ -88,6 +89,7 @@ export default function App() {
               <Route path="/walkthrough" element={<GuidedWalkthroughPage />} />
 
               <Route path="/auth/login" element={<LoginPage />} />
+          <Route path="/auth/bootstrap" element={<StagingBootstrapPage />} />
               <Route path="/auth/claim-admin" element={<ClaimAdminPage />} />
               <Route path="/auth/register" element={<RegisterBusinessPage />} />
               <Route path="/auth/forgot-password" element={<ForgotResetPasswordPage mode="forgot" />} />
@@ -111,19 +113,19 @@ export default function App() {
                   </RequirePosAuth>
                 }
               >
-                <Route index element={<DashboardPage />} />
-                <Route path="counter" element={<PosCounterPage />} />
-                <Route path="tables" element={<TablesPage />} />
-                <Route path="kitchen" element={<KitchenDisplayPage />} />
-                <Route path="menu" element={<MenuManagementPage />} />
-                <Route path="business" element={<UniversalBusinessPage />} />
-                <Route path="inventory" element={<InventoryRecipesPage />} />
-                <Route path="suppliers" element={<SuppliersPurchasingPage />} />
-                <Route path="customers" element={<CustomersCrmPage />} />
-                <Route path="staff" element={<StaffManagementPage />} />
-                <Route path="reports" element={<FinanceReportsPage />} />
-                <Route path="sync" element={<OfflineSyncPage />} />
-                <Route path="profile" element={<AccountProfilePage />} />
+                <Route index element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><DashboardPage /></RequireWorkspaceRoles>} />
+                <Route path="counter" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><PosCounterPage /></RequireWorkspaceRoles>} />
+                <Route path="tables" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><TablesPage /></RequireWorkspaceRoles>} />
+                <Route path="kitchen" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><KitchenDisplayPage /></RequireWorkspaceRoles>} />
+                <Route path="menu" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><MenuManagementPage /></RequireWorkspaceRoles>} />
+                <Route path="business" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><UniversalBusinessPage /></RequireWorkspaceRoles>} />
+                <Route path="inventory" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><InventoryRecipesPage /></RequireWorkspaceRoles>} />
+                <Route path="suppliers" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><SuppliersPurchasingPage /></RequireWorkspaceRoles>} />
+                <Route path="customers" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><CustomersCrmPage /></RequireWorkspaceRoles>} />
+                <Route path="staff" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><StaffManagementPage /></RequireWorkspaceRoles>} />
+                <Route path="reports" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><FinanceReportsPage /></RequireWorkspaceRoles>} />
+                <Route path="sync" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><OfflineSyncPage /></RequireWorkspaceRoles>} />
+                <Route path="profile" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><AccountProfilePage /></RequireWorkspaceRoles>} />
                 <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />
               </Route>
 

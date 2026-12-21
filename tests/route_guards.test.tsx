@@ -3,13 +3,11 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { User as FirebaseUser } from 'firebase/auth';
 import type { UserAccount, UserRole } from '../src/types/domain';
 import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage';
 
 interface MockAuthState {
   user: UserAccount | null;
-  firebaseUser: FirebaseUser | null;
   isSuperAdmin: boolean;
   workspaceError: string | null;
   isAuthLoading: boolean;
@@ -25,54 +23,23 @@ vi.mock('../src/context/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
 }));
 
-vi.mock('../src/services/firebase', () => ({
-  BOOTSTRAP_OWNER_EMAIL: 'hello.bugichugistudio@gmail.com',
-  OperationType: {
-    CREATE: 'create',
-    UPDATE: 'update',
-    DELETE: 'delete',
-    LIST: 'list',
-    GET: 'get',
-    WRITE: 'write',
-  },
-  app: {},
-  auth: { currentUser: null },
-  db: {},
-  googleProvider: {},
-  ensureAuthPersistence: vi.fn(async () => {}),
-  handleFirestoreError: vi.fn((error: unknown) => {
-    throw error instanceof Error ? error : new Error(String(error));
-  }),
-  testConnection: vi.fn(async () => true),
-}));
-
 import {
   RequireAuthenticatedGoogle,
   RequirePosAuth,
   RequireSuperAdmin,
+  RequireWorkspaceRoles,
 } from '../src/components/RouteGuards';
-
-function makeFirebaseUser(overrides: Partial<FirebaseUser> = {}): FirebaseUser {
-  return {
-    uid: 'fb_uid_1',
-    email: 'hello.bugichugistudio@gmail.com',
-    emailVerified: true,
-    displayName: 'Test User',
-    isAnonymous: false,
-    providerData: [],
-    ...overrides,
-  } as unknown as FirebaseUser;
-}
 
 function makeUserAccount(overrides: Partial<UserAccount> = {}): UserAccount {
   return {
     id: 'user_1',
-    email: 'hello.bugichugistudio@gmail.com',
-    name: 'Bugichugi Owner',
-    phone: '+8801700000000',
-    role: 'SUPER_ADMIN',
-    tenantId: null,
+    email: 'owner@example.com',
+    name: 'Test Owner',
+    phone: '',
+    role: 'OWNER',
+    tenantId: 'business_1',
     isActive: true,
+    emailVerified: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   };
@@ -81,7 +48,6 @@ function makeUserAccount(overrides: Partial<UserAccount> = {}): UserAccount {
 function setAuthState(overrides: Partial<MockAuthState> = {}): MockAuthState {
   const state: MockAuthState = {
     user: null,
-    firebaseUser: null,
     isSuperAdmin: false,
     workspaceError: null,
     isAuthLoading: false,
@@ -105,7 +71,7 @@ function renderWithRouter(initialEntry: string) {
           path="/workspaces-guarded"
           element={
             <RequireAuthenticatedGoogle>
-              <div data-testid="google-protected">Google Authenticated Area</div>
+              <div data-testid="google-protected">Cloudflare Authenticated Area</div>
             </RequireAuthenticatedGoogle>
           }
         />
@@ -121,8 +87,16 @@ function renderWithRouter(initialEntry: string) {
           path="/admin"
           element={
             <RequireSuperAdmin>
-              <div data-testid="admin-protected">Super Admin Protected Area</div>
+              <div data-testid="admin-protected">Legacy Admin Console</div>
             </RequireSuperAdmin>
+          }
+        />
+        <Route
+          path="/reports-guarded"
+          element={
+            <RequireWorkspaceRoles roles={['OWNER', 'ADMIN', 'MANAGER']}>
+              <div data-testid="reports-protected">Finance Reports</div>
+            </RequireWorkspaceRoles>
           }
         />
       </Routes>
@@ -130,424 +104,127 @@ function renderWithRouter(initialEntry: string) {
   );
 }
 
-describe('RouteGuards Unit Verification Suite', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    cleanup();
-  });
+describe('Cloudflare Route Guards', () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => cleanup());
 
   describe('RequireSuperAdmin', () => {
-    it('holds on loading state while Firebase Auth initialization is pending', () => {
+    it('waits for Cloudflare auth readiness', () => {
       setAuthState({ isAuthReady: false });
-
       renderWithRouter('/admin');
-
-      expect(screen.getByText('Verifying Super Admin session...')).toBeInTheDocument();
+      expect(screen.getByText('Verifying platform access...')).toBeInTheDocument();
       expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('route-login')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('route-workspaces')).not.toBeInTheDocument();
     });
 
-    it('renders recovery card with working retry and sign out actions when workspace sync fails', () => {
-      const authState = setAuthState({
-        isAuthReady: true,
-        user: null,
-        firebaseUser: makeFirebaseUser({ email: 'hello.bugichugistudio@gmail.com' }),
-        workspaceError: 'Temporary Firestore unavailability during membership check.',
-      });
-
+    it('redirects signed-out visitors to login', () => {
+      setAuthState({ isAuthReady: true, user: null });
       renderWithRouter('/admin');
-
-      expect(screen.getByText('Unable to Verify Super Admin Session')).toBeInTheDocument();
-      expect(screen.getByText('hello.bugichugistudio@gmail.com')).toBeInTheDocument();
-      expect(
-        screen.getByText('Temporary Firestore unavailability during membership check.'),
-      ).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Retry Cloud Sync' }));
-      expect(authState.retryWorkspaceSync).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
-      expect(authState.logout).toHaveBeenCalledTimes(1);
-    });
-
-    it('disables retry button and shows retrying state while auth sync is in flight', () => {
-      setAuthState({
-        isAuthReady: true,
-        isAuthLoading: true,
-        user: null,
-        firebaseUser: makeFirebaseUser(),
-        workspaceError: 'Network timeout',
-      });
-
-      renderWithRouter('/admin');
-
-      const retryButton = screen.getByRole('button', { name: 'Retrying...' });
-      expect(retryButton).toBeDisabled();
-    });
-
-    it('redirects unauthenticated visitors to /auth/login', () => {
-      setAuthState({
-        isAuthReady: true,
-        user: null,
-        firebaseUser: null,
-      });
-
-      renderWithRouter('/admin');
-
       expect(screen.getByTestId('route-login')).toBeInTheDocument();
+    });
+
+    it('does not expose the legacy platform admin console to workspace users', () => {
+      setAuthState({ isAuthReady: true, user: makeUserAccount() });
+      renderWithRouter('/admin');
+      expect(screen.getByTestId('pos-protected')).toBeInTheDocument();
       expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-    });
-
-    it('redirects signed-in Google users without an active user profile to /workspaces', () => {
-      setAuthState({
-        isAuthReady: true,
-        user: null,
-        firebaseUser: makeFirebaseUser({ email: 'staff@restaurant.com' }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('route-workspaces')).toBeInTheDocument();
-      expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-    });
-
-    it('grants access exclusively when verified hello.bugichugistudio@gmail.com holds SUPER_ADMIN', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: true,
-        firebaseUser: makeFirebaseUser({
-          email: 'hello.bugichugistudio@gmail.com',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('admin-protected')).toBeInTheDocument();
-    });
-
-    it('normalizes mixed-case verified hello.bugichugistudio@gmail.com email and grants access', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: true,
-        firebaseUser: makeFirebaseUser({
-          email: '  HELLO.BugichugiStudio@GMAIL.com ',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('admin-protected')).toBeInTheDocument();
-    });
-
-    it('rejects hello.bugichugistudio@gmail.com if emailVerified is false and redirects to /auth/login', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: false,
-        firebaseUser: makeFirebaseUser({
-          email: 'hello.bugichugistudio@gmail.com',
-          emailVerified: false,
-        }),
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('route-login')).toBeInTheDocument();
-      expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-    });
-
-    it('rejects any unauthorized email even with spoofed SUPER_ADMIN role and redirects to /workspaces', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: true,
-        firebaseUser: makeFirebaseUser({
-          email: 'intruder@gmail.com',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'intruder@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('route-workspaces')).toBeInTheDocument();
-      expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-    });
-
-    it('redirects normal verified restaurant owners away from /admin to /workspaces', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: false,
-        firebaseUser: makeFirebaseUser({
-          email: 'owner@dhakabites.com',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'owner@dhakabites.com',
-          role: 'OWNER',
-          tenantId: 'tenant_dhaka_1',
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('route-workspaces')).toBeInTheDocument();
-      expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-    });
-
-    it('rejects /admin access when firebaseUser is absent even if a local user claim exists', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: false,
-        firebaseUser: null,
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByTestId('route-login')).toBeInTheDocument();
-      expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-    });
-
-    it('prompts verified Super Admin viewing a restaurant tenant to switch context to __ADMIN__', () => {
-      const authState = setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: true,
-        firebaseUser: makeFirebaseUser({
-          email: 'hello.bugichugistudio@gmail.com',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'OWNER',
-          tenantId: 'tenant_dhaka_1',
-        }),
-      });
-
-      renderWithRouter('/admin');
-
-      expect(screen.getByText('Switch to Central Super Admin?')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Return to POS' })).toHaveAttribute('href', '/pos');
-      expect(screen.queryByTestId('admin-protected')).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Open Super Admin' }));
-      expect(authState.selectWorkspace).toHaveBeenCalledWith('__ADMIN__');
     });
   });
 
   describe('RequirePosAuth', () => {
-    it('holds on loading state while workspace auth readiness is pending', () => {
+    it('waits for Cloudflare session readiness', () => {
       setAuthState({ isAuthReady: false });
-
       renderWithRouter('/pos');
-
       expect(screen.getByText('Verifying workspace session...')).toBeInTheDocument();
       expect(screen.queryByTestId('pos-protected')).not.toBeInTheDocument();
     });
 
-    it('renders workspace sync recovery card when Firebase user is present but membership sync fails', () => {
+    it('redirects signed-out users to login even when the initial /me call returned 401', () => {
+      setAuthState({ isAuthReady: true, user: null, workspaceError: 'Authentication required.' });
+      renderWithRouter('/pos');
+      expect(screen.getByTestId('route-login')).toBeInTheDocument();
+      expect(screen.queryByText('Unable to Load Workspace')).not.toBeInTheDocument();
+    });
+
+    it('shows recovery actions when an authenticated user cannot load their workspace', () => {
       const authState = setAuthState({
-        isAuthReady: true,
-        user: null,
-        firebaseUser: makeFirebaseUser({ email: 'cashier@dhakabites.com' }),
+        user: makeUserAccount(),
         workspaceError: 'Permission denied reading tenant workspace.',
       });
-
       renderWithRouter('/pos');
-
-      expect(screen.getByText('Unable to Load Restaurant Workspace')).toBeInTheDocument();
-      expect(screen.getByText('cashier@dhakabites.com')).toBeInTheDocument();
+      expect(screen.getByText('Unable to Load Workspace')).toBeInTheDocument();
+      expect(screen.getByText('owner@example.com')).toBeInTheDocument();
       expect(screen.getByText('Permission denied reading tenant workspace.')).toBeInTheDocument();
-
       fireEvent.click(screen.getByRole('button', { name: 'Retry Cloud Sync' }));
       expect(authState.retryWorkspaceSync).toHaveBeenCalledTimes(1);
-
       fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
       expect(authState.logout).toHaveBeenCalledTimes(1);
     });
 
-    it('redirects unauthenticated users to /auth/login', () => {
-      setAuthState({
-        isAuthReady: true,
-        user: null,
-        firebaseUser: null,
-      });
-
-      renderWithRouter('/pos');
-
-      expect(screen.getByTestId('route-login')).toBeInTheDocument();
-      expect(screen.queryByTestId('pos-protected')).not.toBeInTheDocument();
-    });
-
-    it('redirects workspace-less verified Google users to /workspaces', () => {
-      setAuthState({
-        isAuthReady: true,
-        user: null,
-        firebaseUser: makeFirebaseUser({ email: 'newuser@gmail.com' }),
-      });
-
-      renderWithRouter('/pos');
-
-      expect(screen.getByTestId('route-workspaces')).toBeInTheDocument();
-      expect(screen.queryByTestId('pos-protected')).not.toBeInTheDocument();
-    });
-
-    it('redirects pure Super Admin context (role SUPER_ADMIN without tenantId) to /admin', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: true,
-        firebaseUser: makeFirebaseUser({
-          email: 'hello.bugichugistudio@gmail.com',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-        }),
-      });
-
-      renderWithRouter('/pos');
-
-      expect(screen.getByTestId('admin-protected')).toBeInTheDocument();
-      expect(screen.queryByTestId('pos-protected')).not.toBeInTheDocument();
-    });
-
-    it('allows SUPER_ADMIN scoped into a restaurant tenant (tenantId present) to access /pos', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: true,
-        firebaseUser: makeFirebaseUser({
-          email: 'hello.bugichugistudio@gmail.com',
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: 'hello.bugichugistudio@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: 'tenant_dhaka_1',
-        }),
-      });
-
-      renderWithRouter('/pos');
-
-      expect(screen.getByTestId('pos-protected')).toBeInTheDocument();
-    });
-
     it.each<Exclude<UserRole, 'SUPER_ADMIN'>>([
-      'OWNER',
-      'MANAGER',
-      'CASHIER',
-      'KITCHEN_STAFF',
-    ])('grants POS access to authenticated %s staff assigned to a restaurant tenant', (role) => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: false,
-        firebaseUser: makeFirebaseUser({
-          email: `${role.toLowerCase()}@dhakabites.com`,
-          emailVerified: true,
-        }),
-        user: makeUserAccount({
-          email: `${role.toLowerCase()}@dhakabites.com`,
-          role,
-          tenantId: 'tenant_dhaka_1',
-        }),
-      });
-
+      'OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF',
+    ])('allows an authenticated %s workspace member', (role) => {
+      setAuthState({ user: makeUserAccount({ role }) });
       renderWithRouter('/pos');
-
       expect(screen.getByTestId('pos-protected')).toBeInTheDocument();
-    });
-
-    it('blocks unauthenticated or synthetic user sessions without a Firebase user from accessing /pos', () => {
-      setAuthState({
-        isAuthReady: true,
-        isSuperAdmin: false,
-        firebaseUser: null,
-        user: makeUserAccount({
-          id: 'synthetic_owner',
-          email: 'unauthenticated@dhakabites.com',
-          role: 'OWNER',
-          tenantId: 'tenant_dhaka_1',
-        }),
-      });
-
-      renderWithRouter('/pos');
-
-      expect(screen.getByTestId('route-login')).toBeInTheDocument();
-      expect(screen.queryByTestId('pos-protected')).not.toBeInTheDocument();
     });
   });
 
-  describe('RequireAuthenticatedGoogle', () => {
-    it('holds on Google session verification while auth is not ready', () => {
+
+  describe('RequireWorkspaceRoles (direct route authorization)', () => {
+    it('waits until workspace auth is ready', () => {
+      setAuthState({ isAuthReady: false, user: makeUserAccount() });
+      renderWithRouter('/reports-guarded');
+      expect(screen.getByText('Verifying workspace permissions...')).toBeInTheDocument();
+      expect(screen.queryByTestId('reports-protected')).not.toBeInTheDocument();
+    });
+
+    it.each<UserRole>(['OWNER', 'ADMIN', 'MANAGER'])('allows %s to open finance reports', (role) => {
+      setAuthState({ user: makeUserAccount({ role }) });
+      renderWithRouter('/reports-guarded');
+      expect(screen.getByTestId('reports-protected')).toBeInTheDocument();
+    });
+
+    it.each<UserRole>(['CASHIER', 'KITCHEN_STAFF'])('blocks %s from finance reports even with a direct URL', (role) => {
+      setAuthState({ user: makeUserAccount({ role }) });
+      renderWithRouter('/reports-guarded');
+      expect(screen.getByTestId('pos-protected')).toBeInTheDocument();
+      expect(screen.queryByTestId('reports-protected')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('RequireAuthenticatedGoogle (Cloudflare identity)', () => {
+    it('waits for session verification while auth is not ready', () => {
       setAuthState({ isAuthReady: false });
-
       renderWithRouter('/workspaces-guarded');
-
-      expect(screen.getByText('Verifying Google session...')).toBeInTheDocument();
+      expect(screen.getByText('Verifying Cloudflare session...')).toBeInTheDocument();
       expect(screen.queryByTestId('google-protected')).not.toBeInTheDocument();
     });
 
-    it('redirects visitors without a Firebase Google session to /auth/login', () => {
-      setAuthState({ isAuthReady: true, firebaseUser: null });
-
+    it('redirects visitors without a Cloudflare session to login', () => {
+      setAuthState({ isAuthReady: true, user: null });
       renderWithRouter('/workspaces-guarded');
-
       expect(screen.getByTestId('route-login')).toBeInTheDocument();
     });
 
-    it('allows users with an active Firebase Google session', () => {
-      setAuthState({ isAuthReady: true, firebaseUser: makeFirebaseUser() });
-
+    it('allows a verified Cloudflare user session', () => {
+      setAuthState({ isAuthReady: true, user: makeUserAccount({ emailVerified: true }) });
       renderWithRouter('/workspaces-guarded');
-
       expect(screen.getByTestId('google-protected')).toBeInTheDocument();
     });
   });
 
   describe('GuidedWalkthroughPage (/walkthrough)', () => {
-    it('renders read-only Interactive Sample Preview badge and simulates offline order queue safely', () => {
+    it('renders read-only sample data and simulates an offline order queue safely', () => {
       render(
         <MemoryRouter initialEntries={['/walkthrough']}>
           <GuidedWalkthroughPage />
         </MemoryRouter>
       );
-
-      expect(screen.getByText('Interactive Sample Preview — Read-Only Sample Data')).toBeInTheDocument();
+      expect(screen.getByText('Interactive Sample Preview — Illustrative POS Workflow')).toBeInTheDocument();
       expect(screen.getByText('Dhaka Heritage Kitchen (Sample Preview)')).toBeInTheDocument();
-
-      // Switch to offline simulated mode and submit pre-filled cart
       fireEvent.click(screen.getByRole('button', { name: /Network: Online/i }));
-      fireEvent.click(screen.getByRole('button', { name: /Save Sample Order Offline \(IndexedDB\)/i }));
-
-      expect(screen.getByText(/saved in local IndexedDB simulation while offline/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Save Sample Order in Offline Demo Queue/i }));
+      expect(screen.getByText(/saved in this page's offline demonstration state/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /3\. Offline Queue \(1\)/i })).toBeInTheDocument();
     });
   });

@@ -1,0 +1,42 @@
+name: Compile Worker Recipe Costing
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-clean-staging
+    paths:
+      - src/services/recipeCosting.ts
+      - src/types/domain.ts
+      - .github/workflows/compile-worker-costing.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: migration/cloudflare-clean-staging
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compile the existing TypeScript recipe-costing engine for Workers
+        run: |
+          npx --yes esbuild@0.25.0 src/services/recipeCosting.ts \
+            --bundle --format=esm --platform=browser --target=es2022 \
+            --outfile=workers/api/src/recipeCosting.js
+          node --check workers/api/src/recipeCosting.js
+      - name: Commit generated Worker module
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add workers/api/src/recipeCosting.js
+          if git diff --cached --quiet; then
+            echo "Recipe costing module is already current."
+          else
+            git commit -m "build(worker): compile authoritative recipe costing engine"
+            git push origin migration/cloudflare-clean-staging
+          fi

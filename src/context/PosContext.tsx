@@ -17,11 +17,12 @@ import type {
   OrderType,
   OrderStatus,
   PaymentMethod,
+  PaymentRecord,
   PaymentStatus,
   KitchenStatus,
   SyncState,
 } from '../types/domain';
-import { apiRequest, ApiError } from '../services/api';
+import { apiRequest, ApiError, isRetryableApiError } from '../services/api';
 import {
   saveCatalogSnapshot,
   getCatalogSnapshot,
@@ -80,6 +81,7 @@ export interface CreateOrderInput {
     method: PaymentMethod;
     amountMinor: number;
     reference: string;
+    accountId: string;
   }>;
 }
 
@@ -113,7 +115,7 @@ interface PosContextValue {
   createOrder: (input: CreateOrderInput) => Promise<PosOrder>;
   settleOrder: (
     orderId: string,
-    payments: Array<{ method: PaymentMethod; amountMinor: number; reference: string }>,
+    payments: Array<{ method: PaymentMethod; amountMinor: number; reference: string; accountId: string }>,
     idempotencyKey?: string
   ) => Promise<{
     status: OrderStatus;
@@ -253,7 +255,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setCatalogCachedAt(snapshotCachedAt);
     } catch (err) {
       if (err instanceof ApiError && err.isNetworkError) {
-        setError('Offline cache active — Cloud Firestore currently unreachable.');
+        setError('Offline cache active — Cloudflare Worker API currently unreachable.');
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load restaurant data.');
       }
@@ -317,7 +319,9 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       try {
         const queue = await getSyncQueueByTenant(user.tenantId);
         const candidates = queue.filter((q) =>
-          targetClientUuid ? q.clientUuid === targetClientUuid : q.status === 'PENDING' || q.status === 'FAILED'
+          targetClientUuid
+            ? q.clientUuid === targetClientUuid
+            : q.status === 'PENDING' || (q.status === 'FAILED' && (!q.nextRetryAt || Date.parse(q.nextRetryAt) <= Date.now()))
         );
 
         const resolvedOrderIds = new Map<string, string>();
@@ -345,12 +349,27 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
             if (item.type === 'CREATE_ORDER' && res?.orderId) {
               resolvedOrderIds.set(item.clientUuid, res.orderId);
+              const queuedPayments = Array.isArray(item.payload.payments)
+                ? item.payload.payments as Array<{ method: string; amountMinor: number; reference?: string }>
+                : [];
+              if (queuedPayments.length > 0) {
+                const settlementIdempotencyKey = String(item.payload.settlementIdempotencyKey || `stl_${item.clientUuid}`);
+                await apiRequest(`/pos/orders/${res.orderId}/settle`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    idempotencyKey: settlementIdempotencyKey,
+                    payments: queuedPayments,
+                    holdOpen: Boolean(item.payload.holdOpen),
+                  }),
+                });
+              }
             }
 
             const doneItem: SyncQueueItem = {
               ...item,
               status: 'SYNCED',
               lastError: undefined,
+              nextRetryAt: undefined,
               updatedAt: new Date().toISOString(),
             };
             await updateSyncQueueItem(doneItem);
@@ -363,11 +382,14 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
               type: item.type,
               retryCount: item.retryCount + 1,
             });
+            const retryCount = item.retryCount + 1;
+            const retryDelayMs = Math.min(5 * 60 * 1000, 1000 * (2 ** Math.min(retryCount - 1, 8)));
             const failedItem: SyncQueueItem = {
               ...item,
               status: 'FAILED',
-              retryCount: item.retryCount + 1,
+              retryCount,
               lastError: errMsg,
+              nextRetryAt: new Date(Date.now() + retryDelayMs).toISOString(),
               updatedAt: new Date().toISOString(),
             };
             await updateSyncQueueItem(failedItem);
@@ -397,9 +419,24 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
 
   // Automatically retry pending synchronization when connectivity returns
   useEffect(() => {
-    if (isEffectivelyOnline && syncQueue.some((q) => q.status === 'PENDING')) {
+    if (!isEffectivelyOnline) return;
+    const now = Date.now();
+    const hasDueItems = syncQueue.some((item) =>
+      item.status === 'PENDING' ||
+      (item.status === 'FAILED' && (!item.nextRetryAt || Date.parse(item.nextRetryAt) <= now))
+    );
+    if (hasDueItems) {
       void processSyncQueue();
+      return;
     }
+    const nextRetryAt = syncQueue
+      .filter((item) => item.status === 'FAILED' && item.nextRetryAt)
+      .map((item) => Date.parse(item.nextRetryAt as string))
+      .filter((value) => Number.isFinite(value) && value > now)
+      .sort((a,b) => a-b)[0];
+    if (!nextRetryAt) return;
+    const timer = window.setTimeout(() => { void processSyncQueue(); }, Math.max(0,nextRetryAt-Date.now()));
+    return () => window.clearTimeout(timer);
   }, [isEffectivelyOnline, syncQueue, processSyncQueue]);
 
   const createOrder = useCallback(
@@ -424,23 +461,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         serviceChargeBps,
       });
 
-      const settlement = computeSettlementTransition({
-        orderTotalMinor: calc.totalMinor,
-        existingPaidMinor: 0,
-        currentOrderStatus: 'OPEN',
-        holdOpen: input.holdOpen,
-        customerId: input.customerId,
-        loyaltyAwarded: false,
-        payments: input.payments,
-        recordedByUid: user.id,
-        recordedByName: user.name,
-        idempotencyKey: clientUuid,
-        recordedAtIso: nowIso,
-      });
-
-      const paidMinor = settlement.nextPaidMinor;
-      const isPaid = settlement.nextOrderStatus === 'PAID';
-      const changeMinor = settlement.nextChangeMinor;
+      // Payment amounts are intentionally not calculated or applied on the client.
 
       const matchedTable = input.tableId ? tables.find((t) => t.id === input.tableId) : null;
       const matchedCust = input.customerId ? customers.find((c) => c.id === input.customerId) : null;
@@ -500,7 +521,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             addonNames: it.addonNames,
             addonTotalMinor: it.addonTotalMinor,
             itemDiscountMinor: it.itemDiscountMinor,
-            lineTotalMinor: (it.unitPriceMinor + it.addonTotalMinor) * it.quantity - it.itemDiscountMinor,
+            lineTotalMinor: Math.round((it.unitPriceMinor + it.addonTotalMinor) * it.quantity) - it.itemDiscountMinor,
             costEstimateMinor,
             costSnapshot: snapshot,
             notes: it.notes,
@@ -549,12 +570,13 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         taxMinor: calc.taxMinor,
         serviceChargeMinor: calc.serviceChargeMinor,
         totalMinor: calc.totalMinor,
-        paidMinor,
-        changeMinor,
-        payments: settlement.newPayments,
-        paymentStatus: settlement.nextPaymentStatus,
-        loyaltyAwarded: settlement.shouldAwardLoyalty,
-        status: settlement.nextOrderStatus,
+        // The order itself is always created unpaid; payment state is applied only after the server settles it.
+        paidMinor: 0,
+        changeMinor: 0,
+        payments: [],
+        paymentStatus: 'UNPAID',
+        loyaltyAwarded: false,
+        status: 'OPEN',
         kitchenStatus: 'PENDING',
         priority: input.priority,
         notes: input.notes,
@@ -577,6 +599,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         holdOpen: input.holdOpen,
         createdAt: nowIso,
         payments: input.payments,
+        settlementIdempotencyKey: `stl_${clientUuid}`,
       };
 
       if (isEffectivelyOnline) {
@@ -603,7 +626,75 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
           constructedOrder.orderNumber = res.orderNumber;
           constructedOrder.status = res.status;
           if (res.paymentStatus) constructedOrder.paymentStatus = res.paymentStatus;
-          constructedOrder.syncState = 'SYNCED';
+          let settlementPending = false;
+          if (input.payments.length > 0) {
+            try {
+              const settled = await apiRequest<{
+                status: OrderStatus;
+                paymentStatus: PaymentStatus;
+                paidMinor: number;
+                changeMinor: number;
+              }>(`/pos/orders/${res.orderId}/settle`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  idempotencyKey: `stl_${clientUuid}`,
+                  payments: input.payments,
+                  holdOpen: Boolean(input.holdOpen),
+                }),
+              });
+              constructedOrder.status = settled.status;
+              constructedOrder.paymentStatus = settled.paymentStatus;
+              constructedOrder.paidMinor = settled.paidMinor;
+              constructedOrder.changeMinor = settled.changeMinor;
+            } catch (settlementError) {
+              // Only transient failures are replayable. Authorization/validation failures must not loop forever.
+              if (!isRetryableApiError(settlementError)) {
+                const message = settlementError instanceof Error ? settlementError.message : 'Settlement was rejected.';
+                recordDiagnosticsEvent('ERROR', 'SETTLEMENT', message, { orderId: res.orderId, idempotencyKey: `stl_${clientUuid}` });
+                await refreshData();
+                throw new Error(`Order ${res.orderNumber} was saved unpaid. Payment was not recorded: ${message}`);
+              }
+              // The order is already persisted unpaid. Queue only its settlement; never recreate the order.
+              settlementPending = true;
+              constructedOrder.pendingPayments = input.payments.map((payment, index) => ({
+                id: `pending_stl_${clientUuid}_${index}`,
+                method: payment.method,
+                amountMinor: payment.amountMinor,
+                reference: payment.reference,
+                accountId: payment.accountId,
+                isManualRecord: payment.method !== 'CASH',
+                verificationStatus: 'PENDING',
+                recordedByUid: user.id,
+                recordedByName: user.name,
+                idempotencyKey: `stl_${clientUuid}`,
+                recordedAt: new Date().toISOString(),
+              }));
+              const settlementQueueItem: SyncQueueItem = {
+                tenantId: tenant.id,
+                clientUuid: `settle_${clientUuid}`,
+                type: 'SETTLE_ORDER',
+                payload: {
+                  orderId: res.orderId,
+                  idempotencyKey: `stl_${clientUuid}`,
+                  payments: input.payments,
+                  holdOpen: Boolean(input.holdOpen),
+                },
+                status: 'PENDING',
+                retryCount: 0,
+                lastError: settlementError instanceof Error ? settlementError.message : 'Settlement pending retry',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              await enqueueSyncItem(settlementQueueItem);
+              setSyncQueue(await getSyncQueueByTenant(tenant.id));
+              recordDiagnosticsEvent('ERROR', 'SYNC', settlementQueueItem.lastError || 'Settlement pending retry', {
+                type: 'SETTLE_ORDER',
+                orderId: res.orderId,
+                idempotencyKey: `stl_${clientUuid}`,
+              });
+            }
+          }
+          constructedOrder.syncState = settlementPending ? 'PENDING' : 'SYNCED';
           await refreshData();
           return constructedOrder;
         } catch (err) {
@@ -617,6 +708,19 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       // Persist offline in IndexedDB and update local POS/KDS/Inventory state immediately
       const offlineOrder: PosOrder = {
         ...constructedOrder,
+        pendingPayments: input.payments.map((payment, index) => ({
+          id: `pending_stl_${clientUuid}_${index}`,
+          method: payment.method,
+          amountMinor: payment.amountMinor,
+          reference: payment.reference,
+          accountId: payment.accountId,
+          isManualRecord: payment.method !== 'CASH',
+          verificationStatus: 'PENDING',
+          recordedByUid: user.id,
+          recordedByName: user.name,
+          idempotencyKey: `stl_${clientUuid}`,
+          recordedAt: nowIso,
+        })),
         items: constructedOrder.items.map((it) => ({
           ...it,
           costSnapshot: it.costSnapshot
@@ -659,7 +763,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
         return nextIngs;
       });
 
-      if (input.tableId && input.orderType === 'DINE_IN' && !isPaid) {
+      if (input.tableId && input.orderType === 'DINE_IN') {
         setTables((prev) =>
           prev.map((t) =>
             t.id === input.tableId ? { ...t, status: 'OCCUPIED', guestCount: input.guestCount, activeOrderId: constructedOrder.id } : t
@@ -717,7 +821,7 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
   const settleOrder = useCallback(
     async (
       orderId: string,
-      paymentsInput: Array<{ method: PaymentMethod; amountMinor: number; reference: string }>,
+      paymentsInput: Array<{ method: PaymentMethod; amountMinor: number; reference: string; accountId: string }>,
       providedKey?: string
     ): Promise<{
       status: OrderStatus;
@@ -779,21 +883,31 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
             syncState: 'SYNCED',
           };
         } catch (err) {
-          if (!(err instanceof ApiError) || !err.isNetworkError) {
-            throw err;
-          }
+          if (!isRetryableApiError(err)) throw err;
         }
       }
 
       // Queue offline / pending settlement in IndexedDB with stable idempotencyKey
+      const pendingPaymentRecords: PaymentRecord[] = paymentsInput.map((payment, index) => ({
+        id: `pending_${idempotencyKey}_${index}`,
+        method: payment.method,
+        amountMinor: payment.amountMinor,
+        reference: payment.reference,
+        accountId: payment.accountId,
+        isManualRecord: payment.method !== 'CASH',
+        verificationStatus: 'PENDING',
+        recordedByUid: user.id,
+        recordedByName: user.name,
+        idempotencyKey,
+        recordedAt: nowIso,
+      }));
       const updatedOrder: PosOrder = {
         ...target,
-        payments: [...target.payments, ...transition.newPayments],
-        paidMinor: transition.nextPaidMinor,
-        changeMinor: transition.nextChangeMinor,
-        status: transition.nextOrderStatus,
-        paymentStatus: transition.nextPaymentStatus,
-        loyaltyAwarded: Boolean(target.loyaltyAwarded) || transition.shouldAwardLoyalty,
+        pendingPayments: [
+          ...(target.pendingPayments || []).filter((payment) => payment.idempotencyKey !== idempotencyKey),
+          ...pendingPaymentRecords,
+        ],
+        // Offline tender is pending only. Do not change server-authoritative paid totals/status.
         syncState: 'PENDING',
         updatedAt: nowIso,
       };
@@ -801,12 +915,6 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setOrders((prev) =>
         prev.map((o) => (o.id === target.id || o.clientUuid === target.clientUuid ? updatedOrder : o))
       );
-
-      if (transition.nextOrderStatus === 'PAID' && target.tableId) {
-        setTables((prev) =>
-          prev.map((t) => (t.id === target.tableId ? { ...t, status: 'AVAILABLE', guestCount: 0, activeOrderId: null } : t))
-        );
-      }
 
       const qItem: SyncQueueItem = {
         clientUuid: idempotencyKey,
@@ -826,10 +934,10 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
       setSyncQueue(await getSyncQueueByTenant(tenant.id));
 
       return {
-        status: transition.nextOrderStatus,
-        paymentStatus: transition.nextPaymentStatus,
-        paidMinor: transition.nextPaidMinor,
-        changeMinor: transition.nextChangeMinor,
+        status: target.status,
+        paymentStatus: target.paymentStatus || 'UNPAID',
+        paidMinor: target.paidMinor,
+        changeMinor: target.changeMinor,
         syncState: 'PENDING',
       };
     },

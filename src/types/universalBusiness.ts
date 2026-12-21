@@ -1,3 +1,5 @@
+import type { BusinessTemplateId } from './businessTemplates';
+
 export type BusinessModel = 'PRODUCT' | 'SERVICE' | 'HYBRID';
 export type CatalogItemKind = 'PRODUCT' | 'SERVICE';
 export type CustomFieldType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'SELECT';
@@ -10,6 +12,8 @@ export interface BusinessProfile {
   name: string;
   categoryId: string | null;
   customCategoryName: string;
+  /** Optional for legacy profiles created before business templates existed. */
+  templateId?: BusinessTemplateId;
   businessModel: BusinessModel;
   currency: string;
   timezone: string;
@@ -61,6 +65,7 @@ export interface UniversalCatalogItem {
   costPriceMinor: number | null;
   trackStock: boolean;
   currentStock: number | null;
+  lowStockThreshold?: number | null;
   customAttributes: Record<string, string | number | boolean | null>;
   isActive: boolean;
   createdAt?: unknown;
@@ -129,6 +134,7 @@ export function validateCatalogItem(value: UniversalCatalogItem): DomainValidati
   if (value.kind === 'SERVICE' && value.trackStock) errors.push('Services cannot be stock-tracked.');
   if (value.kind === 'SERVICE' && value.currentStock !== null) errors.push('Services cannot have a stock balance.');
   if (value.kind === 'PRODUCT' && value.trackStock && (value.currentStock === null || !Number.isFinite(value.currentStock) || value.currentStock < 0)) errors.push('Stock-tracked products need a non-negative stock balance.');
+  if (value.kind === 'PRODUCT' && value.trackStock && value.lowStockThreshold !== undefined && value.lowStockThreshold !== null && (!Number.isFinite(value.lowStockThreshold) || value.lowStockThreshold < 0)) errors.push('Low-stock threshold must be a non-negative number.');
   if (!Array.isArray(value.memberUids) || !value.memberUids.includes(value.ownerUid)) errors.push('The owner must be included in item membership.');
   return { valid: errors.length === 0, errors };
 }

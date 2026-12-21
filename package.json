@@ -10,9 +10,11 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && eslint firestore.rules eslint.config.js",
-    "test": "tsx --test tests/universal_business_domain.test.ts tests/security_and_persistence.test.ts tests/recipe_costing.test.ts tests/financial_integrity.test.ts tests/payment_settlement.test.ts tests/firestore_rules_emulator.test.ts tests/firebase_environment.test.ts",
+    "test": "tsx --test tests/bank_statement_csv.test.ts tests/business_templates.test.ts tests/universal_business_domain.test.ts tests/security_and_persistence.test.ts tests/recipe_costing.test.ts tests/financial_integrity.test.ts tests/payment_settlement.test.ts tests/firestore_rules_emulator.test.ts tests/firebase_environment.test.ts",
     "test:vitest": "vitest run",
-    "test:rules": "tsx --test tests/firestore_rules_integration.test.ts"
+    "test:rules": "tsx --test tests/firestore_rules_integration.test.ts",
+    "test:worker": "node --test tests/cloudflare_worker.test.mjs",
+    "check:cloudflare-runtime": "node scripts/check-cloudflare-runtime.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -45,6 +47,7 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "@testing-library/dom": "^10.4.2"
+    "@testing-library/dom": "^10.4.2",
+    "@firebase/rules-unit-testing": "^6.0.0"
   }
 }

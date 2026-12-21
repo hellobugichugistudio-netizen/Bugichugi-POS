@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { LandingPage } from '../src/pages/public/LandingPage';
 import { PricingPage } from '../src/pages/public/PricingPage';
 import { SolutionsPage } from '../src/pages/public/SolutionsPage';
-import { RegisterBusinessPage } from '../src/pages/auth/AuthPages';
+import { RegisterBusinessPage } from '../src/pages/auth/AuthPages.firebase';
 import { AiIntelligencePage } from '../src/pages/public/AiIntelligencePage';
 import { SupportFaqPage } from '../src/pages/public/SupportFaqPage';
 import { NotFoundPage } from '../src/pages/public/NotFoundPage';
@@ -14,10 +14,33 @@ import { GuidedWalkthroughPage } from '../src/pages/public/GuidedWalkthroughPage
 import { FeaturesPage } from '../src/pages/public/FeaturesPage';
 import { ProductDemoPage } from '../src/pages/public/ProductDemoPage';
 import { LegalPage } from '../src/pages/public/LegalPage';
-import { LoginPage } from '../src/pages/auth/AuthPages';
+import { LoginPage } from '../src/pages/auth/AuthPages.firebase';
 import { DEFAULT_PLATFORM_SETTINGS, DEFAULT_SAAS_PRODUCTS, DEFAULT_SUBSCRIPTION_PLANS } from '../src/services/platformDefaults';
 
 const mockApiRequest = vi.fn();
+
+vi.mock('../src/context/AuthContext.firebase', () => ({
+  useAuth: () => ({
+    user: null,
+    firebaseUser: null,
+    workspaces: [],
+    isSuperAdmin: false,
+    workspaceError: null,
+    hasClaimedAdmin: true,
+    backendConnected: true,
+    isAuthLoading: false,
+    isAuthReady: true,
+    signInWithGoogle: vi.fn(async () => ({ user: null, isSuperAdmin: false, workspacesCount: 0, needsOnboarding: false })),
+    retryWorkspaceSync: vi.fn(async () => {}),
+    logout: vi.fn(async () => {}),
+    publicProducts: DEFAULT_SAAS_PRODUCTS,
+    publicPlans: DEFAULT_SUBSCRIPTION_PLANS,
+    platformSettings: DEFAULT_PLATFORM_SETTINGS,
+    theme: 'light',
+    toggleTheme: vi.fn(),
+  }),
+}));
+
 
 vi.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({
@@ -41,9 +64,10 @@ vi.mock('../src/context/AuthContext', () => ({
   }),
 }));
 
-vi.mock('../src/services/api', () => ({
-  apiRequest: (...args: unknown[]) => mockApiRequest(...args),
-}));
+vi.mock('../src/services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/services/api')>();
+  return { ...actual, apiRequest: (...args: unknown[]) => mockApiRequest(...args) };
+});
 
 describe('Public BUGICHUGI POS Website', () => {
   beforeEach(() => {
@@ -158,7 +182,7 @@ describe('Public BUGICHUGI POS Website', () => {
         <GuidedWalkthroughPage />
       </MemoryRouter>
     );
-    expect(screen.getByRole('link', { name: /Book a Free Demo/i })).toHaveAttribute('href', '/demo#book-demo');
+    expect(screen.getByRole('link', { name: /Book a Demo/i })).toHaveAttribute('href', '/demo#book-demo');
     wt.unmount();
 
     render(

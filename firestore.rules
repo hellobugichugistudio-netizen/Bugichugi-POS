@@ -1130,6 +1130,13 @@ service cloud.firestore {
           && incoming().id == orderId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
+          // Client-created orders must begin unpaid; only the trusted settlement function may record money.
+          && incoming().paidMinor == 0
+          && incoming().changeMinor == 0
+          && incoming().payments.size() == 0
+          && incoming().status == 'OPEN'
+          && incoming().paymentStatus == 'UNPAID'
+          && (!('loyaltyAwarded' in incoming()) || incoming().loyaltyAwarded == false)
           && !exists(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/idempotency/$(incoming().clientUuid))
           && (isAdmin() || isTenantCashierOrAbove(tenantId));
@@ -1142,21 +1149,18 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            (isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'status', 'kitchenStatus', 'stockReversed', 'updatedAt'])
+              && (incoming().status != 'PAID' || existing().status == 'PAID')) ||
             (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'invitedEmails', 'updatedAt'])) ||
             (
               !(existing().status in ['VOIDED', 'REFUNDED']) && (
                 // Kitchen Display Status Transition
                 (isTenantMember(tenantId) && isTenantWorkspaceActive(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['kitchenStatus', 'updatedAt'])) ||
-                // Settle Payment Transition (strictly blocked on VOIDED, REFUNDED, already PAID, or underpaid PAID transitions)
-                (isTenantCashierOrAbove(tenantId)
-                  && existing().status in ['OPEN', 'PARTIAL']
-                  && incoming().totalMinor == existing().totalMinor
-                  && incoming().paidMinor >= existing().paidMinor
-                  && (incoming().status != 'PAID' || incoming().paidMinor >= existing().totalMinor)
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'paidMinor', 'changeMinor', 'status', 'paymentStatus', 'loyaltyAwarded', 'updatedAt'])) ||
-                // Manager Refund / Void Transition
-                (isTenantManager(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt']))
+                // Manager Refund / Void Transition; managers cannot mark an unpaid order PAID.
+                (isTenantManager(tenantId)
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitchenStatus', 'stockReversed', 'updatedAt'])
+                  && (incoming().status in ['VOIDED', 'REFUNDED'] || incoming().status == existing().status))
               )
             )
           );
@@ -1175,18 +1179,16 @@ service cloud.firestore {
       match /paymentLedger/{ledgerId} {
         allow get: if isValidId(tenantId) && isValidId(ledgerId) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
         allow list: if isVerifiedUser() && (isBootstrappedOwnerEmail() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
-        allow create: if isValidId(tenantId) && isValidId(ledgerId) && isVerifiedUser()
-          && isValidPaymentLedger(incoming(), tenantId, ledgerId)
-          && (isAdmin() || isTenantCashierOrAbove(tenantId));
+        // Immutable ledger entries are written only by the trusted Cloud Function (Admin SDK).
+        allow create: if false;
         allow update, delete: if false;
       }
 
       match /settlementRequests/{settlementKey} {
         allow get: if isValidId(tenantId) && isValidId(settlementKey) && isVerifiedUser() && (isAdmin() || isTenantMember(tenantId));
         allow list: if false;
-        allow create: if isValidId(tenantId) && isValidId(settlementKey) && isVerifiedUser()
-          && isValidSettlementRequest(incoming(), tenantId, settlementKey)
-          && (isAdmin() || isTenantCashierOrAbove(tenantId));
+        // Idempotency records are created only inside the trusted settlement transaction.
+        allow create: if false;
         allow update, delete: if false;
       }
 

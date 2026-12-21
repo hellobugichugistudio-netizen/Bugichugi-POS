@@ -278,7 +278,7 @@ export function ProductShowcase() {
                 { label: 'Shift Sales (Sample)', value: formatBDT(6485000), sub: '48 paid tickets' },
                 { label: 'Average Ticket', value: formatBDT(135100), sub: 'Dine-In + Takeaway' },
                 { label: 'Recipe Cost Coverage', value: '96%', sub: 'Verified BOM snapshots' },
-                { label: 'Offline Queue', value: '0 Pending', sub: 'Firestore synchronized' },
+                { label: 'Offline Queue', value: '0 Pending', sub: 'Cloudflare D1 synchronized' },
               ].map((stat) => (
                 <div key={stat.label} className="p-4 rounded-md border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950">
                   <div className="font-sans text-xs text-neutral-500">{stat.label}</div>
@@ -407,7 +407,7 @@ export function ProductShowcase() {
               </thead>
               <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
                 {[
-                  { role: 'OWNER', access: 'Full workspace, financial reports, payment configuration, staff invites', rule: 'Firestore Tenant Owner' },
+                  { role: 'OWNER', access: 'Full workspace, financial reports, payment configuration, staff invites', rule: 'Cloudflare D1 Tenant Owner' },
                   { role: 'MANAGER', access: 'Counter, KDS, inventory, purchasing, staff scheduling', rule: 'Owner-protected boundary' },
                   { role: 'CASHIER', access: 'Counter billing, table assignment, receipt printing, due settlements', rule: 'Restricted from finance config' },
                   { role: 'KITCHEN_STAFF', access: 'Live Kitchen Display tickets & preparation status transitions', rule: 'Kitchen-scoped permissions' },

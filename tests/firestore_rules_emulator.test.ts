@@ -25,10 +25,11 @@ describe('Cloud Firestore Security Rules & Emulator Verification', () => {
   it('enforces paymentLedger client restrictions and immutable settlementRequests in firestore.rules', () => {
     assert.match(rulesText, /function isValidPaymentLedger\(data, tenantId, ledgerId\)/);
     assert.match(rulesText, /data\.verificationStatus in \['MANUAL_RECORDED', 'PENDING'\]/);
-    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow update, delete: if false;/);
-    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow update, delete: if false;/);
-    assert.match(rulesText, /existing\(\)\.status in \['OPEN', 'PARTIAL'\]/);
-    assert.match(rulesText, /incoming\(\)\.paidMinor >= existing\(\)\.paidMinor/);
+    assert.match(rulesText, /match \/paymentLedger\/\{ledgerId\}[\s\S]*allow create: if false;[\s\S]*allow update, delete: if false;/);
+    assert.match(rulesText, /match \/settlementRequests\/\{settlementKey\}[\s\S]*allow create: if false;[\s\S]*allow update, delete: if false;/);
+    assert.match(rulesText, /incoming\(\)\.paidMinor == 0/);
+    assert.match(rulesText, /incoming\(\)\.payments\.size\(\) == 0/);
+    assert.doesNotMatch(rulesText, /Settle Payment Transition/);
   });
 
   it('prevents non-admin escalation and cross-tenant reads in security rules structure', () => {
@@ -40,9 +41,9 @@ describe('Cloud Firestore Security Rules & Emulator Verification', () => {
   it(
     'runs live Firestore Rules Emulator integration checks when Java runtime is present',
     {
-      skip: hasJavaRuntime()
+      skip: hasJavaRuntime() && Boolean(process.env.FIRESTORE_EMULATOR_HOST)
         ? false
-        : 'BLOCKED / SKIPPED in container: Java runtime not installed for Firebase Firestore Emulator. Run via `firebase emulators:exec --only firestore` in CI/local with JDK 17+.',
+        : 'SKIPPED: start the Firestore Emulator with `firebase emulators:exec --only firestore` to run live authorization checks.',
     },
     async () => {
       const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;

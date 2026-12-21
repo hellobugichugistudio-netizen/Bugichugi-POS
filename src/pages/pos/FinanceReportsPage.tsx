@@ -1,14 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Printer, Plus, AlertCircle, CheckCircle2, X, AlertTriangle } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
 import { calculateFinancialReport } from '../../services/financialReports';
 import { bdtToMinor, formatBDT, minorToBdt } from '../../utils/money';
 import { HorizontalBreakdown } from '../../components/ui/Charts';
-import type { ExpenseRecord } from '../../types/domain';
+import type { ExpenseRecord, PosOrder } from '../../types/domain';
+import { BankStatementReconciliation } from '../../components/finance/BankStatementReconciliation';
+import { listUniversalCashAccounts, listUniversalCashClosings, listUniversalCashLedger, type UniversalCashAccount, type UniversalCashClosing, type UniversalCashLedgerEntry } from '../../services/universalBusiness';
 
 export function FinanceReportsPage() {
   const { tenant, orders, products, categories, ingredients, expenses, refreshData } = usePos();
+  const [reportOrders, setReportOrders] = useState<PosOrder[]>([]);
+  const [reportOrdersLoading, setReportOrdersLoading] = useState(true);
+  const [reportOrdersError, setReportOrdersError] = useState('');
+  const [cashAccounts, setCashAccounts] = useState<UniversalCashAccount[]>([]);
+  const [cashClosings, setCashClosings] = useState<UniversalCashClosing[]>([]);
+  const [cashLedger, setCashLedger] = useState<UniversalCashLedgerEntry[]>([]);
+  const [cashAuditLoading, setCashAuditLoading] = useState(false);
+  const [cashAuditError, setCashAuditError] = useState('');
+  const [cashAccountFilter, setCashAccountFilter] = useState('ALL');
+
   const [range, setRange] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('MONTH');
   const [search, setSearch] = useState('');
   const [expModal, setExpModal] = useState(false);
@@ -22,23 +34,132 @@ export function FinanceReportsPage() {
     notes: '',
   });
 
-  const now = new Date();
-  const cutoff =
-    range === 'TODAY'
+  const now = useMemo(() => new Date(), []);
+  const cutoff = useMemo(() => {
+    const now = new Date();
+    return range === 'TODAY'
       ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
       : range === 'WEEK'
         ? now.getTime() - 7 * 86400000
         : range === 'MONTH'
           ? now.getTime() - 30 * 86400000
           : 0;
+  }, [range]);
+
+  useEffect(() => {
+    let active = true;
+    const loadAllReportOrders = async () => {
+      setReportOrdersLoading(true);
+      setReportOrdersError('');
+      try {
+        const allOrders: PosOrder[] = [];
+        let cursor: string | null = null;
+        let pageCount = 0;
+        do {
+          const query = new URLSearchParams({ limit: '500', to: new Date().toISOString() });
+          if (cutoff > 0) query.set('from', new Date(cutoff).toISOString());
+          if (cursor) query.set('cursor', cursor);
+          const page = await apiRequest<{ orders: PosOrder[]; hasMore: boolean; nextCursor: string | null }>(`/pos/orders?${query.toString()}`);
+          allOrders.push(...page.orders);
+          cursor = page.hasMore ? page.nextCursor : null;
+          pageCount += 1;
+          if (cursor && pageCount >= 100) throw new Error('This report range contains more than 50,000 orders. Select a narrower date range.');
+          if (page.hasMore && !cursor) throw new Error('Order history pagination returned no continuation cursor.');
+        } while (cursor);
+        if (active) setReportOrders(allOrders);
+      } catch (error) {
+        if (active) {
+          setReportOrders([]);
+          setReportOrdersError(error instanceof Error ? error.message : 'Unable to load complete order history.');
+        }
+      } finally {
+        if (active) setReportOrdersLoading(false);
+      }
+    };
+    void loadAllReportOrders();
+    return () => { active = false; };
+  }, [cutoff, orders]);
+
+
+  useEffect(() => {
+    if (!tenant?.id) {
+      setCashAccounts([]);
+      setCashClosings([]);
+      setCashLedger([]);
+      return;
+    }
+    let active = true;
+    setCashAuditLoading(true);
+    setCashAuditError('');
+    Promise.all([
+      listUniversalCashAccounts(tenant.id),
+      listUniversalCashClosings(tenant.id),
+      listUniversalCashLedger(tenant.id),
+    ]).then(([accounts, closings, ledger]) => {
+      if (!active) return;
+      setCashAccounts(accounts);
+      setCashClosings(closings.sort((a, b) => b.businessDate.localeCompare(a.businessDate) || b.closedAt.localeCompare(a.closedAt)));
+      setCashLedger(ledger.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    }).catch((error) => {
+      if (active) setCashAuditError(error instanceof Error ? error.message : 'Cash reconciliation data could not be loaded.');
+    }).finally(() => {
+      if (active) setCashAuditLoading(false);
+    });
+    return () => { active = false; };
+  }, [tenant?.id, expenses.length, orders.length]);
+
+  const cashAudit = useMemo(() => {
+    const inRange = cashLedger.filter((entry) => {
+      const timestamp = Date.parse(entry.createdAt || '');
+      return Number.isFinite(timestamp) && timestamp >= cutoff && timestamp <= Date.now();
+    });
+    const accountRows = cashAccounts.map((account) => {
+      const entries = cashLedger.filter((entry) => entry.accountId === account.id);
+      const periodEntries = inRange.filter((entry) => entry.accountId === account.id);
+      const validEntries = entries.filter((entry) => entry.entryType !== 'OPENING_BALANCE' && Number.isSafeInteger(Number(entry.amountMinor)) && Number(entry.amountMinor) >= 0);
+      const allIn = validEntries.filter((entry) => entry.direction === 'IN').reduce((sum, entry) => sum + Number(entry.amountMinor), 0);
+      const allOut = validEntries.filter((entry) => entry.direction === 'OUT').reduce((sum, entry) => sum + Number(entry.amountMinor), 0);
+      const periodIn = periodEntries.filter((entry) => entry.direction === 'IN' && entry.entryType !== 'OPENING_BALANCE').reduce((sum, entry) => sum + Number(entry.amountMinor || 0), 0);
+      const periodOut = periodEntries.filter((entry) => entry.direction === 'OUT' && entry.entryType !== 'OPENING_BALANCE').reduce((sum, entry) => sum + Number(entry.amountMinor || 0), 0);
+      const latestClosing = cashClosings.find((closing) => closing.accountId === account.id);
+      const expectedBalanceMinor = Number(account.openingBalanceMinor || 0) + allIn - allOut;
+      return { account, entries, periodIn, periodOut, expectedBalanceMinor, latestClosing };
+    });
+    const unassigned = inRange.filter((entry) => !entry.accountId || !cashAccounts.some((account) => account.id === entry.accountId));
+    const invalid = inRange.filter((entry) => !Number.isSafeInteger(Number(entry.amountMinor)) || Number(entry.amountMinor) < 0 || !['IN', 'OUT'].includes(entry.direction));
+    return {
+      accountRows,
+      inRange,
+      unassigned,
+      invalid,
+      totalIn: inRange.filter((entry) => entry.direction === 'IN' && entry.entryType !== 'OPENING_BALANCE').reduce((sum, entry) => sum + Number(entry.amountMinor || 0), 0),
+      totalOut: inRange.filter((entry) => entry.direction === 'OUT' && entry.entryType !== 'OPENING_BALANCE').reduce((sum, entry) => sum + Number(entry.amountMinor || 0), 0),
+    };
+  }, [cashAccounts, cashClosings, cashLedger, cutoff]);
+
+  const handleExportCashLedgerCsv = () => {
+    const esc = (value: string) => '"' + value.replace(/"/g, '""') + '"';
+    const header = 'Date,Account,EntryType,Direction,AmountBDT,Method,Category,Reference,Description,SourceId\n';
+    const rows = cashAudit.inRange.map((entry) => {
+      const account = cashAccounts.find((item) => item.id === entry.accountId);
+      return [entry.createdAt, esc(account?.name || 'Unassigned'), entry.entryType, entry.direction, String(minorToBdt(entry.amountMinor)), entry.method, entry.category, esc(entry.reference || ''), esc(entry.description || ''), esc(entry.sourceId || '')].join(',');
+    }).join('\n');
+    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bugichugi-cash-reconciliation-${range.toLowerCase()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const report = useMemo(
     () =>
-      calculateFinancialReport(orders, expenses, ingredients, products, categories, {
+      calculateFinancialReport(reportOrders, expenses, ingredients, products, categories, {
         cutoffMs: cutoff,
         productSearch: search,
       }),
-    [orders, expenses, ingredients, products, categories, cutoff, search]
+    [reportOrders, expenses, ingredients, products, categories, cutoff, search]
   );
 
   const handleExportCsv = () => {
@@ -120,6 +241,8 @@ export function FinanceReportsPage() {
           <p className="text-xs text-neutral-500 mt-0.5">
             Distinguishes Gross Sales, Net Revenue (ex-VAT), Recipe Gross Profit Estimate, and Recorded Expenses.
           </p>
+          {reportOrdersLoading && <p className="text-[11px] text-neutral-500 mt-2">Loading complete order history from Cloudflare D1…</p>}
+          {reportOrdersError && <p role="alert" className="text-xs text-red-600 mt-2">{reportOrdersError}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -192,6 +315,73 @@ export function FinanceReportsPage() {
           </div>
         ))}
       </div>
+
+
+      {/* Cash / Bank / Mobile Wallet Reconciliation */}
+      <section className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-semibold text-base">Cash, Bank &amp; Mobile Wallet Reconciliation</h2>
+            <p className="text-xs text-neutral-500">Account-linked ledger movements and the latest recorded daily closing. Range: {range}.</p>
+          </div>
+          <div className="flex items-center gap-2 print:hidden">
+            <select value={cashAccountFilter} onChange={(event) => setCashAccountFilter(event.target.value)} className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
+              <option value="ALL">All accounts</option>
+              {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </select>
+            <button type="button" onClick={handleExportCashLedgerCsv} disabled={cashAudit.inRange.length === 0} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs disabled:opacity-40">
+              <Download className="w-3.5 h-3.5" /> Cash Ledger CSV
+            </button>
+          </div>
+        </div>
+        {cashAuditError && <p role="alert" className="text-xs text-red-600">{cashAuditError}</p>}
+        {cashAuditLoading ? <p className="py-5 text-center text-xs text-neutral-500">Loading account ledger and closing records…</p> : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] uppercase tracking-wide text-neutral-500">Ledger money in</div><div className="font-mono font-bold text-lg">{formatBDT(cashAudit.totalIn)}</div></div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] uppercase tracking-wide text-neutral-500">Ledger money out</div><div className="font-mono font-bold text-lg">{formatBDT(cashAudit.totalOut)}</div></div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] uppercase tracking-wide text-neutral-500">Ledger entries</div><div className="font-mono font-bold text-lg">{cashAudit.inRange.length}</div></div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3"><div className="text-[10px] uppercase tracking-wide text-neutral-500">Data exceptions</div><div className={`font-mono font-bold text-lg ${cashAudit.unassigned.length + cashAudit.invalid.length ? 'text-red-600' : 'text-emerald-600'}`}>{cashAudit.unassigned.length + cashAudit.invalid.length}</div></div>
+            </div>
+            {(cashAudit.unassigned.length > 0 || cashAudit.invalid.length > 0) && (
+              <div role="alert" className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
+                {cashAudit.unassigned.length} ledger entry/entries have no matching account; {cashAudit.invalid.length} entry/entries contain invalid amount or direction data. Review before treating these totals as reconciled.
+              </div>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-neutral-200 dark:border-neutral-800 text-neutral-500"><tr><th className="py-2 pr-3">Account</th><th className="py-2 pr-3">Type</th><th className="py-2 pr-3 text-right">Period In</th><th className="py-2 pr-3 text-right">Period Out</th><th className="py-2 pr-3 text-right">Current Ledger Balance</th><th className="py-2">Latest Closing</th></tr></thead>
+                <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                  {cashAudit.accountRows.filter((row) => cashAccountFilter === 'ALL' || row.account.id === cashAccountFilter).map(({ account, periodIn, periodOut, expectedBalanceMinor, latestClosing }) => (
+                    <tr key={account.id}>
+                      <td className="py-3 pr-3"><div className="font-semibold">{account.name}</div><div className="text-[10px] text-neutral-500">{account.isActive ? 'Active' : 'Inactive'}</div></td>
+                      <td className="py-3 pr-3 text-neutral-500">{account.accountType.replace('_', ' ')}</td>
+                      <td className="py-3 pr-3 text-right font-mono text-emerald-600">{formatBDT(periodIn)}</td>
+                      <td className="py-3 pr-3 text-right font-mono text-red-600">{formatBDT(periodOut)}</td>
+                      <td className="py-3 pr-3 text-right font-mono font-semibold">{formatBDT(expectedBalanceMinor)}</td>
+                      <td className="py-3">{latestClosing ? <><div className={`font-medium ${latestClosing.varianceMinor === 0 ? 'text-emerald-600' : 'text-amber-600'}`}>{latestClosing.varianceMinor === 0 ? 'Balanced' : `Variance ${formatBDT(latestClosing.varianceMinor)}`}</div><div className="text-[10px] text-neutral-500">{latestClosing.businessDate} · Counted {formatBDT(latestClosing.countedBalanceMinor)}</div></> : <span className="text-amber-600">No closing recorded</span>}</td>
+                    </tr>
+                  ))}
+                  {cashAudit.accountRows.filter((row) => cashAccountFilter === 'ALL' || row.account.id === cashAccountFilter).length === 0 && <tr><td colSpan={6} className="py-6 text-center text-neutral-500">No cash or bank accounts configured.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-neutral-200 dark:border-neutral-800 pt-3 space-y-2">
+              {tenant?.id && <BankStatementReconciliation tenantId={tenant.id} accounts={cashAccounts} ledger={cashLedger} accountFilter={cashAccountFilter} />}
+              <div className="text-xs font-semibold">Recent ledger activity</div>
+              <div className="max-h-72 overflow-auto divide-y divide-neutral-100 dark:divide-neutral-800">
+                {cashAudit.inRange.filter((entry) => cashAccountFilter === 'ALL' || entry.accountId === cashAccountFilter).slice(0, 30).map((entry) => (
+                  <div key={entry.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0"><div className="font-medium truncate">{entry.description || entry.category || entry.entryType}</div><div className="text-[10px] text-neutral-500">{new Date(entry.createdAt).toLocaleString()} · {entry.method} · {cashAccounts.find((account) => account.id === entry.accountId)?.name || 'Unassigned account'}</div></div>
+                    <div className={`font-mono font-semibold ${entry.direction === 'IN' ? 'text-emerald-600' : 'text-red-600'}`}>{entry.direction === 'IN' ? '+' : '-'}{formatBDT(entry.amountMinor)}</div>
+                  </div>
+                ))}
+                {cashAudit.inRange.filter((entry) => cashAccountFilter === 'ALL' || entry.accountId === cashAccountFilter).length === 0 && <p className="py-5 text-center text-xs text-neutral-500">No ledger activity in this date range.</p>}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
 
       {/* Historical COGS Completeness Banner */}
       {report.totalLineItems > 0 && !report.isVerifiedProfit && (

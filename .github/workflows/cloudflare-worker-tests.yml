@@ -1,0 +1,114 @@
+name: Cloudflare POS Worker Tests
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-clean-staging
+  pull_request:
+    branches:
+      - migration/cloudflare-clean-staging
+
+permissions:
+  contents: write
+
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compile the existing TypeScript recipe-costing engine for Workers
+        run: |
+          npx --yes esbuild@0.25.0 src/services/recipeCosting.ts \
+            --bundle --format=esm --platform=browser --target=es2022 \
+            --outfile=workers/api/src/recipeCosting.js
+          node --check workers/api/src/recipeCosting.js
+      - name: Commit generated Worker module
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add workers/api/src/recipeCosting.js
+          if git diff --cached --quiet; then
+            echo "Recipe costing module is already current."
+          else
+            git commit -m "build(worker): compile authoritative recipe costing engine"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Run Worker API and SQLite integration tests
+        run: node --test tests/cloudflare_worker.test.mjs
+
+  staging-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: worker-tests
+    env:
+      API_URL: https://bugichugi-pos-clean-staging-api.hello-bugichugistudio.workers.dev
+      PREVIEW_ORIGIN: https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev
+    steps:
+      - name: Check staging Worker health and D1 binding
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail "$API_URL/health")"
+          echo "$response" | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const data = JSON.parse(input);
+              if (data.ok !== true || data.database !== "d1") process.exit(1);
+              console.log("Worker health and D1 binding: PASS");
+            });
+          '
+      - name: Verify same-origin Pages API proxy
+        run: |
+          set -euo pipefail
+          status="000"
+          for attempt in $(seq 1 12); do
+            status="$(curl --silent --show-error -o /tmp/preview-health.json -w "%{http_code}" "$PREVIEW_ORIGIN/api/health" || true)"
+            if [ "$status" = "200" ]; then break; fi
+            sleep 5
+          done
+          test "$status" = "200"
+          cat /tmp/preview-health.json | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const data = JSON.parse(input);
+              if (data.ok !== true || data.database !== "d1") process.exit(1);
+              console.log("Pages same-origin API proxy: PASS");
+            });
+          '
+      - name: Verify unauthenticated access is rejected
+        run: |
+          set -euo pipefail
+          for endpoint in /api/auth/me /api/pos/bootstrap /api/pos/kitchen/orders /api/pos/orders /api/sync; do
+            status="$(curl --silent --show-error -o /tmp/response.json -w "%{http_code}" "$API_URL$endpoint")"
+            test "$status" = "401"
+            echo "$endpoint unauthenticated: HTTP $status"
+          done
+      - name: Verify payment settlement requires authentication
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error -o /tmp/payment.json -w "%{http_code}" \
+            -H "Content-Type: application/json" -X POST "$API_URL/api/payments/settle" --data '{}')"
+          test "$status" = "401"
+          echo "Payment settlement unauthenticated: HTTP $status"
+      - name: Verify public registration remains disabled
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error -o /tmp/register.json -w "%{http_code}" \
+            -H "Content-Type: application/json" -X POST "$API_URL/api/auth/register" \
+            --data '{"email":"smoke-test@example.invalid","password":"NotARealPassword2026!","displayName":"Smoke Test","businessName":"Smoke Test Workspace"}')"
+          test "$status" = "403"
+          echo "Public registration remains disabled: HTTP $status"
+      - name: Verify preview CORS origin
+        run: |
+          set -euo pipefail
+          headers="$(curl --silent --show-error -D - -o /dev/null -X OPTIONS "$API_URL/api/auth/login" \
+            -H "Origin: $PREVIEW_ORIGIN" -H "Access-Control-Request-Method: POST")"
+          echo "$headers" | grep -iF "access-control-allow-origin: $PREVIEW_ORIGIN"
+          echo "Preview CORS: PASS"

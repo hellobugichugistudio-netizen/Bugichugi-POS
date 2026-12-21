@@ -203,7 +203,7 @@ describe('POS Printing, Offline Sync, Payment Honesty & Admin Recovery QA', () =
 
     render(<OfflineSyncPage />);
 
-    expect(screen.getByText(/Cloud Firestore is currently unreachable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cloudflare D1 is currently unreachable/i)).toBeInTheDocument();
     expect(screen.getByText(/Cached menu & recipe snapshot is \d+ hours old/i)).toBeInTheDocument();
     expect(screen.getByText('Simulated transient network timeout')).toBeInTheDocument();
 

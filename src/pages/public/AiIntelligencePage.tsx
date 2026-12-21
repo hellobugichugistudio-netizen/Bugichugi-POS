@@ -71,7 +71,7 @@ export function AiIntelligencePage() {
                 Historical Recipe Cost Snapshots at Every Order
               </h2>
               <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                Each sold item preserves its ingredient unit conversions, currency, recipe version, and completeness score cleanly inside Cloud Firestore—so future AI profit models never hallucinate margins from stale prices.
+                Each sold item preserves its ingredient unit conversions, currency, recipe version, and completeness score cleanly inside Cloudflare D1—so future AI profit models never hallucinate margins from stale prices.
               </p>
             </div>
             <Link

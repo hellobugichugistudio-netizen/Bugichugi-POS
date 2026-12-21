@@ -21,6 +21,7 @@ import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
 import { bdtToMinor, calculateOrderTotals, formatBDT } from '../../utils/money';
 import { ReceiptModal } from '../../components/ui/ReceiptModal';
+import { listUniversalCashAccounts, listUniversalRefunds, type UniversalCashAccount, type UniversalRefundRecord } from '../../services/universalBusiness';
 import type { MenuProduct, OrderStatus, OrderType, PaymentMethod, PosOrder } from '../../types/domain';
 
 interface CartLine {
@@ -126,8 +127,8 @@ export function PosCounterPage() {
   };
 
   // Payments (Split Payment support)
-  const [payments, setPayments] = useState<Array<{ method: PaymentMethod; amountBdt: string; reference: string }>>([
-    { method: 'CASH', amountBdt: '', reference: '' },
+  const [payments, setPayments] = useState<Array<{ method: PaymentMethod; amountBdt: string; reference: string; accountId: string }>>([
+    { method: 'CASH', amountBdt: '', reference: '', accountId: '' },
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -144,6 +145,17 @@ export function PosCounterPage() {
   const [refundAction, setRefundAction] = useState<'REFUNDED' | 'VOIDED'>('REFUNDED');
   const [reverseStock, setReverseStock] = useState<boolean>(true);
   const [refundReason, setRefundReason] = useState<string>('');
+  const [refundAmountBdt, setRefundAmountBdt] = useState('');
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH');
+  const [refundAccountId, setRefundAccountId] = useState('');
+  const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
+  const [refundReturnQuantities, setRefundReturnQuantities] = useState<Record<string, string>>({});
+  const [refundRecords, setRefundRecords] = useState<UniversalRefundRecord[]>([]);
+  const [refundRecordsLoading, setRefundRecordsLoading] = useState(false);
+  const [refundRecordsError, setRefundRecordsError] = useState('');
+  const [refundHistorySearch, setRefundHistorySearch] = useState('');
+  const [refundAccountFilter, setRefundAccountFilter] = useState('ALL');
+
   const [refundSubmitting, setRefundSubmitting] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
@@ -152,14 +164,64 @@ export function PosCounterPage() {
   // Open Order settlement modal (for Delivery COD, Takeaway, or unseated Open tabs)
   const [settleTarget, setSettleTarget] = useState<PosOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('CASH');
+  const [cashAccounts, setCashAccounts] = useState<UniversalCashAccount[]>([]);
+  const [settleAccountId, setSettleAccountId] = useState('');
+  const [cashAccountsLoading, setCashAccountsLoading] = useState(false);
   const [settleAmountBdt, setSettleAmountBdt] = useState<string>('');
   const [settleReference, setSettleReference] = useState<string>('');
   const [settleIdempotencyKey, setSettleIdempotencyKey] = useState<string>('');
   const [settleSubmitting, setSettleSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!tenant?.id) { setCashAccounts([]); return; }
+    let active = true;
+    setCashAccountsLoading(true);
+    void listUniversalCashAccounts(tenant.id)
+      .then((accounts) => { if (active) setCashAccounts(accounts.filter((account) => account.isActive)); })
+      .catch(() => { if (active) setCashAccounts([]); })
+      .finally(() => { if (active) setCashAccountsLoading(false); });
+    return () => { active = false; };
+  }, [tenant?.id]);
+
+
+  useEffect(() => {
+    if (!tenant?.id) { setRefundRecords([]); return; }
+    let active = true;
+    setRefundRecordsLoading(true);
+    setRefundRecordsError('');
+    void listUniversalRefunds(tenant.id)
+      .then((records) => { if (active) setRefundRecords(records.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); })
+      .catch((error) => { if (active) setRefundRecordsError(error instanceof Error ? error.message : 'Refund history could not be loaded.'); })
+      .finally(() => { if (active) setRefundRecordsLoading(false); });
+    return () => { active = false; };
+  }, [tenant?.id, viewTab, orders.length]);
+
+  const accountTypeForMethod = (method: PaymentMethod): UniversalCashAccount['accountType'] =>
+    method === 'CASH' ? 'CASH' : method === 'BKASH' || method === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
+
+  const eligibleSettlementAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(settleMethod));
+  const eligibleRefundAccounts = cashAccounts.filter((account) => account.accountType === accountTypeForMethod(refundMethod));
+  const refundStockLines = refundTarget ? refundTarget.items.reduce<Array<{ productId: string; name: string; quantity: number }>>((lines, item) => {
+    const product = products.find((candidate) => candidate.id === item.productId);
+    if (!product?.sourceUniversalCatalog || product.universalKind !== 'PRODUCT' || product.trackStock !== true) return lines;
+    const existing = lines.find((line) => line.productId === item.productId);
+    if (existing) existing.quantity += item.quantity;
+    else lines.push({ productId: item.productId, name: item.productName, quantity: item.quantity });
+    return lines;
+  }, []) : [];
+  const remainingRefundableMinor = Math.max(0, refundTarget ? refundTarget.paidMinor - (refundTarget.refundedMinor || 0) : 0);
+
+  useEffect(() => {
+    if (cashAccounts.length === 0) return;
+    setPayments((previous) => previous.map((payment) => payment.accountId && cashAccounts.some((account) => account.id === payment.accountId && account.accountType === accountTypeForMethod(payment.method))
+      ? payment
+      : { ...payment, accountId: cashAccounts.find((account) => account.accountType === accountTypeForMethod(payment.method))?.id || '' }));
+  }, [cashAccounts]);
+
   const openSettleModal = (order: PosOrder) => {
     const dueMinor = Math.max(0, order.totalMinor - order.paidMinor);
     setSettleMethod('CASH');
+    setSettleAccountId(cashAccounts.find((account) => account.accountType === 'CASH')?.id || '');
     setSettleAmountBdt(dueMinor > 0 ? String(Number((dueMinor / 100).toFixed(2))) : '');
     setSettleReference('');
     setSettleIdempotencyKey(`stl_${order.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`);
@@ -337,7 +399,7 @@ export function PosCounterPage() {
     setCart([]);
     setBillDiscountInput('0');
     setOrderNotes('');
-    setPayments([{ method: 'CASH', amountBdt: '', reference: '' }]);
+    setPayments([{ method: 'CASH', amountBdt: '', reference: '', accountId: cashAccounts.find((account) => account.accountType === 'CASH')?.id || '' }]);
     setFeedback({ type: 'success', text: `Parked order "${label}" locally. Resume anytime from the parked bar.` });
   };
 
@@ -402,6 +464,7 @@ export function PosCounterPage() {
             method: p.method,
             amountMinor: bdtToMinor(Number(p.amountBdt) || 0),
             reference: p.reference.trim() || `${refPrefix}-${p.method}`,
+            accountId: p.accountId,
           }))
           .filter((p) => p.amountMinor > 0);
 
@@ -411,7 +474,13 @@ export function PosCounterPage() {
         method: payments[0]?.method || 'CASH',
         amountMinor: totals.totalMinor,
         reference: `${refPrefix}-${payments[0]?.method || 'CASH'}`,
+        accountId: payments[0]?.accountId || '',
       });
+    }
+
+    if (!holdOpen && parsedPayments.some((payment) => !payment.accountId || !cashAccounts.some((account) => account.id === payment.accountId && account.accountType === accountTypeForMethod(payment.method)))) {
+      setFeedback({ type: 'error', text: 'Create or select an active matching Cash, Bank or Mobile Wallet account for every payment line.' });
+      return;
     }
 
     const totalPaying = parsedPayments.reduce((acc, p) => acc + p.amountMinor, 0);
@@ -459,7 +528,7 @@ export function PosCounterPage() {
       setCart([]);
       setBillDiscountInput('0');
       setOrderNotes('');
-      setPayments([{ method: 'CASH', amountBdt: '', reference: '' }]);
+      setPayments([{ method: 'CASH', amountBdt: '', reference: '', accountId: cashAccounts.find((account) => account.accountType === 'CASH')?.id || '' }]);
       setActiveTableForPos(null);
       setReceiptMode('RECEIPT');
       setReceiptOrder(order);
@@ -478,18 +547,41 @@ export function PosCounterPage() {
     if (!refundTarget || refundSubmitting) return;
     setRefundSubmitting(true);
     try {
-      await apiRequest(`/pos/orders/${refundTarget.id}/refund-void`, {
-        method: 'POST',
-        body: JSON.stringify({
-          action: refundAction,
-          reverseStock,
-          reason: refundReason,
-        }),
-      });
-      setFeedback({ type: 'success', text: `Order ${refundTarget.orderNumber} marked ${refundAction}.` });
+      if (refundAction === 'REFUNDED') {
+        const amountMinor = bdtToMinor(Number(refundAmountBdt) || 0);
+        const refundableMinor = Math.max(0, refundTarget.paidMinor - (refundTarget.refundedMinor || 0));
+        if (amountMinor <= 0 || amountMinor > refundableMinor) {
+          setFeedback({ type: 'error', text: `Refund must be greater than zero and no more than collected amount (${formatBDT(refundableMinor)}).` });
+          return;
+        }
+        if (!refundAccountId || !eligibleRefundAccounts.some((account) => account.id === refundAccountId)) {
+          setFeedback({ type: 'error', text: 'Select an active Cash/Bank/Wallet account matching the refund method.' });
+          return;
+        }
+        if (!refundIdempotencyKey) throw new Error('Refund reference is missing. Close and reopen the refund dialog.');
+        await apiRequest(`/pos/orders/${refundTarget.id}/refunds`, {
+          method: 'POST',
+          body: JSON.stringify({
+            amountMinor,
+            method: refundMethod,
+            accountId: refundAccountId,
+            idempotencyKey: refundIdempotencyKey,
+            reason: refundReason,
+            returnedItems: refundStockLines.map((line) => ({ productId: line.productId, quantity: Number(refundReturnQuantities[line.productId] || 0) })).filter((line) => line.quantity > 0),
+          }),
+        });
+        setFeedback({ type: 'success', text: `Refund of ${formatBDT(amountMinor)} recorded for ${refundTarget.orderNumber}.` });
+      } else {
+        await apiRequest(`/pos/orders/${refundTarget.id}/refund-void`, {
+          method: 'POST',
+          body: JSON.stringify({ action: refundAction, reverseStock, reason: refundReason }),
+        });
+        setFeedback({ type: 'success', text: `Order ${refundTarget.orderNumber} marked VOIDED.` });
+      }
       setRefundTarget(null);
       setRefundReason('');
       await refreshData();
+      if (tenant?.id) setRefundRecords((await listUniversalRefunds(tenant.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     } catch (err) {
       setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Refund/Void failed.' });
     } finally {
@@ -514,6 +606,11 @@ export function PosCounterPage() {
       return;
     }
 
+    if (!settleAccountId || !eligibleSettlementAccounts.some((account) => account.id === settleAccountId)) {
+      setFeedback({ type: 'error', text: 'Select an active account matching the payment method before settling.' });
+      return;
+    }
+
     setSettleSubmitting(true);
     try {
       const refValue = settleReference.trim() || `MANUAL-SETTLE-${settleMethod}`;
@@ -524,11 +621,12 @@ export function PosCounterPage() {
             method: settleMethod,
             amountMinor,
             reference: refValue,
+            accountId: settleAccountId,
           },
         ],
         settleIdempotencyKey
       );
-      const syncLabel = res.syncState === 'SYNCED' ? 'Synced to Cloud Firestore' : 'Queued Offline in IndexedDB';
+      const syncLabel = res.syncState === 'SYNCED' ? 'Synced to Cloudflare D1' : 'Queued Offline in IndexedDB';
       setFeedback({
         type: 'success',
         text: `Order ${settleTarget.orderNumber} recorded ${formatBDT(amountMinor)} via ${settleMethod} (${res.paymentStatus.replace('_', ' ')} · ${syncLabel}).`,
@@ -718,10 +816,12 @@ export function PosCounterPage() {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[11px] text-neutral-500 font-mono">
                         <span>{prod.sku}</span>
-                        <span>{prod.isAvailable ? 'Available' : 'Out of Stock'}</span>
+                        <span>{prod.trackStock ? (prod.isAvailable ? `In stock · ${Number(prod.currentStock || 0)} ${prod.unit || 'units'}` : 'Out of stock') : prod.isAvailable ? 'Available' : 'Unavailable'}</span>
                       </div>
                       <h3 className="font-display font-semibold text-sm leading-snug">{prod.name}</h3>
+                      {prod.sourceUniversalCatalog && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">{prod.universalKind === 'SERVICE' ? 'Service' : 'Universal catalog'}</span>}
                       <p className="text-xs text-neutral-500 line-clamp-2">{prod.description}</p>
+                      {prod.trackStock && <p className="text-[11px] text-emerald-700 dark:text-emerald-400">Stock is deducted automatically when this product is sold. Current balance: {Number(prod.currentStock || 0)} {prod.unit || 'units'}.</p>}
                       {(prod.variations.length > 0 || prod.addons.length > 0) && (
                         <div className="text-[11px] text-neutral-500">
                           {prod.variations.length > 0 ? `${prod.variations.length} sizes` : ''}
@@ -863,13 +963,16 @@ export function PosCounterPage() {
                 <div className="text-center py-6 text-xs text-neutral-500">Cart is empty. Select menu items to start an order.</div>
               ) : (
                 cart.map((line) => {
-                  const lineTotal = (line.unitPriceMinor + line.addonTotalMinor) * line.quantity - line.itemDiscountMinor;
+                  const lineTotal = Math.round((line.unitPriceMinor + line.addonTotalMinor) * line.quantity) - line.itemDiscountMinor;
+                  const fractionalQuantity = line.product.sourceUniversalCatalog === true;
+                  const quantityStep = fractionalQuantity ? 0.1 : 1;
                   return (
                     <div key={line.lineId} className="flex items-start justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold truncate">{line.product.name}</div>
                         <div className="text-[11px] text-neutral-500">
                           {line.variationName}
+                          {line.product.unit ? ` · per ${line.product.unit}` : ''}
                           {line.addonNames.length > 0 ? ` · +${line.addonNames.join(', ')}` : ''}
                         </div>
                         {line.notes && <div className="text-[11px] text-violet-600 dark:text-violet-400">Note: {line.notes}</div>}
@@ -891,7 +994,7 @@ export function PosCounterPage() {
                           onClick={() =>
                             setCart((prev) =>
                               prev
-                                .map((c) => (c.lineId === line.lineId ? { ...c, quantity: c.quantity - 1 } : c))
+                                .map((c) => (c.lineId === line.lineId ? { ...c, quantity: Number((c.quantity - quantityStep).toFixed(6)) } : c))
                                 .filter((c) => c.quantity > 0)
                             )
                           }
@@ -899,11 +1002,15 @@ export function PosCounterPage() {
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="font-mono w-5 text-center tabular-nums">{line.quantity}</span>
+                        {fractionalQuantity ? (
+                          <input aria-label={`Quantity of ${line.product.name}`} type="number" min={0.001} max={10000} step={0.001} value={line.quantity}
+                            onChange={(event) => { const value=event.target.value; if (value==='') return; const parsed=Number(value); if (Number.isFinite(parsed)&&parsed>0&&parsed<=10000&&Number(parsed.toFixed(6))===parsed) setCart((prev)=>prev.map((c)=>(c.lineId===line.lineId?{...c,quantity:parsed}:c))); }}
+                            className="w-16 rounded border border-neutral-200 dark:border-neutral-700 bg-transparent px-1 py-1 text-center font-mono tabular-nums" />
+                        ) : <span className="font-mono w-5 text-center tabular-nums">{line.quantity}</span>}
                         <button
                           type="button"
                           onClick={() =>
-                            setCart((prev) => prev.map((c) => (c.lineId === line.lineId ? { ...c, quantity: c.quantity + 1 } : c)))
+                            setCart((prev) => prev.map((c) => (c.lineId === line.lineId ? { ...c, quantity: Number((c.quantity + quantityStep).toFixed(6)) } : c)))
                           }
                           className="p-1 rounded border border-neutral-200 dark:border-neutral-700"
                         >
@@ -995,7 +1102,7 @@ export function PosCounterPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setPayments((p) => [...p, { method: 'BKASH', amountBdt: '', reference: '' }])}
+                  onClick={() => setPayments((p) => [...p, { method: 'BKASH', amountBdt: '', reference: '', accountId: cashAccounts.find((account) => account.accountType === 'MOBILE_WALLET')?.id || '' }])}
                   className="text-[11px] text-violet-700 dark:text-violet-400 font-medium hover:underline"
                 >
                   + Split Payment
@@ -1006,7 +1113,7 @@ export function PosCounterPage() {
                   <select
                     value={pay.method}
                     onChange={(e) =>
-                      setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, method: e.target.value as PaymentMethod } : x)))
+                      setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, method: e.target.value as PaymentMethod, accountId: cashAccounts.find((account) => account.accountType === accountTypeForMethod(e.target.value as PaymentMethod))?.id || '' } : x)))
                     }
                     className="col-span-5 px-2 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs"
                   >
@@ -1015,6 +1122,15 @@ export function PosCounterPage() {
                     <option value="NAGAD">Nagad (Manual)</option>
                     <option value="CARD">Card (Manual)</option>
                     <option value="BANK_TRANSFER">Bank Transfer</option>
+                  </select>
+                  <select
+                    aria-label={`Deposit account for payment line ${idx + 1}`}
+                    value={pay.accountId}
+                    onChange={(e) => setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, accountId: e.target.value } : x)))}
+                    className="col-span-12 px-2 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs"
+                  >
+                    <option value="">Select matching account</option>
+                    {cashAccounts.filter((account) => account.accountType === accountTypeForMethod(pay.method)).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                   </select>
                   <input
                     type="number"
@@ -1094,7 +1210,70 @@ export function PosCounterPage() {
       ) : (
         /* Order History Tab */
         <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
-          <div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
+          
+          <section className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display font-bold text-sm">Refund History & Return Register</h2>
+                <p className="text-[11px] text-neutral-500 mt-1">Financial refunds, refund accounts and approved returned stock from this workspace.</p>
+              </div>
+              <span className="text-xs text-neutral-500">{refundRecords.length} refund records</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3">
+                <div className="text-[10px] uppercase tracking-wide text-neutral-500">Total refunded</div>
+                <div className="text-lg font-bold font-mono tabular-nums">{formatBDT(refundRecords.reduce((sum, item) => sum + Number(item.amountMinor || 0), 0))}</div>
+              </div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3">
+                <div className="text-[10px] uppercase tracking-wide text-neutral-500">Refund transactions</div>
+                <div className="text-lg font-bold font-mono tabular-nums">{refundRecords.length}</div>
+              </div>
+              <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800/60 p-3">
+                <div className="text-[10px] uppercase tracking-wide text-neutral-500">Returned stock units</div>
+                <div className="text-lg font-bold font-mono tabular-nums">{refundRecords.reduce((sum, item) => sum + (item.returnedItems || []).reduce((lineSum, line) => lineSum + Number(line.quantity || 0), 0), 0).toLocaleString()}</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_220px] gap-2">
+              <input value={refundHistorySearch} onChange={(event) => setRefundHistorySearch(event.target.value)} placeholder="Search order, reason, reference or staff..." className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs" />
+              <select value={refundAccountFilter} onChange={(event) => setRefundAccountFilter(event.target.value)} aria-label="Filter refunds by account" className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-transparent text-xs">
+                <option value="ALL">All refund accounts</option>
+                {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+            </div>
+            {refundRecordsError && <p className="text-xs text-red-600">{refundRecordsError}</p>}
+            {refundRecordsLoading ? <p className="py-5 text-center text-xs text-neutral-500">Loading refund history...</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-neutral-500 border-b border-neutral-200 dark:border-neutral-800">
+                    <tr><th className="py-2 pr-3">Date</th><th className="py-2 pr-3">Order</th><th className="py-2 pr-3">Refund method / account</th><th className="py-2 pr-3">Returned items</th><th className="py-2 pr-3 text-right">Amount</th><th className="py-2">Recorded by</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                    {refundRecords.filter((item) => refundAccountFilter === 'ALL' || item.accountId === refundAccountFilter).filter((item) => !refundHistorySearch.trim() || [item.orderNumber, item.orderId, item.reason, item.reference, item.createdBy].some((value) => String(value || '').toLowerCase().includes(refundHistorySearch.trim().toLowerCase()))).map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2.5 pr-3 whitespace-nowrap text-neutral-500">{new Date(item.createdAt).toLocaleString()}</td>
+                        <td className="py-2.5 pr-3 font-mono font-semibold">{item.orderNumber || item.orderId}</td>
+                        <td className="py-2.5 pr-3"><div className="font-medium">{item.method}</div><div className="text-[10px] text-neutral-500">{cashAccounts.find((account) => account.id === item.accountId)?.name || 'Account unavailable'}</div></td>
+                        <td className="py-2.5 pr-3">{(item.returnedItems || []).length ? item.returnedItems.map((line) => `${line.quantity} × ${products.find((product) => product.id === line.productId)?.name || line.productId}`).join(', ') : <span className="text-neutral-400">No stock returned</span>}</td>
+                        <td className="py-2.5 text-right font-mono font-semibold">{formatBDT(item.amountMinor)}</td>
+                        <td className="py-2.5 text-neutral-500">{item.createdBy || '—'}</td>
+                      </tr>
+                    ))}
+                    {!refundRecordsLoading && refundRecords.filter((item) => refundAccountFilter === 'ALL' || item.accountId === refundAccountFilter).filter((item) => !refundHistorySearch.trim() || [item.orderNumber, item.orderId, item.reason, item.reference, item.createdBy].some((value) => String(value || '').toLowerCase().includes(refundHistorySearch.trim().toLowerCase()))).length === 0 && <tr><td colSpan={6} className="py-6 text-center text-neutral-500">No refund records match this filter.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="border-t border-neutral-200 dark:border-neutral-800 pt-3">
+              <div className="text-xs font-semibold mb-2">Refund totals by account</div>
+              <div className="flex flex-wrap gap-2">
+                {cashAccounts.map((account) => {
+                  const total = refundRecords.filter((item) => item.accountId === account.id).reduce((sum, item) => sum + Number(item.amountMinor || 0), 0);
+                  return total > 0 ? <span key={account.id} className="px-2.5 py-1.5 rounded-lg bg-neutral-50 dark:bg-neutral-800 text-xs">{account.name}: <strong className="font-mono">{formatBDT(total)}</strong></span> : null;
+                })}
+              </div>
+            </div>
+          </section>
+<div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
               placeholder="Filter by order number, guest, or table..."
@@ -1212,7 +1391,15 @@ export function PosCounterPage() {
                         {canRefundVoid && o.status !== 'REFUNDED' && o.status !== 'VOIDED' && o.syncState === 'SYNCED' && (
                           <button
                             type="button"
-                            onClick={() => setRefundTarget(o)}
+                            onClick={() => {
+                              setRefundAction('REFUNDED');
+                              setRefundAmountBdt(String((Math.max(0, o.paidMinor - (o.refundedMinor || 0)) / 100).toFixed(2)));
+                              setRefundReturnQuantities({});
+                              setRefundMethod('CASH');
+                              setRefundAccountId(cashAccounts.find((account) => account.accountType === 'CASH')?.id || '');
+                              setRefundIdempotencyKey(`rfd_${o.clientUuid.slice(0, 8)}_${Date.now().toString(36)}`);
+                              setRefundTarget(o);
+                            }}
                             className="inline-flex items-center gap-1 text-red-600 hover:underline"
                           >
                             <RotateCcw className="w-3.5 h-3.5" /> Refund/Void
@@ -1349,10 +1536,54 @@ export function PosCounterPage() {
                 </button>
               ))}
             </div>
+            {refundAction === 'REFUNDED' && (
+              <div className="space-y-3 rounded-lg border border-neutral-200 dark:border-neutral-800 p-3">
+                <div className="text-xs text-neutral-500">Collected: <strong className="text-neutral-900 dark:text-white">{formatBDT(refundTarget.paidMinor)}</strong> · Previously refunded: <strong>{formatBDT(refundTarget.refundedMinor || 0)}</strong> · Remaining: <strong>{formatBDT(remainingRefundableMinor)}</strong></div>
+                <div>
+                  <label className="text-xs font-medium text-neutral-500">Refund Amount (BDT)</label>
+                  <input type="number" min="0.01" step="0.01" max={(remainingRefundableMinor / 100).toFixed(2)} value={refundAmountBdt} onChange={(e) => setRefundAmountBdt(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-medium text-neutral-500">Refund Method</label>
+                    <select value={refundMethod} onChange={(e) => {
+                      const method = e.target.value as PaymentMethod;
+                      setRefundMethod(method);
+                      setRefundAccountId(cashAccounts.find((account) => account.accountType === accountTypeForMethod(method))?.id || '');
+                    }} className="w-full mt-1 px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs">
+                      {(['CASH', 'BKASH', 'NAGAD', 'CARD', 'BANK_TRANSFER'] as PaymentMethod[]).map((method) => <option key={method} value={method}>{method.replace('_', ' ')}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-neutral-500">Refund From Account</label>
+                    <select value={refundAccountId} onChange={(e) => setRefundAccountId(e.target.value)} disabled={cashAccountsLoading || eligibleRefundAccounts.length === 0} className="w-full mt-1 px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs">
+                      <option value="">Select account</option>
+                      {eligibleRefundAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+                {eligibleRefundAccounts.length === 0 && <p className="text-xs text-red-600">No active account matches this refund method. Add an account before refunding.</p>}
+                {refundStockLines.length > 0 && (
+                  <div className="space-y-2 border-t border-neutral-200 dark:border-neutral-800 pt-3">
+                    <div className="text-xs font-semibold">Returned Stock (optional)</div>
+                    <p className="text-[11px] text-neutral-500">Enter only the quantities physically received back and approved for resale. Leave zero for damaged, consumed or unreturned items.</p>
+                    {refundStockLines.map((line) => (
+                      <div key={line.productId} className="grid grid-cols-[1fr_100px] items-center gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate">{line.name}</div>
+                          <div className="text-[11px] text-neutral-500">Sold: {line.quantity}</div>
+                        </div>
+                        <input type="number" min="0" max={line.quantity} step="0.000001" value={refundReturnQuantities[line.productId] || ''} onChange={(e) => setRefundReturnQuantities((current) => ({ ...current, [line.productId]: e.target.value }))} placeholder="Qty back" className="w-full px-2 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <label className="flex items-start gap-2.5 text-xs p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 cursor-pointer">
-              <input type="checkbox" checked={reverseStock} onChange={(e) => setReverseStock(e.target.checked)} className="mt-0.5" />
+              <input type="checkbox" checked={reverseStock} onChange={(e) => setReverseStock(e.target.checked)} className="mt-0.5" disabled={refundAction === 'REFUNDED'} />
               <span>
-                <strong>Reverse Inventory Stock?</strong> Check if food was not yet prepared and ingredients should return to stock. Uncheck if wasted.
+                <strong>Reverse Inventory Stock?</strong> Applies to voids. Refund stock returns are handled separately after returned-item inspection.
               </span>
             </label>
             <input
@@ -1405,7 +1636,12 @@ export function PosCounterPage() {
                 <label className="text-xs font-medium text-neutral-500">Payment Method</label>
                 <select
                   value={settleMethod}
-                  onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
+                  onChange={(e) => {
+                    const nextMethod = e.target.value as PaymentMethod;
+                    setSettleMethod(nextMethod);
+                    const nextType = nextMethod === 'CASH' ? 'CASH' : nextMethod === 'BKASH' || nextMethod === 'NAGAD' ? 'MOBILE_WALLET' : 'BANK';
+                    setSettleAccountId(cashAccounts.find((account) => account.accountType === nextType)?.id || '');
+                  }}
                   className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
                 >
                   <option value="CASH">Cash</option>
@@ -1426,6 +1662,19 @@ export function PosCounterPage() {
                   className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-xs font-mono"
                 />
               </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-neutral-500">Deposit to Account</label>
+              <select
+                value={settleAccountId}
+                onChange={(e) => setSettleAccountId(e.target.value)}
+                disabled={cashAccountsLoading}
+                className="w-full mt-1 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+              >
+                <option value="">{cashAccountsLoading ? 'Loading accounts…' : eligibleSettlementAccounts.length ? 'Select account' : 'No matching account — create one in Business & Cashbook'}</option>
+                {eligibleSettlementAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+              <p className="mt-1 text-[10px] text-neutral-500">Cash → Cash account · bKash/Nagad → Mobile Wallet · Card/Bank Transfer → Bank account.</p>
             </div>
             <div>
               <label className="text-xs font-medium text-neutral-500">Transaction / Receipt Reference (Optional)</label>
@@ -1449,7 +1698,7 @@ export function PosCounterPage() {
               </button>
               <button
                 type="button"
-                disabled={settleSubmitting}
+                disabled={settleSubmitting || cashAccountsLoading || !settleAccountId || eligibleSettlementAccounts.length === 0}
                 onClick={() => void handleSettleOrderSubmit()}
                 className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
               >
