@@ -805,6 +805,7 @@ test('supplier payment and purchase order receive/return update stock, balances 
   try {
     const owner = await createAccount(env, 'purchase-owner@example.com');
     const auth = { token: owner.token, businessId: owner.business.id };
+    const cashAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Supplier Bank', accountType: 'BANK', openingBalanceMinor: 0, idempotencyKey: 'supplier-account-test-001' } })).json();
     const ingredient = await (await call(env, '/api/pos/inventory/ingredients', {
       method: 'POST', ...auth, body: { name: 'Rice', unit: 'kg', currentStock: 5, minStockLevel: 1, costPerUnitMinor: 10000 },
     })).json();
@@ -833,7 +834,7 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(JSON.parse(supplierRow.data_json).outstandingBalanceMinor, 1000);
 
     const supplierPayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
-      method: 'POST', ...auth, body: { amountMinor: 400, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER', reference: 'TXN-001' },
+      method: 'POST', ...auth, body: { amountMinor: 400, accountId: cashAccount.id, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER', reference: 'TXN-001' },
     });
     assert.equal(supplierPayment.status, 200);
     assert.equal((await supplierPayment.json()).outstandingBalanceMinor, 600);
@@ -850,11 +851,11 @@ test('supplier payment and purchase order receive/return update stock, balances 
     assert.equal(duplicatePayment.status,200);
     assert.equal((await duplicatePayment.json()).duplicate,true);
     const reusedPaymentReference = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
-      method: 'POST', ...auth, body: { amountMinor: 500, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER' },
+      method: 'POST', ...auth, body: { amountMinor: 500, accountId: cashAccount.id, idempotencyKey: 'supplier-pay-0001', method: 'BANK_TRANSFER' },
     });
     assert.equal(reusedPaymentReference.status,409);
     const overPayment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, {
-      method: 'POST', ...auth, body: { amountMinor: 601, idempotencyKey: 'supplier-pay-over-01' },
+      method: 'POST', ...auth, body: { amountMinor: 601, accountId: cashAccount.id, idempotencyKey: 'supplier-pay-over-01' },
     });
     assert.equal(overPayment.status,409);
 
@@ -1513,6 +1514,7 @@ test('purchase returns create supplier credit that is automatically reconciled a
   try {
     const owner = await createAccount(env, 'supplier-credit-owner@example.com');
     const auth = { token: owner.token, businessId: owner.business.id };
+    const cashAccount = await (await call(env, '/api/pos/cash-accounts', { method: 'POST', ...auth, body: { name: 'Credit Cash', accountType: 'CASH', openingBalanceMinor: 0, idempotencyKey: 'supplier-credit-account-001' } })).json();
     const supplier = await (await call(env, '/api/pos/suppliers', { method: 'POST', ...auth, body: { name: 'Credit Supplier' } })).json();
     const product = { id: 'credit-stock-item', tenantId: owner.business.id, ownerUid: owner.user.id, memberUids: [owner.user.id], kind: 'PRODUCT', categoryId: null, name: 'Credit Stock', description: '', sku: 'CREDIT-01', unit: 'piece', sellingPriceMinor: 2000, costPriceMinor: 500, trackStock: true, currentStock: 0, lowStockThreshold: 1, customAttributes: {}, isActive: true };
     const createdProduct = await call(env, '/api/records', { method: 'POST', ...auth, body: { type: 'catalogItems', id: product.id, data: product } });
@@ -1525,7 +1527,7 @@ test('purchase returns create supplier credit that is automatically reconciled a
     const first = await createPO('first');
     const firstReceipt = await call(env, `/api/pos/purchase-orders/${first.id}/receive`, { method: 'POST', ...auth });
     assert.equal(firstReceipt.status, 200, await firstReceipt.clone().text());
-    const payment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', ...auth, body: { amountMinor: 600, idempotencyKey: 'supplier-credit-pay-001', method: 'CASH' } });
+    const payment = await call(env, `/api/pos/suppliers/${supplier.id}/pay`, { method: 'POST', ...auth, body: { amountMinor: 600, accountId: cashAccount.id, idempotencyKey: 'supplier-credit-pay-001', method: 'CASH' } });
     assert.equal(payment.status, 200, await payment.clone().text());
     const returned = await call(env, `/api/pos/purchase-orders/${first.id}/return`, { method: 'POST', ...auth });
     assert.equal(returned.status, 200, await returned.clone().text());
