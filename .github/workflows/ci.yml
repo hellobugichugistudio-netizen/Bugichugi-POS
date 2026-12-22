@@ -2,7 +2,7 @@ name: Bugichugi POS Cloudflare CI
 
 on:
   push:
-    branches: [main, feature/universal-business-platform, 'integration/**', 'migration/cloudflare-clean-staging', 'migration/cloudflare-only-backend']
+    branches: [main, feature/universal-business-platform, 'integration/**', 'migration/cloudflare-clean-staging', 'migration/cloudflare-only-backend', 'chore/disable-firebase-deploy-paths']
   pull_request:
     branches: [main, feature/universal-business-platform]
 
