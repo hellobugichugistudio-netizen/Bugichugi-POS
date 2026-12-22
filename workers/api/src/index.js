@@ -163,7 +163,17 @@ const isAllowedOrigin = (request,env) => {
   const origin=request.headers.get("Origin");
   if (!origin) return false;
   const allowed=String(env.ALLOWED_ORIGINS || "https://bugichugi-pos-preview.pages.dev").split(",").map(value=>value.trim()).filter(Boolean);
-  return allowed.includes(origin);
+  if (allowed.includes(origin)) return true;
+
+  // Pages preview deployments receive a new eight-character hostname on every build.
+  // Accept those generated origins only when this Worker is explicitly configured
+  // with an origin from the dedicated QA Pages project; production stays allowlist-only.
+  const qaPreviewConfigured = allowed.some(value =>
+    value === "https://bugichugi-pos-qa-preview.pages.dev" ||
+    value.endsWith(".bugichugi-pos-qa-preview.pages.dev")
+  );
+  return qaPreviewConfigured &&
+    /^https:\/\/[a-f0-9]{8}\.bugichugi-pos-qa-preview\.pages\.dev$/i.test(origin);
 };
 
 const respondSession = (request,env,data,status=200,token=null,expiresAt=null,clearCookie=false) => {
