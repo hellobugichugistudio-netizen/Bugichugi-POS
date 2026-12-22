@@ -683,8 +683,15 @@ const handleRequest = async (request, env) => {
               ],
               max_tokens: 700,
               temperature: 0.2,
+              chat_template_kwargs: { enable_thinking: false },
             });
-            const answer = String(result?.response || result?.output_text || "").trim();
+            const answer = String(
+              result?.response ||
+              result?.output_text ||
+              result?.choices?.[0]?.message?.content ||
+              result?.result?.response ||
+              ""
+            ).trim();
             if (!answer) throw new Error("The AI model returned an empty response.");
             return respond(request, env, {
               answer: answer.slice(0, 8000),
