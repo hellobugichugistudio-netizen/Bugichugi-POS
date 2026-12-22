@@ -21,7 +21,15 @@
 - [x] Launch marketing documentation has been updated in PR #39 to avoid claiming roadmap verticals, automated payment verification or production AI availability as live.
 - [x] Support SOP has been updated in PR #39 to identify response targets as internal targets, not a public SLA.
 
-## Latest post-merge validation (2026-12-22)\n\n- [x] PR #39 merged into `main` as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.\n- [x] Post-merge GitHub Actions workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.\n- [x] Fresh Cloudflare Pages preview deployed successfully from `qa-launch-validation` (based on the merged main commit); preview URL: `https://6a4742bf.bugichugi-pos-preview.pages.dev`.\n- [x] Vercel preview for the QA branch is `READY`; it is a preview deployment, not the selected public production URL.\n- [x] Cloudflare Pages production deployments remain disabled.\n\n## Must complete before production launch
+## Latest post-merge validation (2026-12-22)
+
+- [x] PR #39 merged into `main` as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.
+- [x] Post-merge GitHub Actions workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.
+- [x] Fresh Cloudflare Pages preview deployed successfully from `qa-launch-validation` (based on the merged main commit); preview URL: `https://6a4742bf.bugichugi-pos-preview.pages.dev`.
+- [x] Vercel preview for the QA branch is `READY`; it is a preview deployment, not the selected public production URL.
+- [x] Cloudflare Pages production deployments remain disabled.
+
+## Must complete before production launch
 
 - [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
 - [x] Fresh Cloudflare Pages non-production preview built and deployed successfully from QA branch `qa-launch-validation`, commit `a9a013c3f530d87641500e5bf741752cbf1d5247`, based on merged main commit `d0464323426deb99027fde450c1d1ff4aafb7b9d`: `https://6a4742bf.bugichugi-pos-preview.pages.dev`. Direct main-branch production deployment remains intentionally disabled.
