@@ -2,6 +2,8 @@
 
 **Audit date:** 2026-12-22  
 **Target:** Launch readiness today; production launch window 2026-12-23 or 2026-12-24.  
+**Temporary launch URL selected:** `https://bugichugi-pos.vercel.app`  
+**Final custom domain:** Deferred; founder will decide after initial launch.  
 **Rule:** No production deployment, production migration, production Worker change or live customer traffic before explicit founder authorization.
 
 ## Verified complete
@@ -21,7 +23,7 @@
 
 ## Must complete before production launch
 
-- [ ] Confirm the official public product domain/URL and Google OAuth authorized origins/redirect URIs.
+- [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
 - [ ] Build and verify a fresh staging preview from the latest `main` code. The prior successful preview used the feature branch; the main-branch Pages deployment was skipped because production deployments are disabled.
 - [ ] Complete owner, manager and cashier authentication/access checks in a safe QA workspace.
 - [ ] Complete controlled E2E checks with synthetic data: catalog/menu setup, purchase/stock receipt, sale/order, invoice, cash/manual payment record, refund/void, stock ledger, daily closing and reconciliation.
@@ -43,6 +45,7 @@
 5. **Payment gateway:** automated bKash/Nagad/card verification is not active. Current payment entries are manual records.
 6. **Commercial scope:** Restaurant POS is the current commercial product. Other verticals marked Coming Soon must not be marketed as live.
 7. **Support SLA:** documented response times are internal targets, not public commitments, until staffing and monitoring are confirmed.
+8. **Domain transition:** the initial launch uses `bugichugi-pos.vercel.app`; any future custom domain change must include DNS, TLS, Google OAuth, CORS/allowed-origin and production Pages/Worker configuration checks before switching.
 
 ## Launch-day gate
 
