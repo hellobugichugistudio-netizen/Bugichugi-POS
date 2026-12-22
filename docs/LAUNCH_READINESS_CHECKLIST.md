@@ -12,6 +12,8 @@
 - [x] PR #39 launch documentation merged as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.
 - [x] PR #40 AI Assistant fail-closed production feature gate merged as `922a3117c9b77791f4f2bc6a26bc8e3ade29c0e3`.
 - [x] PR #41 public landing/legal copy corrections merged as `36db4ff59e093235fca96cc619d16277e9b513ec`.
+- [x] PR #43 Cloudflare-only build backend merged as `8b23f95fdeea0d5dc4e37b8d2e6f7f1ff1eff6c9`.
+- [x] Main CI #556 and POS Quality Checks #289 passed; Cloudflare runtime import scan, typecheck, ESLint, Node tests, Worker tests, Vitest and Vite build passed.
 - [x] PR #39 checks passed: POS Quality Checks #264 and Bugichugi POS CI #536.
 - [x] PR #40 checks passed: POS Quality Checks #272 and Bugichugi POS CI #540.
 - [x] PR #41 checks passed on its branch: POS Quality Checks #279 and Bugichugi POS CI #543.
@@ -20,9 +22,9 @@
 - [x] QA database query verified zero users, businesses, memberships, orders, payment-ledger rows and AI usage rows; 19 application tables are present.
 - [x] Dedicated QA Worker `bugichugi-pos-qa-api` deployed with its own D1 binding and Workers AI binding.
 - [x] Dedicated Cloudflare Pages project `bugichugi-pos-qa-preview` created with its preview service binding connected to the QA Worker. Production deployments are disabled and the production environment has no QA service binding.
-- [x] QA preview `https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev` built and deployed successfully.
+- [x] QA preview branch deployment `https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev` built and deployed successfully; the QA Pages build now runs lint, Node tests, Vitest, Worker integration tests and Vite build before publishing.
 - [x] Live read-only QA checks: landing, Privacy, Terms and Data Protection pages returned HTTP 200; same-origin `/api/health` returned HTTP 200 with D1 connected.
-- [x] QA preview browser CORS test to the dedicated QA Worker returned HTTP 200 from the exact QA origin; the browser allowed the cross-origin request.
+- [x] QA preview browser CORS test to the dedicated QA Worker returned HTTP 200 from the earlier QA origin; the current stable branch alias is now included in the QA Worker's `ALLOWED_ORIGINS`.
 - [x] QA registration remains disabled. No synthetic users or businesses were created; the one-time bootstrap secret has not been configured.
 - [x] AI Assistant is fail-closed in code: hidden and route-redirected unless `VITE_AI_ASSISTANT_ENABLED=true`.
 - [x] Cloudflare staging/QA preview flag is `true`; Cloudflare production Pages flag is `false`.
@@ -40,10 +42,10 @@
 
 ## Must complete before production launch
 
-- [ ] Complete the Cloudflare-only build PR and verify CI; no build target may select Firebase.
+- [x] Complete the Cloudflare-only build PR and verify CI; every Vite build target selects Cloudflare AuthContext/AuthPages and the Firebase compatibility build was removed from CI.
 - [ ] Validate the Cloudflare Pages release candidate using the QA preview, then promote only after authenticated E2E and backup/restore acceptance.
 - [ ] Confirm the temporary Cloudflare launch URL and production Pages deployment settings before release; keep production deployments disabled until the approved release window.
-- [ ] Add the exact QA preview origin `https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev` to the Google OAuth client's Authorized JavaScript origins. A read-only Google sign-in attempt returned `Error 400: origin_mismatch`. Re-test only after the Console change.
+- [ ] Add `https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev` to the staging Google OAuth Web client's Authorized JavaScript origins. The QA Worker CORS allowlist already includes this stable alias; browser sign-in remains blocked until the OAuth Console origin is saved.
 - [ ] Configure the QA Worker's one-time `STAGING_BOOTSTRAP_TOKEN` secret through Cloudflare's secret manager, create a QA owner, and invite separate manager/cashier test users. Do not enable public registration.
 - [ ] Complete authenticated owner, manager and cashier access checks in the isolated QA workspace.
 - [ ] Complete controlled E2E tests with synthetic data: catalog/menu setup, purchase/stock receipt, sale/order, invoice, manual payment record, refund/void, stock ledger, daily close and reconciliation.
@@ -57,7 +59,7 @@
 
 ## Current launch blockers / cautions
 
-1. **Cloudflare-only build migration:** the active build path is being changed to Cloudflare for all targets; verify CI and QA preview before release.
+1. **Cloudflare-only build migration:** merged and CI passed. Firebase source files remain only as an inactive migration/test archive; no build target selects them.
 2. **Google OAuth:** isolated QA origin currently returns `origin_mismatch`; exact JavaScript origin must be authorized in the Google OAuth Web Client.
 3. **No authenticated QA E2E yet:** the QA backend is isolated and healthy, but registration is disabled and the one-time bootstrap secret is not configured.
 4. **Production AI is not ready:** production Worker lacks AI binding and production D1 lacks migration 0017. The app now hides AI in production unless explicitly enabled.
