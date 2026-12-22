@@ -27,6 +27,16 @@
 - [x] Both post-merge main workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.
 - [x] Cloudflare Pages production deployments remain disabled; a separate QA preview branch is being used to validate the merged main commit without enabling production.
 
+## Isolated QA environment provisioned (2026-12-22)
+
+- [x] Created a dedicated non-production D1 database: `bugichugi-pos-qa-20261222` in APAC; it is separate from both existing staging and production databases.
+- [x] Applied migrations `0001` through `0017` from the repository to the empty QA database.
+- [x] Verified QA database has zero users, businesses, memberships, orders, payment-ledger rows and AI usage rows after migration.
+- [x] Deployed a dedicated QA API Worker `bugichugi-pos-qa-api` bound only to the QA D1 database, with AI binding and QA preview origins.
+- [x] Created separate Cloudflare Pages project `bugichugi-pos-qa-preview`, configured to use the QA Worker service binding. Production deployments are disabled; production environment has no QA API service binding.
+- [ ] Verify the isolated QA Pages build and perform controlled app-level tests using synthetic QA accounts/data.
+- [ ] D1 `PRAGMA integrity_check` remains unverified because the Cloudflare API returned `SQLITE_AUTH`; do not claim it passed.
+
 ## Must complete before production launch
 
 - [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
