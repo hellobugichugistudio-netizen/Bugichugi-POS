@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Plus, Search, X } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
@@ -24,6 +24,9 @@ export function StaffManagementPage() {
   const [logSearch, setLogSearch] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [createdInvitation, setCreatedInvitation] = useState<{ email: string; role: string; inviteToken: string; expiresAt: string } | null>(null);
+  const [showInviteToken, setShowInviteToken] = useState(false);
+  const [copiedInvitationValue, setCopiedInvitationValue] = useState<'link' | 'token' | null>(null);
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -38,7 +41,13 @@ export function StaffManagementPage() {
     setErrorMsg('');
     setSubmitting(true);
     try {
-      await apiRequest('/pos/staff', { method: 'POST', body: JSON.stringify(form) });
+      const invitation = await apiRequest<{ email: string; role: string; inviteToken: string; expiresAt: string }>('/pos/staff', { method: 'POST', body: JSON.stringify(form) });
+      if (!invitation?.inviteToken || !invitation.email || !invitation.expiresAt) {
+        throw new Error('Invitation was created, but the one-time sharing details were not returned. Do not retry immediately; refresh the staff list first.');
+      }
+      setCreatedInvitation(invitation);
+      setShowInviteToken(false);
+      setCopiedInvitationValue(null);
       setModalOpen(false);
       setForm({ name: '', email: '', phone: '+880 ', role: 'CASHIER', shift: 'Morning (09:00–17:00)' });
       await refreshData();
@@ -48,6 +57,17 @@ export function StaffManagementPage() {
       setSubmitting(false);
     }
   };
+
+  const copyInvitationValue = async (value: string, kind: 'link' | 'token') => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedInvitationValue(kind);
+    } catch {
+      setErrorMsg('Clipboard access was blocked. Select and copy the value manually.');
+    }
+  };
+
+  const invitationSignInLink = createdInvitation ? `${window.location.origin}/auth/login` : '';
 
   const updateStaff = async (id: string, patch: Record<string, unknown>) => {
     setErrorMsg('');
@@ -115,6 +135,26 @@ export function StaffManagementPage() {
         <div className="p-3 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
           {errorMsg}
         </div>
+      )}
+
+      {createdInvitation && (
+        <section className="p-4 sm:p-5 rounded-xl border border-emerald-300 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/20 space-y-3" aria-live="polite">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">Invitation created — share it now</h2>
+              <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-1">{createdInvitation.email} · {createdInvitation.role} · Expires {new Date(createdInvitation.expiresAt).toLocaleString()}</p>
+            </div>
+            <button type="button" onClick={() => { setCreatedInvitation(null); setShowInviteToken(false); setCopiedInvitationValue(null); }} aria-label="Dismiss invitation details" className="text-neutral-500 hover:text-neutral-900 dark:hover:text-white"><X className="w-4 h-4" /></button>
+          </div>
+          <p className="text-xs text-neutral-600 dark:text-neutral-300">The sign-in link contains no secret. The invited person must sign in with the exact verified Google email above; the pending invitation is then matched by the server.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void copyInvitationValue(invitationSignInLink, 'link')} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"><Copy className="w-3.5 h-3.5" />{copiedInvitationValue === 'link' ? 'Link copied' : 'Copy Invitation Link'}</button>
+            <button type="button" onClick={() => setShowInviteToken((value) => !value)} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold">{showInviteToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}{showInviteToken ? 'Hide Token' : 'Show Token'}</button>
+            <button type="button" onClick={() => void copyInvitationValue(createdInvitation.inviteToken, 'token')} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 text-xs font-semibold"><Copy className="w-3.5 h-3.5" />{copiedInvitationValue === 'token' ? 'Token copied' : 'Copy Token'}</button>
+          </div>
+          {showInviteToken && <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900 bg-white dark:bg-neutral-950"><label className="block text-[11px] font-semibold text-amber-800 dark:text-amber-300 mb-1">One-time invitation token — keep private</label><code className="block break-all select-all text-xs text-neutral-800 dark:text-neutral-200">{createdInvitation.inviteToken}</code></div>}
+          <p className="text-[11px] text-amber-800 dark:text-amber-300">This token is shown only in this page session and cannot be recovered after dismissing or reloading. Share it only through a trusted private channel.</p>
+        </section>
       )}
 
       {/* Staff Filters */}
