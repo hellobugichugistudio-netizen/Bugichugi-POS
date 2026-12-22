@@ -114,7 +114,8 @@ test('AI assistant is read-only, tenant-scoped, role-gated and capped at ten que
         modelCalls += 1;
         assert.equal(model, '@cf/google/gemma-4-26b-a4b-it');
         assert.equal(input.messages[1].role, 'user');
-        return { response: 'Your seven-day sales summary is ready.' };
+        assert.equal(input.chat_template_kwargs.enable_thinking, false);
+        return { choices: [{ message: { content: 'Your seven-day sales summary is ready.' } }] };
       },
     },
   });
