@@ -22,6 +22,7 @@ const migrationPaths = [
   new URL('../workers/api/migrations/0014_cash_accounts_daily_closing.sql', import.meta.url),
   new URL('../workers/api/migrations/0015_customer_refund_reconciliation.sql', import.meta.url),
   new URL('../workers/api/migrations/0016_bank_statement_match_uniqueness.sql', import.meta.url),
+  new URL('../workers/api/migrations/0017_ai_assistant_usage.sql', import.meta.url),
 ];
 
 function makeDatabase() {
@@ -101,6 +102,64 @@ test('health endpoint confirms D1 binding', async () => {
     const response = await call(env, '/health');
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true, service: 'bugichugi-pos-api', database: 'd1' });
+  } finally { env.DB.close(); }
+});
+
+test('AI assistant is read-only, tenant-scoped, role-gated and capped at ten questions per day', async () => {
+  let modelCalls = 0;
+  const env = makeEnv({
+    ALLOW_PUBLIC_REGISTRATION: 'true',
+    AI: {
+      async run(model, input) {
+        modelCalls += 1;
+        assert.equal(model, '@cf/google/gemma-4-26b-a4b-it');
+        assert.equal(input.messages[1].role, 'user');
+        assert.equal(input.chat_template_kwargs.enable_thinking, false);
+        return { choices: [{ message: { content: 'Your seven-day sales summary is ready.' } }] };
+      },
+    },
+  });
+  try {
+    const account = await createAccount(env, 'ai-owner@example.com');
+    const first = await call(env, '/api/ai/assistant', {
+      method: 'POST', token: account.token, businessId: account.business.id,
+      body: { message: 'Summarize my recent sales.' },
+    });
+    assert.equal(first.status, 200);
+    const result = await first.json();
+    assert.match(result.answer, /seven-day sales summary/i);
+    assert.equal(result.usage.usedToday, 1);
+    assert.equal(result.usage.remainingToday, 9);
+    assert.equal(result.contextScope, 'aggregate_workspace_metrics');
+
+    for (let index = 1; index < 10; index += 1) {
+      const response = await call(env, '/api/ai/assistant', {
+        method: 'POST', token: account.token, businessId: account.business.id,
+        body: { message: 'Give me a short business tip.' },
+      });
+      assert.equal(response.status, 200);
+    }
+    const limited = await call(env, '/api/ai/assistant', {
+      method: 'POST', token: account.token, businessId: account.business.id,
+      body: { message: 'One more question.' },
+    });
+    assert.equal(limited.status, 429);
+    assert.equal(modelCalls, 10);
+    const counts = env.DB.prepare('SELECT request_count FROM ai_assistant_usage WHERE business_id=? AND user_id=?')
+      .bind(account.business.id, account.user.id).first();
+    assert.equal(counts.request_count, 10);
+  } finally { env.DB.close(); }
+});
+
+test('AI assistant refuses access without the Workers AI binding', async () => {
+  const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
+  try {
+    const account = await createAccount(env, 'ai-unconfigured@example.com');
+    const response = await call(env, '/api/ai/assistant', {
+      method: 'POST', token: account.token, businessId: account.business.id,
+      body: { message: 'Help me.' },
+    });
+    assert.equal(response.status, 503);
   } finally { env.DB.close(); }
 });
 

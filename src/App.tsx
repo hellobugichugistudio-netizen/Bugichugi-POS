@@ -39,6 +39,7 @@ const SuppliersPurchasingPage = lazy(() => import('./pages/pos/SuppliersPurchasi
 const CustomersCrmPage = lazy(() => import('./pages/pos/CustomersCrmPage').then((m) => ({ default: m.CustomersCrmPage })));
 const StaffManagementPage = lazy(() => import('./pages/pos/StaffManagementPage').then((m) => ({ default: m.StaffManagementPage })));
 const FinanceReportsPage = lazy(() => import('./pages/pos/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })));
+const AIAssistantPage = lazy(() => import('./pages/pos/AIAssistantPage').then((m) => ({ default: m.AIAssistantPage })));
 const OfflineSyncPage = lazy(() => import('./pages/pos/OfflineSyncPage').then((m) => ({ default: m.OfflineSyncPage })));
 const PaymentSettingsPage = lazy(() => import('./pages/pos/PaymentSettingsPage').then((m) => ({ default: m.PaymentSettingsPage })));
 const UniversalBusinessPage = lazy(() => import('./pages/pos/UniversalBusinessPage').then((m) => ({ default: m.UniversalBusinessPage })));
@@ -124,6 +125,7 @@ export default function App() {
                 <Route path="customers" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER"]}><CustomersCrmPage /></RequireWorkspaceRoles>} />
                 <Route path="staff" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><StaffManagementPage /></RequireWorkspaceRoles>} />
                 <Route path="reports" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><FinanceReportsPage /></RequireWorkspaceRoles>} />
+                <Route path="ai-assistant" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER"]}><AIAssistantPage /></RequireWorkspaceRoles>} />
                 <Route path="sync" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><OfflineSyncPage /></RequireWorkspaceRoles>} />
                 <Route path="profile" element={<RequireWorkspaceRoles roles={["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN_STAFF"]}><AccountProfilePage /></RequireWorkspaceRoles>} />
                 <Route path="settings/payments" element={<RequirePaymentSettingsRole><PaymentSettingsPage /></RequirePaymentSettingsRole>} />

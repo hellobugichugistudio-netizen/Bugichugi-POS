@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -20,10 +20,12 @@ import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import { apiRequest } from '../../services/api';
 import { formatBDT } from '../../utils/money';
+import { mountGoogleSignInButton } from '../../services/googleIdentity';
 
 export function LoginPage() {
   const navigate = useNavigate();
   const { signInWithGoogle, signInWithPassword, user, workspaces, workspaceError, retryWorkspaceSync, logout, backendConnected, isAuthLoading, isAuthReady } = useAuth();
+  const googleButtonRef = useRef<HTMLDivElement>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -38,15 +40,23 @@ export function LoginPage() {
     navigate(count > 1 ? '/workspaces' : '/pos', { replace: true });
   };
 
-  const handleGoogleLogin = async () => {
-    setError('');
-    try {
-      const result = await signInWithGoogle();
-      if (result.user) completeLogin(result.workspacesCount);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
-    }
-  };
+  useEffect(() => {
+    const container = googleButtonRef.current;
+    if (!container) return;
+    return mountGoogleSignInButton(
+      container,
+      async ({ credential, nonce }) => {
+        setError('');
+        try {
+          const result = await signInWithGoogle(credential, nonce);
+          if (result.user) completeLogin(result.workspacesCount);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+        }
+      },
+      (err) => setError(err.message || 'Google Sign-In could not be initialized.'),
+    );
+  }, [signInWithGoogle, navigate]);
 
   const handlePasswordLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -80,11 +90,7 @@ export function LoginPage() {
             <p className="text-xs text-neutral-500 mt-1">Cloudflare-native authentication with tenant-isolated workspaces.</p>
           </div>
 
-          <button type="button" disabled={isAuthLoading} onClick={() => void handleGoogleLogin()}
-            className="w-full py-3 px-4 rounded-lg bg-neutral-950 dark:bg-violet-600 text-white text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-violet-700 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60">
-            <LogIn className="w-4 h-4" />
-            {isAuthLoading ? 'Verifying Google Account…' : 'Continue with Google'}
-          </button>
+          <div ref={googleButtonRef} className={`w-full flex justify-center transition-opacity ${isAuthLoading ? 'pointer-events-none opacity-60' : ''}`} aria-label="Continue with Google" />
 
           <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-neutral-400">
             <div className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
