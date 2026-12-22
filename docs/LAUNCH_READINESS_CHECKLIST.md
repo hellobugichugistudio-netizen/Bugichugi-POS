@@ -21,6 +21,7 @@
 - [x] Dedicated Cloudflare Pages project `bugichugi-pos-qa-preview` created with its preview service binding connected to the QA Worker. Production deployments are disabled and the production environment has no QA service binding.
 - [x] QA preview `https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev` built and deployed successfully.
 - [x] Live read-only QA checks: landing, Privacy, Terms and Data Protection pages returned HTTP 200; same-origin `/api/health` returned HTTP 200 with D1 connected.
+- [x] QA preview browser CORS test to the dedicated QA Worker returned HTTP 200 from the exact QA origin; the browser allowed the cross-origin request.
 - [x] QA registration remains disabled. No synthetic users or businesses were created; the one-time bootstrap secret has not been configured.
 - [x] AI Assistant is fail-closed in code: hidden and route-redirected unless `VITE_AI_ASSISTANT_ENABLED=true`.
 - [x] Cloudflare staging/QA preview flag is `true`; Cloudflare production Pages flag is `false`.
