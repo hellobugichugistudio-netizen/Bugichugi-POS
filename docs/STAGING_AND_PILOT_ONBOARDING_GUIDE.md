@@ -1,59 +1,107 @@
-# BUGICHUGI POS — Staging Deployment & Pilot Customer Onboarding Guide
+# BUGICHUGI POS — Isolated QA, Staging & Pilot Onboarding Guide
 
-**Product:** BUGICHUGI POS (Parent Division: BUGICHUGI DIGITAL)  
-**Target Market:** Restaurants, cafes, food shops, and F&B SMEs in Bangladesh (BDT ৳ / `Asia/Dhaka`)
+**Audit date:** 2026-12-22  
+**Commercial scope:** Restaurant POS only. Other verticals are roadmap/Coming Soon.  
+**Production safety:** Do not use production accounts, production data or real customer/payment records during QA.
 
----
+## 1. Environment inventory
 
-## 1. Isolated Staging Environment Setup (Non-Production)
+| Environment | Frontend | API | Database | Notes |
+|---|---|---|---|---|
+| Existing staging | `bugichugi-pos-preview` Pages project | `bugichugi-pos-clean-staging-api` | `bugichugi-pos-clean-staging` | Contains existing staging data. Do not repurpose as disposable QA. |
+| Isolated QA | `bugichugi-pos-qa-preview` Pages project | `bugichugi-pos-qa-api` | `bugichugi-pos-qa-20261222` | Dedicated, empty QA environment; migrations 0001–0017 applied. |
+| Production | Cloudflare production Pages configuration (deployments disabled) / Vercel alias currently on older Firebase build | `bugichugi-pos-production-api` | `bugichugi-pos-production` | No production launch or backend cutover has been approved. |
 
-Do **not** test pilot changes against production project `gen-lang-client-0999744249` until QA sign-off is complete.
+QA preview URL at audit time:
+`https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev`
 
-1. **Create Staging Firebase Project & Named Database:**
-   - Provision a dedicated Firebase project (e.g., `bugichugi-pos-staging`) with Google Authentication enabled (`signInWithPopup` + `signInWithRedirect` authorized domain added).
-   - Copy `.firebaserc.example` to `.firebaserc` locally and set `"staging"` to the staging project ID.
-   - Copy `.env.staging.example` to `.env.staging` and configure `VITE_SETTLEMENT_API_URL` if Blaze Functions are deployed.
-2. **Deploy Security Rules & Cloud Functions to Staging Only:**
-   ```bash
-   firebase use staging
-   npm --prefix functions run build
-   firebase deploy --only firestore:rules,functions
-   ```
-3. **Run Local Emulator Verification (Requires JDK 17+):**
-   ```bash
-   firebase emulators:exec --only auth,firestore "npm test"
-   ```
-4. **Vercel / Cloudflare Preview Deployment:**
-   - Connect branch preview builds on Vercel (`vercel.json` handles SPA rewrites; `public/_headers` preserves COOP `same-origin-allow-popups` for Google Auth popups).
-   - Point preview env to the staging Firebase config JSON before inviting pilot outlets.
+QA verification performed:
+- Landing, Privacy, Terms and Data Protection pages returned HTTP 200.
+- Same-origin `/api/health` returned HTTP 200 with D1 connected.
+- Browser cross-origin GET to the QA Worker returned HTTP 200 and passed CORS.
+- QA database has zero users, businesses, memberships, orders, payment records and AI usage rows.
+- Public registration is disabled. The first owner must use the private one-time bootstrap flow.
+- Google sign-in currently returns `Error 400: origin_mismatch` for the QA preview origin.
 
----
+## 2. Required one-time QA setup
 
-## 2. Pilot Restaurant Onboarding Runbook (First 3–5 Outlets)
+### A. Authorize Google OAuth origin
 
-Each pilot outlet goes live in under **30 minutes** following this exact sequence:
+In the Google Cloud Console, open the Web OAuth client used by the Cloudflare Worker and add this exact Authorized JavaScript origin:
 
-### Step 1: Super Admin Readiness Check (`hello.bugichugistudio@gmail.com`)
-- Verify the platform owner has claimed `/auth/claim-admin` once on the target environment.
-- Confirm `01 — Restaurant POS` is `LIVE` in `/admin/products` and 14-day default trial is active in `/admin/platform`.
+`https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev`
 
-### Step 2: Owner Google Sign-In & Workspace Provisioning
-- Outlet owner visits `/auth/register`, signs in with their verified Google account, enters:
-  - Business Name, Dhaka/Bangladesh address, phone (`+880`), VAT rate (`500` bps = `5.00%` or outlet rate), service charge (`500` bps = `5.00%` dine-in), and receipt footer.
-- System atomically provisions: `tenants/{tenantId}`, `tenants/{tenantId}/members/{uid}` (`OWNER`), `billingInvoices` (`TRIAL`), 4 default menu categories, and 4 default dining tables (`T-01` to `T-04`).
+Save, wait for the configuration to propagate, then re-test Google sign-in. Do not add a wildcard origin.
 
-### Step 3: Menu, Recipe BOM & Opening Inventory Setup
-- Inside `/pos` Dashboard **First-Run Workspace Setup Checklist**:
-  - Either load the **Bangladeshi Starter Menu** (5 dishes + 6 ingredients with validated unit BOMs) OR enter custom menu items in `/pos/menu` and ingredients in `/pos/inventory`.
-  - Confirm every sellable menu item has a linked recipe (`ingredientId`, `unit`, `quantity`) so historical COGS snapshots compute as `VERIFIED` instead of `LEGACY_ESTIMATE`.
-  - Download an immediate baseline JSON backup from **POS -> Account Profile**.
+### B. Configure the one-time owner bootstrap
 
-### Step 4: Floor Plan & Staff RBAC Invites
-- Customize table numbers (`T-01`, `T-02`, VIP/Rooftop sections) in `/pos/tables`.
-- Invite cashiers (`CASHIER`), kitchen staff (`KITCHEN_STAFF`), and floor managers (`MANAGER`) by their exact individual Google email in `/pos/staff`. Each member signs in with Google on their own device and auto-claims their scoped role.
+1. In Cloudflare Dashboard, open Worker `bugichugi-pos-qa-api`.
+2. Under Settings → Variables & Secrets, add a **secret** named `STAGING_BOOTSTRAP_TOKEN`.
+3. Generate a high-entropy one-time value and keep it private. Do not commit it or paste it into GitHub.
+4. Open the QA preview's `/auth/bootstrap` page and use the token to create the first synthetic QA owner.
+5. After the first owner is created, remove `STAGING_BOOTSTRAP_TOKEN` from the Worker secrets.
+6. Keep `ALLOW_PUBLIC_REGISTRATION=false`. Do not open public registration to create test accounts.
 
-### Step 5: Live Offline + Print Dry Run (Pre-Service Gate)
-1. Toggle **Simulate Offline** in the top POS header.
-2. Create 1 Dine-In held order (`T-01`) + advance ticket through Kitchen Display (`/pos/kitchen`) + print thermal KOT (`80mm`/`58mm` receipt modal).
-3. Settle remaining balance in `/pos/counter` with split Cash + manual bKash ref.
-4. Disable **Simulate Offline**, verify `/pos/sync` drains `Pending Queue` to `0`, and confirm Z-Report totals in `/pos/reports`.
+The bootstrap endpoint only works while the QA D1 database has no users/businesses and the one-time secret is configured. Do not use this procedure on production.
+
+## 3. QA account and workspace plan
+
+After the first QA owner is created:
+1. Create a synthetic restaurant workspace named clearly as QA/test data.
+2. Invite one synthetic Manager and one synthetic Cashier account through the normal workspace invitation flow.
+3. Use separate browser profiles/devices for Owner, Manager and Cashier.
+4. Never import real customer names, phone numbers, payment references or staff data into QA.
+5. Keep QA data isolated from the existing staging workspace.
+
+## 4. Controlled QA test sequence
+
+Run the following using synthetic data only:
+
+1. **Authentication and workspace**
+   - Owner sign-in and initial workspace access.
+   - Manager and Cashier invitations and first sign-in.
+   - Role permissions and unauthorized-route denial.
+   - Tenant isolation between two separate synthetic workspaces, if available.
+
+2. **Restaurant setup**
+   - Business profile, menu categories, products, modifiers and tables.
+   - Ingredient catalog, recipe setup, suppliers and opening stock.
+   - Confirm BDT currency and Asia/Dhaka time zone.
+
+3. **POS and financial workflows**
+   - Dine-in and takeaway order creation.
+   - Invoice/receipt rendering and supported printer test.
+   - Cash and manual bKash/Nagad/Card/Bank Transfer records.
+   - Refund/void permissions, ledger reversal behavior and audit trail.
+   - Daily close and reconciliation.
+
+4. **Inventory and offline**
+   - Purchase/stock receipt and stock ledger.
+   - Offline queue creation, reload persistence, reconnect and sync.
+   - Duplicate/retry/idempotency behavior.
+   - Failed queue recovery and sync status.
+   - Do not clear browser storage while pending queue items remain.
+
+5. **AI Assistant**
+   - AI Assistant is enabled only in QA/preview when `VITE_AI_ASSISTANT_ENABLED=true`.
+   - Confirm read-only answers, workspace scoping, role gating and daily usage limit.
+   - Do not treat QA AI success as production AI acceptance.
+
+## 5. Pilot onboarding gates
+
+Before inviting a real pilot outlet:
+- Complete all synthetic QA steps and record evidence.
+- Confirm device, browser, network and printer compatibility with the outlet's exact setup.
+- Agree pilot scope and data-handling terms in writing.
+- Confirm support owner, coverage hours and escalation path.
+- Make clear that payment methods are manual records; automated merchant verification is not active.
+- Keep unapproved prices, trials, integrations, SLA and unreleased verticals out of the offer.
+
+## 6. Production handoff
+
+The production handoff is a separate, explicitly approved process. Follow:
+- `docs/PRODUCTION_DEPLOYMENT_AND_ROLLBACK_PLAN.md`
+- `docs/BACKUP_RECOVERY_AND_MONITORING_SOP.md`
+- `docs/LAUNCH_READINESS_CHECKLIST.md`
+
+Do not promote QA data to production. Do not enable production deployments, apply production migrations, change production Worker bindings/origins or switch customer traffic without explicit founder approval.
