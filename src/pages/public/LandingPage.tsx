@@ -200,22 +200,22 @@ export function LandingPage() {
                 {
                   step: '01 · Offline Cache',
                   title: 'Local IndexedDB Persistence',
-                  desc: 'Catalog items, table layouts, and tenant rates remain readable offline without page reload data loss.',
+                  desc: 'Previously cached catalog and workspace data can remain available locally while offline; availability depends on the last successful sync.',
                 },
                 {
                   step: '02 · Counter Continuity',
                   title: 'UUID Idempotent Orders',
-                  desc: 'Each offline order generates a unique clientUuid so replaying queues never creates duplicate bills or deductions.',
+                  desc: 'Offline orders carry unique client UUIDs so retry logic can identify already-processed operations and reduce duplicate writes.',
                 },
                 {
                   step: '03 · Honest Boundaries',
                   title: 'Transparent Sync Status',
-                  desc: 'Cloud settlement verification and cross-terminal sync wait cleanly until Firestore connectivity returns.',
+                  desc: 'Cloud-dependent actions and cross-terminal sync wait until connectivity to the configured cloud service returns.',
                 },
                 {
                   step: '04 · Atomic Replay',
                   title: 'Verified Reconciliation',
-                  desc: 'Offline snapshots are validated server-side against active catalog versions when connectivity resumes.',
+                  desc: 'Queued operations are sent to the API after reconnection, and the sync status reports which items succeeded or still need attention.',
                 },
               ].map((card) => (
                 <div key={card.step} className="p-5 rounded-lg border border-neutral-800 bg-neutral-900/70 space-y-2">
@@ -240,7 +240,7 @@ export function LandingPage() {
                   Don&apos;t Just Manage Your Business. Understand It.
                 </h2>
                 <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Our historical recipe-costing foundation is active in production today so future AI assistants evaluate real operational ledgers—never fabricated estimates.
+                  AI assistance is being developed to summarize verified business data. It will be enabled in the public production experience only after the relevant backend, privacy and operational checks are complete.
                 </p>
               </div>
               <Link
@@ -404,8 +404,8 @@ export function LandingPage() {
                 },
                 {
                   icon: ShieldCheck,
-                  title: 'Firestore Rule Isolation',
-                  desc: 'Tenant-scoped queries and role verification enforced at database rules alongside Google Authentication.',
+                  title: 'Tenant-Scoped Data Isolation',
+                  desc: 'Workspace-scoped data access and server-side role checks help protect business records across supported deployments.'
                 },
                 {
                   icon: Database,
