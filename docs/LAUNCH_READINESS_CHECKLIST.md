@@ -21,7 +21,13 @@
 - [x] Launch marketing documentation has been updated in PR #39 to avoid claiming roadmap verticals, automated payment verification or production AI availability as live.
 - [x] Support SOP has been updated in PR #39 to identify response targets as internal targets, not a public SLA.
 
-## Latest post-merge validation (2026-12-22)\n\n- [x] PR #39 merged into `main` as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.\n- [x] Both post-merge main workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.\n- [x] Cloudflare Pages production deployments remain disabled; a separate QA preview branch is being used to validate the merged main commit without enabling production.\n\n## Must complete before production launch
+## Latest post-merge validation (2026-12-22)
+
+- [x] PR #39 merged into `main` as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.
+- [x] Both post-merge main workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.
+- [x] Cloudflare Pages production deployments remain disabled; a separate QA preview branch is being used to validate the merged main commit without enabling production.
+
+## Must complete before production launch
 
 - [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
 - [ ] Build and verify a fresh Cloudflare Pages preview from the exact post-merge main commit using the isolated `qa-launch-validation` preview branch. The direct main-branch Pages deployment is intentionally skipped because production deployments are disabled.
