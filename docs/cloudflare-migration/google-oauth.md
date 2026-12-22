@@ -12,9 +12,9 @@
 
 ## Required staging configuration
 
-Create a separate Google OAuth 2.0 Web client in a staging-only Google Cloud project. Do not modify or reuse production Firebase project settings.
+Use the staging Google OAuth Web client already configured on the QA Worker. Add the exact stable QA branch origin below to its Authorized JavaScript origins. Do not modify production OAuth settings.
 
-- Authorized JavaScript origin: the migration Pages preview origin (currently `https://migration-cloudflare-clean-s.bugichugi-pos-preview.pages.dev`).
+- Authorized JavaScript origin: the stable QA branch preview origin `https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev`.
 - Authorized redirect URI: not required for the Google Identity Services ID-token popup flow.
 - Cloudflare Worker plain-text variable: `GOOGLE_CLIENT_ID`.
 - Cloudflare Pages preview build variable: `VITE_GOOGLE_CLIENT_ID`.
