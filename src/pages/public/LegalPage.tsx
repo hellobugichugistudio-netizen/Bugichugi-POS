@@ -11,6 +11,7 @@ interface LegalPageProps {
   mode: LegalMode;
 }
 
+// Keep public disclosures accurate across the supported Firebase and Cloudflare deployment paths.
 const LEGAL_COPY: Record<
   LegalMode,
   {
