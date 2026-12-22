@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, Plus, Search, X } from 'lucide-react';
+import { Copy, Eye, EyeOff, Plus, Search, X } from 'lucide-react';
 import { usePos } from '../../context/PosContext';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../services/api';
