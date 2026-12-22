@@ -36,7 +36,7 @@ Non-browser API clients and automated tests may use `Authorization: Bearer <toke
 6. The nonce is consumed once. The Worker signs in an existing account or accepts pending invitations matching the verified Google email.
 7. The Worker issues a D1 session.
 
-The verification code is implemented and covered by a signed-JWT integration test. It is not yet active in the staging preview because `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` have not been configured.
+The verification code is implemented and covered by a signed-JWT integration test. The QA Worker and Pages preview now have `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` configured. Add `https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev` to the OAuth client's Authorized JavaScript origins before browser sign-in; the QA Worker CORS allowlist already includes this origin.
 
 ## Workspace and role contract
 
@@ -60,14 +60,14 @@ The verification code is implemented and covered by a signed-JWT integration tes
 ## One-time staging owner bootstrap
 
 - `POST /api/auth/bootstrap` accepts `Authorization: Bootstrap <token>`.
-- Configure `STAGING_BOOTSTRAP_TOKEN` as a Worker Secret (not a plain-text variable or repository file), then open the staging preview at `/auth/bootstrap` to submit the one-time token and first-owner details over HTTPS.
+- Configure `STAGING_BOOTSTRAP_TOKEN` as a Worker Secret (not a plain-text variable or repository file), then open `https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev/auth/bootstrap` to submit the one-time token and first-owner details over HTTPS.
 - It only succeeds while both `users` and `businesses` are empty, is rate-limited by client IP, and creates the first owner/business/session atomically.
 - It does not mark the email verified. The owner can verify/link the same email with Google after the staging OAuth client is configured.
 - The `/auth/bootstrap` form keeps the token only in component memory and clears it after submission. Remove the secret after first-owner creation. Public `/api/auth/register` remains disabled.
 
 ## Outstanding acceptance work
 
-- Set staging-only `GOOGLE_CLIENT_ID` and Pages build variable `VITE_GOOGLE_CLIENT_ID`.
+- Add the stable QA branch preview origin to the staging Google OAuth Web client's Authorized JavaScript origins. Worker/Pages client ID configuration is already present.
 - Set a one-time `STAGING_BOOTSTRAP_TOKEN`, create the staging owner, then remove that secret.
 - Configure a verified email-delivery provider before password recovery or invitation emails can be enabled.
 - Benchmark PBKDF2 CPU on a real Workers Free invocation; Node/SQLite tests do not prove compliance with the 10 ms Workers Free CPU budget.
