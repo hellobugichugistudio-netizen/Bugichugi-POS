@@ -56,7 +56,7 @@ export function LandingPage() {
             <div className="lg:col-span-6 min-w-0 space-y-6">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6D28D9] dark:text-[#A78BFA]">
-                  BUGICHUGI DIGITAL PRESENTS
+                  BUGICHUGI STUDIO PRESENTS
                 </p>
                 <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                   AI-Powered Solutions. Smarter Technology.
