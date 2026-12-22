@@ -187,6 +187,50 @@ test('preflight only allows the configured preview origin', async () => {
   } finally { env.DB.close(); }
 });
 
+test('QA Pages deployment origins are accepted only when the dedicated QA project is configured', async () => {
+  const env = makeEnv({
+    ALLOWED_ORIGINS: 'https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev',
+  });
+  try {
+    const previewOrigin = 'https://4d69b2a8.bugichugi-pos-qa-preview.pages.dev';
+    const allowed = await call(env, '/api/auth/login', {
+      method: 'OPTIONS', headers: { Origin: previewOrigin },
+    });
+    assert.equal(allowed.headers.get('access-control-allow-origin'), previewOrigin);
+    const blocked = await call(env, '/api/auth/login', {
+      method: 'OPTIONS', headers: { Origin: 'https://4d69b2a8.attacker.pages.dev' },
+    });
+    assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+  } finally { env.DB.close(); }
+});
+
+test('bootstrap sets a session cookie for a generated QA Pages deployment origin', async () => {
+  const previewOrigin = 'https://4d69b2a8.bugichugi-pos-qa-preview.pages.dev';
+  const env = makeEnv({
+    STAGING_BOOTSTRAP_TOKEN: 'one-time-staging-bootstrap-token',
+    ALLOWED_ORIGINS: 'https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev',
+  });
+  try {
+    const response = await call(env, '/api/auth/bootstrap', {
+      method: 'POST',
+      headers: {
+        Origin: previewOrigin,
+        authorization: 'Bootstrap one-time-staging-bootstrap-token',
+      },
+      body: {
+        email: 'preview-owner@example.com',
+        password: 'Correct-Horse-2026!',
+        displayName: 'Preview Owner',
+        businessName: 'QA Preview Restaurant',
+      },
+    });
+    assert.equal(response.status, 201, await response.clone().text());
+    assert.match(response.headers.get('set-cookie') || '', /__Host-bugichugi_pos_session=/);
+    const body = await response.json();
+    assert.equal(body.token, undefined);
+  } finally { env.DB.close(); }
+});
+
 test('registration, login, /me, workspace creation and workspace selection work against SQLite D1 contract', async () => {
   const env = makeEnv({ ALLOW_PUBLIC_REGISTRATION: 'true' });
   try {
