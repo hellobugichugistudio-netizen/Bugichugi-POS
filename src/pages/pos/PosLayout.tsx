@@ -31,6 +31,8 @@ import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import type { UserRole } from '../../types/domain';
 
+const AI_ASSISTANT_ENABLED = import.meta.env.VITE_AI_ASSISTANT_ENABLED === 'true';
+
 const NAV_ITEMS: Array<{
   to: string;
   label: string;
@@ -123,7 +125,9 @@ export function PosLayout() {
     syncTone = 'text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40';
   }
 
-  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const visibleNav = NAV_ITEMS.filter(
+    (item) => item.roles.includes(user.role) && (item.to !== '/pos/ai-assistant' || AI_ASSISTANT_ENABLED)
+  );
 
   return (
     <div className="min-h-screen flex bg-[#FAF9F7] dark:bg-neutral-950 text-neutral-950 dark:text-neutral-100">
