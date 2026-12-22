@@ -23,6 +23,7 @@ import {
   UserCircle,
   Settings2,
   BriefcaseBusiness,
+  Sparkles,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import { SubscriptionRenewalModal } from '../../components/ui/SubscriptionRenewalModal';
@@ -48,6 +49,7 @@ const NAV_ITEMS: Array<{
   { to: '/pos/customers', label: 'Customer CRM', icon: Users, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'SUPER_ADMIN'] },
   { to: '/pos/staff', label: 'Staff & Roles', icon: UserCog, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
   { to: '/pos/reports', label: 'Finance & Reports', icon: BarChart3, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
+  { to: '/pos/ai-assistant', label: 'AI Assistant', icon: Sparkles, roles: ['OWNER', 'ADMIN', 'MANAGER'] },
   { to: '/pos/sync', label: 'Offline Sync Engine', icon: Wifi, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
   { to: '/pos/profile', label: 'Account Profile', icon: UserCircle, roles: ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'KITCHEN_STAFF', 'SUPER_ADMIN'] },
   { to: '/pos/settings/payments', label: 'Payment Settings', icon: Settings2, roles: ['OWNER', 'ADMIN', 'MANAGER', 'SUPER_ADMIN'] },
