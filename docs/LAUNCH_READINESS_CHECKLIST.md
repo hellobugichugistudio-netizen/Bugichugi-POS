@@ -29,6 +29,24 @@
 - [x] Vercel preview for the QA branch is `READY`; it is a preview deployment, not the selected public production URL.
 - [x] Cloudflare Pages production deployments remain disabled.
 
+## Latest post-merge validation (2026-12-22)
+
+- [x] PR #39 documentation update merged as `d0464323426deb99027fde450c1d1ff4aafb7b9d`; PR #40 AI production feature gate merged as `922a3117c9b77791f4f2bc6a26bc8e3ade29c0e3`.
+- [x] PR #39 main workflows passed: POS Quality Checks #264 and Bugichugi POS CI #536.
+- [x] PR #40 workflows passed: POS Quality Checks #272 and Bugichugi POS CI #540.
+- [x] Cloudflare isolated QA Pages preview built and deployed from the AI-gate branch; Vercel PR preview was READY.
+- [x] Cloudflare production deployments remain disabled.
+
+## Isolated QA environment provisioned (2026-12-22)
+
+- [x] Dedicated non-production D1 database `bugichugi-pos-qa-20261222` created in APAC, separate from existing staging and production databases.
+- [x] Migrations `0001` through `0017` applied from the repository.
+- [x] Verified QA database has zero users, businesses, memberships, orders, payment-ledger rows and AI usage rows after migration.
+- [x] Dedicated QA API Worker `bugichugi-pos-qa-api` deployed and bound only to the QA D1 database; AI binding configured.
+- [x] Dedicated Cloudflare Pages project `bugichugi-pos-qa-preview` created; preview service binding points to QA Worker. Production deployments disabled and no QA service binding configured for its production environment.
+- [ ] Authenticated UI and business E2E still require a synthetic QA owner account and browser-driven acceptance. Public registration remains disabled; existing staging data has not been touched.
+- [ ] D1 `PRAGMA integrity_check` remains unverified because Cloudflare API returned `SQLITE_AUTH`.
+
 ## Must complete before production launch
 
 - [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
@@ -40,13 +58,13 @@
 - [ ] Confirm a staffed support inbox owner, coverage hours and escalation route before publishing support response promises.
 - [ ] Review production backup/export and rollback procedure; a Time Travel bookmark alone is not a full exported backup.
 - [ ] Verify production Worker runtime logs/observability and alert/incident ownership.
-- [ ] Decide whether AI Assistant is included in launch. If yes, first prepare and review production migration 0017 and AI binding, then apply only after explicit approval and run production acceptance tests. If not, keep AI unavailable/hidden in production until a later release.
+- [x] AI Assistant is explicitly enabled only in preview/QA and disabled in Cloudflare production Pages configuration. Production Worker AI binding and migration 0017 remain unconfigured; production AI is not included until separately approved and acceptance-tested.
 - [ ] Confirm final pricing and trial policy against the production application. Do not change current plan pricing without founder approval.
 - [ ] Confirm payment methods are clearly described as manual records until merchant API/webhook integrations are completed.
 
 ## Current production blockers / cautions
 
-1. **Production AI is not ready:** the production Worker settings currently show no Workers AI binding, and production D1 is missing migration 0017.
+1. **Production AI is not ready:** the production Worker has no Workers AI binding and production D1 is missing migration 0017. The app now fails closed and hides the AI Assistant unless the environment flag is explicitly true.
 2. **No live production E2E acceptance:** passing CI and staging smoke tests do not prove the production business workflow.
 3. **Preview freshness:** a new non-production Cloudflare Pages preview was successfully built from `qa-launch-validation`, whose parent is the merged main commit. Direct main deployment remains skipped by the production deployment guard.
 4. **Database integrity:** a D1 `PRAGMA integrity_check` was not verified because the Cloudflare API returned an authorization error. Do not represent it as passed.
