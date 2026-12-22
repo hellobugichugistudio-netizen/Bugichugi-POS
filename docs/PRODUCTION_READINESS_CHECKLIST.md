@@ -11,9 +11,9 @@
 - [x] Public registration is disabled in the isolated QA Worker and production Worker.
 - [x] QA uses a separate D1 database and Worker; existing staging and production databases are not used for QA data.
 - [x] AI Assistant route and navigation fail closed unless `VITE_AI_ASSISTANT_ENABLED=true`.
-- [ ] **External blocker:** Add the exact QA preview origin to the Google OAuth client's Authorized JavaScript origins. Current QA preview test returned `origin_mismatch`.
+- [ ] **External blocker:** Add `https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev` to the staging Google OAuth Web client's Authorized JavaScript origins. The QA Worker CORS allowlist already includes this origin.
 - [ ] **External blocker:** Configure the QA Worker's one-time bootstrap secret and create a synthetic QA owner; then invite separate manager/cashier users.
-- [ ] **Migration gate:** Complete Cloudflare-only build PR and verify no deployment target selects Firebase; QA authenticated E2E must pass before any production release.
+- [x] **Migration gate:** PR #43 merged; every build target selects Cloudflare and CI passed. QA authenticated E2E must still pass before any production release.
 - [ ] Complete authenticated Owner, Manager and Cashier browser acceptance in the isolated QA workspace.
 - [ ] Complete cross-tenant isolation and role-negative tests with separate synthetic workspaces/accounts.
 
@@ -29,7 +29,7 @@
 
 ## 3. Infrastructure, CI/CD and backups
 
-- [x] Main CI and POS Quality Checks passed on the latest audited main commit `79bdb6be557ff215c6cd1566ba73b514c255b399`.
+- [x] Main CI and POS Quality Checks passed on the latest Cloudflare-only main commit `8b23f95fdeea0d5dc4e37b8d2e6f7f1ff1eff6c9` (CI #556 and Quality #289 passed).
 - [x] Cloudflare Pages production deployment remains disabled.
 - [x] Isolated QA D1 has migrations `0001`–`0017` and zero business/test data at audit time.
 - [x] Production D1 remains on migrations `0001`–`0016`; no production migration was applied.
