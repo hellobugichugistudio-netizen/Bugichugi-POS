@@ -13,7 +13,7 @@
 - [x] AI Assistant route and navigation fail closed unless `VITE_AI_ASSISTANT_ENABLED=true`.
 - [ ] **External blocker:** Add the exact QA preview origin to the Google OAuth client's Authorized JavaScript origins. Current QA preview test returned `origin_mismatch`.
 - [ ] **External blocker:** Configure the QA Worker's one-time bootstrap secret and create a synthetic QA owner; then invite separate manager/cashier users.
-- [ ] **External blocker:** Resolve the selected Vercel URL's Firebase Auth `auth/api-key-not-valid` error or approve a controlled Cloudflare backend cutover.
+- [ ] **Migration gate:** Complete Cloudflare-only build PR and verify no deployment target selects Firebase; QA authenticated E2E must pass before any production release.
 - [ ] Complete authenticated Owner, Manager and Cashier browser acceptance in the isolated QA workspace.
 - [ ] Complete cross-tenant isolation and role-negative tests with separate synthetic workspaces/accounts.
 
@@ -60,6 +60,6 @@
 
 ## Launch decision
 
-Production readiness is **not passed**. Passing CI, successful preview deployment and a healthy isolated QA API do not replace authenticated business E2E acceptance or production sign-in verification.
+Production readiness is **not passed**. Firebase is retired as an application backend; Cloudflare Workers + D1 is the sole approved target. Passing CI, successful preview deployment and a healthy isolated QA API do not replace authenticated business E2E acceptance or production sign-in verification.
 
 Do not enable production deployment, apply production migrations, change production Worker bindings/origins or move customer traffic until the founder approves the exact release plan and all critical gates above are closed.

@@ -2,9 +2,10 @@
 
 **Audit date:** 2026-12-22  
 **Target launch window:** 2026-12-23 or 2026-12-24; no production launch today.  
-**Founder-selected temporary URL:** `https://bugichugi-pos.vercel.app`  
+**Cloudflare launch URL candidate:** `https://bugichugi-pos-preview.pages.dev` (not yet released; production deployment remains disabled).  
 **Final custom domain:** Deferred until after initial launch.  
-**Safety rule:** No production deployment, production migration, production Worker change, or live customer traffic before explicit founder authorization.
+**Backend decision:** Cloudflare Workers + D1 only. Firebase is retired as an application backend.  
+**Safety rule:** No production deployment, production migration, production Worker change, or live customer traffic today (2026-12-22).
 
 ## Verified complete
 
@@ -31,7 +32,7 @@
 ## Production configuration facts
 
 - Production Cloudflare Pages is configured for the Cloudflare backend, same-origin API routing and the production Worker service binding. This is preparation only; no new production build has consumed the configuration.
-- Production Worker `bugichugi-pos-production-api` is bound to production D1, has public registration disabled, and currently allows only `https://bugichugi-pos-preview.pages.dev` as a browser origin. The selected Vercel domain is not yet allowlisted.
+- Production Worker `bugichugi-pos-production-api` is bound to production D1, has public registration disabled, and currently allows only `https://bugichugi-pos-preview.pages.dev` as a browser origin. No Vercel launch URL is in scope.
 - Production D1 has migrations `0001`–`0016`; migration `0017_ai_assistant_usage.sql` is not applied.
 - Production Worker has no Workers AI binding. AI Assistant remains disabled in production Pages configuration.
 - Production D1 business tables were previously verified empty for users, businesses, memberships, orders and payment records. No production schema/data writes were performed in this audit.
@@ -39,9 +40,9 @@
 
 ## Must complete before production launch
 
-- [ ] Fix the selected Vercel URL. It currently serves the old Firebase deployment from commit `08501dc68569bde6e9b8351cef29f3016a4fef1a`, not the latest main commit.
-- [ ] Resolve the live Vercel sign-in failure: the login page returned `Firebase: auth/api-key-not-valid`. Verify the Firebase project's API key, API enablement and key restrictions in Google Cloud/Firebase Console, or approve a controlled switch of Vercel to the Cloudflare production backend.
-- [ ] If Cloudflare is selected for the Vercel URL, prepare and review the production Worker allowed-origin change for `https://bugichugi-pos.vercel.app`, the Vercel production environment variables, and first-owner provisioning. Do not apply until explicitly approved.
+- [ ] Complete the Cloudflare-only build PR and verify CI; no build target may select Firebase.
+- [ ] Validate the Cloudflare Pages release candidate using the QA preview, then promote only after authenticated E2E and backup/restore acceptance.
+- [ ] Confirm the temporary Cloudflare launch URL and production Pages deployment settings before release; keep production deployments disabled until the approved release window.
 - [ ] Add the exact QA preview origin `https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev` to the Google OAuth client's Authorized JavaScript origins. A read-only Google sign-in attempt returned `Error 400: origin_mismatch`. Re-test only after the Console change.
 - [ ] Configure the QA Worker's one-time `STAGING_BOOTSTRAP_TOKEN` secret through Cloudflare's secret manager, create a QA owner, and invite separate manager/cashier test users. Do not enable public registration.
 - [ ] Complete authenticated owner, manager and cashier access checks in the isolated QA workspace.
@@ -56,11 +57,11 @@
 
 ## Current launch blockers / cautions
 
-1. **Selected Vercel URL is not launch-ready:** it serves an old Firebase build and Firebase Auth currently returns `auth/api-key-not-valid`.
-2. **Google OAuth:** isolated QA origin currently returns `origin_mismatch`; exact JavaScript origin must be authorized in Google Cloud Console. Vercel's Firebase auth failure occurs before a Google OAuth origin check.
+1. **Cloudflare-only build migration:** the active build path is being changed to Cloudflare for all targets; verify CI and QA preview before release.
+2. **Google OAuth:** isolated QA origin currently returns `origin_mismatch`; exact JavaScript origin must be authorized in the Google OAuth Web Client.
 3. **No authenticated QA E2E yet:** the QA backend is isolated and healthy, but registration is disabled and the one-time bootstrap secret is not configured.
 4. **Production AI is not ready:** production Worker lacks AI binding and production D1 lacks migration 0017. The app now hides AI in production unless explicitly enabled.
-5. **No production cutover:** Cloudflare Pages production deployment is disabled. Vercel production deployment guard has canceled new main builds; current custom URL still points to the older commit.
+5. **No production cutover:** Cloudflare Pages production deployment is disabled. No live traffic has been moved.
 6. **Backup not fully verified:** a D1 export job was generated but not archived; Time Travel bookmark alone is insufficient.
 7. **Database integrity:** D1 `PRAGMA integrity_check` was not verified because Cloudflare returned `SQLITE_AUTH`.
 8. **Payments:** automated bKash/Nagad/card merchant verification is not active; payment entries are manual records.
@@ -69,4 +70,4 @@
 
 ## Launch-day gate
 
-Production launch requires explicit founder authorization after all critical blockers are reviewed. Production must remain disabled until the founder approves the exact release commit, target backend and URL, production Worker/D1 changes, backup/restore checkpoint, and rollback owner.
+Production launch requires a separate release-window approval after all critical blockers are reviewed. Production must remain disabled until the founder approves the exact release commit, Cloudflare target URL, production Worker/D1 changes, backup/restore checkpoint, and rollback owner.
