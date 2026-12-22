@@ -31,6 +31,7 @@ import { useAuth } from '../../context/AuthContext';
 import { usePos } from '../../context/PosContext';
 import type { UserRole } from '../../types/domain';
 
+// Fail closed: AI is visible only when the deployment explicitly enables it.
 const AI_ASSISTANT_ENABLED = import.meta.env.VITE_AI_ASSISTANT_ENABLED === 'true';
 
 const NAV_ITEMS: Array<{
