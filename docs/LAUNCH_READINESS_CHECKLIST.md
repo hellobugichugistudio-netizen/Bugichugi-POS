@@ -8,7 +8,7 @@
 
 ## Verified complete
 
-- [x] Main commit `a7fe4b7f05d1bb3cdeb054b4c1adc7f3bec47cda` has successful GitHub Actions runs for POS Quality Checks and Bugichugi POS CI.
+- [x] Main commit `a7fe4b7f05d1bb3cdeb054b4c1adc7f3bec47b9d` (merge commit `d0464323426deb99027fde450c1d1ff4aafb7b9d`) has successful GitHub Actions runs #264 (POS Quality Checks) and #536 (Bugichugi POS CI).
 - [x] Google sign-in succeeded in staging in a founder-confirmed manual smoke test.
 - [x] Read-only AI Assistant returned a response in staging in a founder-confirmed manual smoke test.
 - [x] Staging D1 has migration `0017_ai_assistant_usage.sql`.
@@ -21,10 +21,10 @@
 - [x] Launch marketing documentation has been updated in PR #39 to avoid claiming roadmap verticals, automated payment verification or production AI availability as live.
 - [x] Support SOP has been updated in PR #39 to identify response targets as internal targets, not a public SLA.
 
-## Must complete before production launch
+## Latest post-merge validation (2026-12-22)\n\n- [x] PR #39 merged into `main` as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.\n- [x] Both post-merge main workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.\n- [x] Cloudflare Pages production deployments remain disabled; a separate QA preview branch is being used to validate the merged main commit without enabling production.\n\n## Must complete before production launch
 
 - [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
-- [ ] Build and verify a fresh staging preview from the latest `main` code. The prior successful preview used the feature branch; the main-branch Pages deployment was skipped because production deployments are disabled.
+- [ ] Build and verify a fresh Cloudflare Pages preview from the exact post-merge main commit using the isolated `qa-launch-validation` preview branch. The direct main-branch Pages deployment is intentionally skipped because production deployments are disabled.
 - [ ] Complete owner, manager and cashier authentication/access checks in a safe QA workspace.
 - [ ] Complete controlled E2E checks with synthetic data: catalog/menu setup, purchase/stock receipt, sale/order, invoice, cash/manual payment record, refund/void, stock ledger, daily closing and reconciliation.
 - [ ] Test tenant isolation and role permissions using separate test accounts/workspaces.
@@ -40,7 +40,7 @@
 
 1. **Production AI is not ready:** the production Worker settings currently show no Workers AI binding, and production D1 is missing migration 0017.
 2. **No live production E2E acceptance:** passing CI and staging smoke tests do not prove the production business workflow.
-3. **Preview freshness:** the current successful preview was deployed from `fix/staging-google-popup-signin`; main and the docs branch were skipped by Pages configuration. The docs branch has now been added to the preview allowlist, but a successful fresh deployment must still be observed.
+3. **Preview freshness:** the post-merge main commit has passed CI. A dedicated `qa-launch-validation` branch now points to that commit and is allowlisted for a non-production Cloudflare Pages preview; successful completion of that fresh preview is still pending.
 4. **Database integrity:** a D1 `PRAGMA integrity_check` was not verified because the Cloudflare API returned an authorization error. Do not represent it as passed.
 5. **Payment gateway:** automated bKash/Nagad/card verification is not active. Current payment entries are manual records.
 6. **Commercial scope:** Restaurant POS is the current commercial product. Other verticals marked Coming Soon must not be marketed as live.
