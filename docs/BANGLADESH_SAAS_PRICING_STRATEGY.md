@@ -1,42 +1,63 @@
 # BUGICHUGI POS — Bangladesh SaaS Pricing Strategy
 
-**Status:** Proposed Commercial Pricing Analysis — Pending Founder Approval  
-**Target Market:** Restaurants, cafes, fast-food outlets, cloud kitchens, and SME F&B groups in Bangladesh (`BDT ৳`, `Asia/Dhaka`)  
-**Live Application Baseline (`/src/services/platformDefaults.ts`):** Starter `৳499/mo`, Growth `৳999/mo`, Professional `৳1,999/mo`, Enterprise `Custom` (**UNMODIFIED** in code until commercial pricing sign-off).
+**Status:** Commercial pricing proposal — pending founder approval  
+**Currency:** BDT (৳)  
+**Product scope:** Restaurant POS is the current commercial product. Other vertical products remain Coming Soon until separately approved and released.
+
+> **Important distinction:** The repository's current default plan configuration is not proof that every plan, price, entitlement or trial is active in the live production environment. Verify the production application and billing workflow before publishing prices or accepting payment. Do not change pricing constants or platform settings without explicit founder approval.
 
 ---
 
-## 1. Competitive Benchmark Analysis (Bangladesh F&B POS Market)
+## 1. Current repository default plan configuration
 
-| Vendor / Segment | Typical Monthly Price (BDT) | Setup / Training Fee | Core Positioning & Gaps |
-| :--- | :--- | :--- | :--- |
-| **Budget Entry Tools** (Rosuii Starter, Posware, Chilly POS) | `৳500 – ৳1,000 / mo` | `৳2,000 – ৳3,000` | Low monthly entry but limited Kitchen Display, weak recipe BOM stock deduction, or fragile browser storage during internet drops. |
-| **Mid-Market F&B Suites** (SigmaTurn, FlexifyDine Basic/Advanced, Restora Core) | `৳1,499 – ৳2,500 / mo` | `৳3,000 – ৳5,000` | Full KOT/KDS + VAT + table service. Offline reliability varies significantly; add-on waiter/KDS modules often cost extra. |
-| **Multi-Branch / ERP Tiers** (FlexifyDine Ultimate, Restora Top Tier, AllofBD) | `৳4,000 – ৳8,000+ / mo` | Custom | Multi-branch reporting, central stock & supplier ledgers, priority SLAs. |
+The current `src/services/platformDefaults.ts` defines these defaults:
 
----
+| Plan | Configured monthly price | Configured scope / notes |
+| :--- | ---: | :--- |
+| Free | ৳0 | Core POS, billing, business setup and basic sales records; one branch; basic team access; selected offline workflows |
+| Starter | ৳499/mo | Basic POS, billing, menu management and sales reports; one branch; up to 5 staff; up to 150 items |
+| Growth | ৳999/mo | Starter plus inventory, CRM, staff management and advanced sales analytics; 1–2 branches; up to 20 staff; up to 750 items |
+| Professional | ৳1,999/mo | Growth plus multi-branch options, advanced business reports and additional management features; up to 10 branches; unlimited staff |
+| Enterprise | Custom | Custom integrations, enterprise management, dedicated support and custom business modules |
 
-## 2. Live Configured Pricing vs. Proposed Commercial Tiers
+These are code defaults only. Production entitlements, plan activation, feature gates and billing must be checked against the production build before a public price card is finalized.
 
-> **Important Safeguard:** The currently deployed pricing constants in `/src/services/platformDefaults.ts` (`৳499 / ৳999 / ৳1,999`) remain **live and unchanged** until explicit commercial approval.
+## 2. Proposed commercial pricing — not approved
 
-| Tier | Current Live Code Price (`platformDefaults.ts`) | **Proposed Commercial Rate (Pending Approval)** | Target Buyer Profile | Recommended Guardrails & Entitlements |
-| :--- | :--- | :--- | :--- | :--- |
-| **Starter** | `৳499 / mo` | **`৳990 / mo`** (`৳9,900 / yr` with 2 months free) | Single-counter takeaway stalls, kiosks, small coffee shops (1 branch, ≤5 staff) | POS Counter, BDT minor-unit VAT, thermal receipt printing, IndexedDB offline queue, Z-report, up to 150 menu items. |
-| **Growth** *(Anchor)* | `৳999 / mo` | **`৳1,990 / mo`** (`৳19,900 / yr` with 2 months free) | Dine-in restaurants, casual cafes, cloud kitchens (1–2 branches, ≤20 staff) | Everything in Starter + Table Floor Plan, Kitchen Display System (KDS), BOM Recipe Costing & Historical COGS, Suppliers & POs, Customer CRM & Loyalty. |
-| **Professional** | `৳1,999 / mo` | **`৳3,990 / mo`** (`৳39,900 / yr` with 2 months free) | Growing dining groups & multi-outlet franchises (up to 10 branches, unlimited staff) | Everything in Growth + Multi-Branch consolidated analytics, priority diagnostics/backup restore, dedicated WhatsApp SLA, upcoming Retail/Inventory cross-module eligibility. |
-| **Enterprise** | `Custom` | **Custom Quote** (`৳7,500+ / mo` indicative baseline) | Food courts, nationwide chains, hotel F&B groups (10+ outlets) | Custom onboarding migration, SLA contract, dedicated merchant gateway webhook setup, custom BI exports. |
+The following rates are proposals for founder review only. They must not be displayed publicly or written into code until approved.
 
----
+| Tier | Proposed monthly rate | Proposed annual rate | Intended customer |
+| :--- | ---: | ---: | --- |
+| Starter | ৳990 | ৳9,900 | Single-counter small restaurant or cafe |
+| Growth | ৳1,990 | ৳19,900 | Growing restaurant or small group |
+| Professional | ৳3,990 | ৳39,900 | Multi-outlet operator |
+| Enterprise | Custom | Custom | Chains and custom rollouts |
 
-## 3. Recommended Onboarding, Trial & Billing Policy
+The proposed annual rates are illustrative and should be recalculated against the approved billing policy before publication.
 
-1. **14-Day Free Trial (Zero Card Required):**
-   - Full access to `01 — Restaurant POS` workspace via verified Google Sign-In.
-   - Automated near-expiry warning banner surfaces inside `PosLayout` when `<= 3 days` remain, paired with a direct **Request Plan Renewal Invoice** workflow.
-2. **Optional White-Glove Setup Fee (`৳2,500` one-time — waived on Annual prepay):**
-   - Covers menu CSV/item entry, BOM recipe ingredient setup, VAT/service charge configuration, and 1-hour Bangla/English staff training via Google Meet or on-site (Dhaka Metro).
-3. **Annual Billing Incentive:**
-   - Configuring `annualDiscountPercent: 17` (~2 months free) in Central Super Admin (`/admin` → Platform Settings) lowers churn and funds upfront support/onboarding CAC.
-4. **Pilot Cohort Discount Strategy (First 10 Dhaka Pilot Outlets):**
-   - Offer 3 months at locked Starter/Growth founding-partner pricing (`৳499` / `৳999` current live tiers) in exchange for structured QA feedback and verifiable operational case studies once active.
+## 3. Trial and onboarding policy — verify before public promise
+
+- Repository defaults specify a 14-day trial. Confirm the production setting and actual trial activation path before advertising a 14-day trial.
+- A setup/onboarding fee of ৳2,500 was previously proposed, with a possible annual-prepay waiver. This is not approved.
+- A founding-partner offer for the first 10 pilot outlets at current code-default Starter/Growth rates was previously proposed. It is not approved until eligibility, dates, payment terms and operational process are confirmed.
+- Do not advertise automatic card billing or automatic bKash/Nagad merchant verification. Payment records for non-cash methods are manual until a verified merchant integration is implemented.
+
+## 4. Pricing approval checklist
+
+Before public launch, founder approval is required for:
+- [ ] Which plans are publicly available at launch (including whether Free is offered).
+- [ ] Exact monthly and annual prices.
+- [ ] Plan entitlements, branch/staff/item limits and feature gates.
+- [ ] Trial duration, eligibility and conversion flow.
+- [ ] Setup fee, discounts, pilot offer and referral credits.
+- [ ] Accepted payment methods and the manual verification process.
+- [ ] Refund, cancellation, renewal and suspension policy.
+- [ ] Public pricing page copy and customer-facing terms.
+
+## 5. Pricing safety rules
+
+1. Never describe proposed rates as live prices.
+2. Never change `src/services/platformDefaults.ts` or production platform settings without explicit founder approval.
+3. Never promise a plan feature until its production feature gate and workflow have been verified.
+4. Keep manual payment recording distinct from automated merchant payment verification.
+5. Save the founder's approved price/entitlement matrix and effective date before publishing a pricing page.
