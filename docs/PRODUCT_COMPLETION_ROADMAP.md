@@ -1,6 +1,11 @@
 # BUGICHUGI POS — Overall Completion Roadmap
 
-Last updated: 2026-12-21  
+Last updated: 2026-12-22
+
+## Backend decision — 2026-12-22
+- Founder selected Cloudflare Workers + D1 as the only approved POS backend; Firebase is not an application runtime or deployment target.
+- PR #43 enforces Cloudflare AuthContext/AuthPages selection for all build environments and removes the Firebase compatibility build from CI.
+- Production remains disabled while QA authentication and authenticated business E2E are completed.  
 Working branch: `migration/cloudflare-only-backend`  
 Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/pull/34
 
