@@ -1,60 +1,71 @@
 # BUGICHUGI POS — Launch Readiness Checklist
 
 **Audit date:** 2026-12-22  
-**Target:** Launch readiness today; production launch window 2026-12-23 or 2026-12-24.  
-**Temporary launch URL selected:** `https://bugichugi-pos.vercel.app`  
-**Final custom domain:** Deferred; founder will decide after initial launch.  
-**Rule:** No production deployment, production migration, production Worker change or live customer traffic before explicit founder authorization.
+**Target launch window:** 2026-12-23 or 2026-12-24; no production launch today.  
+**Founder-selected temporary URL:** `https://bugichugi-pos.vercel.app`  
+**Final custom domain:** Deferred until after initial launch.  
+**Safety rule:** No production deployment, production migration, production Worker change, or live customer traffic before explicit founder authorization.
 
 ## Verified complete
 
-- [x] Main commit `d0464323426deb99027fde450c1d1ff4aafb7b9d` has successful post-merge GitHub Actions runs: POS Quality Checks #264 and Bugichugi POS CI #536.
-- [x] Google sign-in succeeded in staging in a founder-confirmed manual smoke test.
-- [x] Read-only AI Assistant returned a response in staging in a founder-confirmed manual smoke test.
-- [x] Staging D1 has migration `0017_ai_assistant_usage.sql`.
-- [x] Production D1 currently has migrations `0001` through `0016`; migration `0017` is not applied.
-- [x] Production D1 query shows no migration 0017 yet. No production schema change was made in this audit.
-- [x] Production Pages deployment is disabled in the Cloudflare project configuration.
-- [x] Production Pages environment configuration now has an empty `VITE_CLOUDFLARE_API_URL`, so a future build can use the same-origin API route/service binding. This is configuration preparation only; no production build has consumed it yet.
-- [x] Production Pages service binding points to `bugichugi-pos-production-api`.
-- [x] Production Worker has a D1 binding to `bugichugi-pos-production`, Google Client ID and the production Pages origin allowlist.
-- [x] Launch marketing documentation has been updated in PR #39 to avoid claiming roadmap verticals, automated payment verification or production AI availability as live.
-- [x] Support SOP has been updated in PR #39 to identify response targets as internal targets, not a public SLA.
-
-## Latest post-merge validation (2026-12-22)
-
-- [x] PR #39 merged into `main` as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.
-- [x] Post-merge GitHub Actions workflows completed successfully: POS Quality Checks #264 and Bugichugi POS CI #536.
-- [x] Fresh Cloudflare Pages preview deployed successfully from `qa-launch-validation` (based on the merged main commit); preview URL: `https://6a4742bf.bugichugi-pos-preview.pages.dev`.
-- [x] Vercel preview for the QA branch is `READY`; it is a preview deployment, not the selected public production URL.
+- [x] PR #39 launch documentation merged as `d0464323426deb99027fde450c1d1ff4aafb7b9d`.
+- [x] PR #40 AI Assistant fail-closed production feature gate merged as `922a3117c9b77791f4f2bc6a26bc8e3ade29c0e3`.
+- [x] PR #41 public landing/legal copy corrections merged as `36db4ff59e093235fca96cc619d16277e9b513ec`.
+- [x] PR #39 checks passed: POS Quality Checks #264 and Bugichugi POS CI #536.
+- [x] PR #40 checks passed: POS Quality Checks #272 and Bugichugi POS CI #540.
+- [x] PR #41 checks passed on its branch: POS Quality Checks #279 and Bugichugi POS CI #543.
+- [x] A dedicated non-production D1 database `bugichugi-pos-qa-20261222` was created in APAC, separate from existing staging and production.
+- [x] QA database migrations `0001` through `0017` were applied from the repository.
+- [x] QA database query verified zero users, businesses, memberships, orders, payment-ledger rows and AI usage rows; 19 application tables are present.
+- [x] Dedicated QA Worker `bugichugi-pos-qa-api` deployed with its own D1 binding and Workers AI binding.
+- [x] Dedicated Cloudflare Pages project `bugichugi-pos-qa-preview` created with its preview service binding connected to the QA Worker. Production deployments are disabled and the production environment has no QA service binding.
+- [x] QA preview `https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev` built and deployed successfully.
+- [x] Live read-only QA checks: landing, Privacy, Terms and Data Protection pages returned HTTP 200; same-origin `/api/health` returned HTTP 200 with D1 connected.
+- [x] QA registration remains disabled. No synthetic users or businesses were created; the one-time bootstrap secret has not been configured.
+- [x] AI Assistant is fail-closed in code: hidden and route-redirected unless `VITE_AI_ASSISTANT_ENABLED=true`.
+- [x] Cloudflare staging/QA preview flag is `true`; Cloudflare production Pages flag is `false`.
+- [x] PR #41 removes stale Firestore-specific public copy, narrows offline capability claims, and clarifies that AI is not live in public production.
 - [x] Cloudflare Pages production deployments remain disabled.
+
+## Production configuration facts
+
+- Production Cloudflare Pages is configured for the Cloudflare backend, same-origin API routing and the production Worker service binding. This is preparation only; no new production build has consumed the configuration.
+- Production Worker `bugichugi-pos-production-api` is bound to production D1, has public registration disabled, and currently allows only `https://bugichugi-pos-preview.pages.dev` as a browser origin. The selected Vercel domain is not yet allowlisted.
+- Production D1 has migrations `0001`–`0016`; migration `0017_ai_assistant_usage.sql` is not applied.
+- Production Worker has no Workers AI binding. AI Assistant remains disabled in production Pages configuration.
+- Production D1 business tables were previously verified empty for users, businesses, memberships, orders and payment records. No production schema/data writes were performed in this audit.
+- A production D1 export job was generated, but the resulting SQL file was not downloaded and archived; do not count this as a verified durable backup. A Time Travel bookmark is also not a full export.
 
 ## Must complete before production launch
 
-- [ ] Configure and verify `bugichugi-pos.vercel.app` as the temporary public launch URL and verify Google OAuth authorized origins/redirect URIs for that exact host.
-- [x] Fresh Cloudflare Pages non-production preview built and deployed successfully from QA branch `qa-launch-validation`, commit `a9a013c3f530d87641500e5bf741752cbf1d5247`, based on merged main commit `d0464323426deb99027fde450c1d1ff4aafb7b9d`: `https://6a4742bf.bugichugi-pos-preview.pages.dev`. Direct main-branch production deployment remains intentionally disabled.
-- [ ] Complete owner, manager and cashier authentication/access checks in a safe QA workspace.
-- [ ] Complete controlled E2E checks with synthetic data: catalog/menu setup, purchase/stock receipt, sale/order, invoice, cash/manual payment record, refund/void, stock ledger, daily closing and reconciliation.
-- [ ] Test tenant isolation and role permissions using separate test accounts/workspaces.
-- [ ] Test duplicate/retry/idempotency behavior and offline recovery without touching the existing staging workspace's business data.
-- [ ] Confirm a staffed support inbox owner, coverage hours and escalation route before publishing support response promises.
-- [ ] Review production backup/export and rollback procedure; a Time Travel bookmark alone is not a full exported backup.
-- [ ] Verify production Worker runtime logs/observability and alert/incident ownership.
-- [ ] Decide whether AI Assistant is included in launch. If yes, first prepare and review production migration 0017 and AI binding, then apply only after explicit approval and run production acceptance tests. If not, keep AI unavailable/hidden in production until a later release.
-- [ ] Confirm final pricing and trial policy against the production application. Do not change current plan pricing without founder approval.
-- [ ] Confirm payment methods are clearly described as manual records until merchant API/webhook integrations are completed.
+- [ ] Fix the selected Vercel URL. It currently serves the old Firebase deployment from commit `08501dc68569bde6e9b8351cef29f3016a4fef1a`, not the latest main commit.
+- [ ] Resolve the live Vercel sign-in failure: the login page returned `Firebase: auth/api-key-not-valid`. Verify the Firebase project's API key, API enablement and key restrictions in Google Cloud/Firebase Console, or approve a controlled switch of Vercel to the Cloudflare production backend.
+- [ ] If Cloudflare is selected for the Vercel URL, prepare and review the production Worker allowed-origin change for `https://bugichugi-pos.vercel.app`, the Vercel production environment variables, and first-owner provisioning. Do not apply until explicitly approved.
+- [ ] Add the exact QA preview origin `https://bb70a5e7.bugichugi-pos-qa-preview.pages.dev` to the Google OAuth client's Authorized JavaScript origins. A read-only Google sign-in attempt returned `Error 400: origin_mismatch`. Re-test only after the Console change.
+- [ ] Configure the QA Worker's one-time `STAGING_BOOTSTRAP_TOKEN` secret through Cloudflare's secret manager, create a QA owner, and invite separate manager/cashier test users. Do not enable public registration.
+- [ ] Complete authenticated owner, manager and cashier access checks in the isolated QA workspace.
+- [ ] Complete controlled E2E tests with synthetic data: catalog/menu setup, purchase/stock receipt, sale/order, invoice, manual payment record, refund/void, stock ledger, daily close and reconciliation.
+- [ ] Test tenant isolation, role permissions, duplicate/retry/idempotency and offline recovery in QA.
+- [ ] Verify production D1 backup download/archive and perform a restore rehearsal into a disposable database. `PRAGMA integrity_check` remains unverified because the Cloudflare API returned `SQLITE_AUTH`.
+- [ ] Verify production Worker runtime logs, monitoring, alert ownership and incident escalation.
+- [ ] Confirm staffed support inbox owner, coverage hours and escalation route; internal response targets are not a public SLA.
+- [ ] Confirm final pricing and trial policy against the production application. Do not change plan pricing without founder approval.
+- [ ] Keep bKash/Nagad/Card/Bank Transfer clearly labeled as manual records; automated merchant verification/webhooks are not active.
+- [ ] Record final release commit, production Worker version, migration list, verified backup/restore checkpoint, target URL and rollback owner before any production launch.
 
-## Current production blockers / cautions
+## Current launch blockers / cautions
 
-1. **Production AI is not ready:** the production Worker settings currently show no Workers AI binding, and production D1 is missing migration 0017.
-2. **No live production E2E acceptance:** passing CI and staging smoke tests do not prove the production business workflow.
-3. **Preview freshness:** a new non-production Cloudflare Pages preview was successfully built from `qa-launch-validation`, whose parent is the merged main commit. Direct main deployment remains skipped by the production deployment guard.
-4. **Database integrity:** a D1 `PRAGMA integrity_check` was not verified because the Cloudflare API returned an authorization error. Do not represent it as passed.
-5. **Payment gateway:** automated bKash/Nagad/card verification is not active. Current payment entries are manual records.
-6. **Commercial scope:** Restaurant POS is the current commercial product. Other verticals marked Coming Soon must not be marketed as live.
-7. **Support SLA:** documented response times are internal targets, not public commitments, until staffing and monitoring are confirmed.
-8. **Domain transition:** the initial launch uses `bugichugi-pos.vercel.app`; any future custom domain change must include DNS, TLS, Google OAuth, CORS/allowed-origin and production Pages/Worker configuration checks before switching.
+1. **Selected Vercel URL is not launch-ready:** it serves an old Firebase build and Firebase Auth currently returns `auth/api-key-not-valid`.
+2. **Google OAuth:** isolated QA origin currently returns `origin_mismatch`; exact JavaScript origin must be authorized in Google Cloud Console. Vercel's Firebase auth failure occurs before a Google OAuth origin check.
+3. **No authenticated QA E2E yet:** the QA backend is isolated and healthy, but registration is disabled and the one-time bootstrap secret is not configured.
+4. **Production AI is not ready:** production Worker lacks AI binding and production D1 lacks migration 0017. The app now hides AI in production unless explicitly enabled.
+5. **No production cutover:** Cloudflare Pages production deployment is disabled. Vercel production deployment guard has canceled new main builds; current custom URL still points to the older commit.
+6. **Backup not fully verified:** a D1 export job was generated but not archived; Time Travel bookmark alone is insufficient.
+7. **Database integrity:** D1 `PRAGMA integrity_check` was not verified because Cloudflare returned `SQLITE_AUTH`.
+8. **Payments:** automated bKash/Nagad/card merchant verification is not active; payment entries are manual records.
+9. **Commercial scope:** Restaurant POS is the current commercial product. Other verticals marked Coming Soon must not be marketed as live.
+10. **Support SLA:** documented response times are internal targets, not public commitments, until staffing and monitoring are confirmed.
 
 ## Launch-day gate
 
-Production launch requires explicit founder authorization after the above items are reviewed. Before any production action, record the exact approved commit, production Worker version, migration list, backup/restore checkpoint, target domain and rollback owner. Keep the production deployment gate disabled until that approval is received.
+Production launch requires explicit founder authorization after all critical blockers are reviewed. Production must remain disabled until the founder approves the exact release commit, target backend and URL, production Worker/D1 changes, backup/restore checkpoint, and rollback owner.
