@@ -1,14 +1,15 @@
 # BUGICHUGI POS — Overall Completion Roadmap
 
 Last updated: 2026-12-21  
-Working branch: `migration/cloudflare-clean-staging`  
+Working branch: `migration/cloudflare-only-backend`  
 Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-POS/pull/34
 
 ## Delivery guardrails
 
 - All implementation and validation work stays on `migration/cloudflare-clean-staging`.
-- Do not merge to `main`, deploy production, change production Firebase/Cloudflare resources, enable paid billing, or trigger a Vercel deployment without a separate explicit approval.
-- Keep legacy Firebase source/data intact for rollback until Cloudflare preview acceptance and a separate removal decision.
+- Cloudflare Workers + D1 is the only approved application backend. Do not use Firebase for application runtime, auth, data, functions or deployments.
+- Do not deploy production, change production Cloudflare resources, enable paid billing, or trigger a Vercel deployment without separate release-window approval.
+- Legacy Firebase source and old Firebase data are not part of the active product. Keep the source archive isolated only until Cloudflare QA acceptance is complete; then remove Firebase packages, configs and legacy modules in a dedicated cleanup PR.
 - A feature is not considered complete because its UI exists. Completion requires backend authorization, tenant isolation, idempotency, tests, staging deployment where approved, and authenticated browser acceptance.
 - Planned business-template capabilities must remain visibly planned and must not be enabled by dashboard/navigation code.
 
@@ -43,7 +44,7 @@ Pull request: #34 — https://github.com/hellobugichugistudio-netizen/Bugichugi-
 | Bank statement import & matching | SERVER-SIDE MATCH HARDENED / CSV IMPORT HARDENED / STAGING VERIFY PENDING | Dedicated manager-only match endpoint validates same-tenant statement/ledger, active bank or wallet account, exact amount/direction, date tolerance and optimistic version; audit event; unique partial index prevents ledger entry reuse; generic record updates blocked for match state; imported rows must be created unmatched and matched rows cannot be deleted. CSV partial-import recovery reloads persisted rows for safe retry. Remaining: partial/split allocations; reconciliation period locks; dedicated audit review UI. Unmatched resolution and reasoned review are implemented in the API/UI. Current UI provides possible bank-charge hints only (no automatic ledger posting) and filtered CSV export. |
 | Finance reports | PARTIAL | Reconcile sales collection, supplier payments, refunds, expenses, daily closing and bank statement against cash ledger; test date filters, account balances and export arithmetic. |
 | Offline-first & sync | PARTIAL | Browser reload/offline/reconnect/replay/conflict E2E; duplicate replay prevention; stale catalog and settlement recovery; failed queue retry and observability. |
-| Frontend migration | PARTIAL | Authenticated journey parity, responsive QA, accessibility, error boundaries, and no active Firebase runtime imports. Retain legacy Firebase files until approved rollback window ends. |
+| Frontend migration | PARTIAL | Cloudflare-only build selection is being enforced for all targets. Authenticated journey parity, responsive QA, accessibility and error-boundary acceptance remain; remove archived Firebase source/dependencies after QA acceptance. |
 | Cloudflare staging & Pages preview | PARTIAL | Confirm current Worker version and D1 migrations from live staging; deploy latest approved staging Worker/migrations only after checks; authenticated browser acceptance. |
 | Public product website & legal | PARTIAL | Verify product claims against actually available capabilities, pricing/plan gates, support/legal content and walkthrough accuracy. |
 | Security, audit & reliability | PARTIAL | Full tenant-isolation and role-negative suite, idempotency races, audit completeness, input limits, backup/restore drill, load/CPU/subrequest checks. |
