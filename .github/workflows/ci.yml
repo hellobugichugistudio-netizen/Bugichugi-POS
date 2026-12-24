@@ -1,8 +1,8 @@
-name: Bugichugi POS CI
+name: Bugichugi POS Cloudflare CI
 
 on:
   push:
-    branches: [main, feature/universal-business-platform, 'integration/**', 'migration/cloudflare-clean-staging']
+    branches: [main, feature/universal-business-platform, 'integration/**', 'migration/cloudflare-clean-staging', 'migration/cloudflare-only-backend', 'chore/disable-firebase-deploy-paths']
   pull_request:
     branches: [main, feature/universal-business-platform]
 
@@ -23,12 +23,6 @@ jobs:
         with:
           node-version: '24.12.0'
 
-      - name: Setup Java for Firebase Emulator
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
@@ -41,11 +35,11 @@ jobs:
       - name: TypeScript typecheck & ESLint security rules
         run: bun run lint
 
-      - name: Run Node unit & Firestore Emulator integration tests
-        run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test"
+      - name: Run Node unit tests
+        run: bun run test
 
-      - name: Run real Firestore Security Rules authorization tests
-        run: bunx --yes firebase-tools emulators:exec --only firestore --project demo-bugichugi-pos "bun run test:rules"
+      - name: Run Cloudflare Worker API integration tests
+        run: bun run test:worker
 
       - name: Run Vitest component & route guard tests
         run: bun run test:vitest
@@ -53,24 +47,3 @@ jobs:
       - name: Run Cloudflare staging production build
         run: VITE_POS_BACKEND=cloudflare bun run build
 
-      - name: Verify Firebase compatibility build for Vercel production
-        run: VITE_POS_BACKEND=firebase bun run build
-
-  verify-functions-typecheck:
-    name: Cloud Functions TypeScript Check
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install & typecheck Firebase Functions
-        working-directory: functions
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build

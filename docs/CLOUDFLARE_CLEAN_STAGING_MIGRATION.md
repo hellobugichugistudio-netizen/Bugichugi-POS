@@ -1,4 +1,6 @@
-# Cloudflare clean staging (migration)
+# Cloudflare clean staging (historical migration record)
+
+> 2026-12-22 decision: BUGICHUGI POS is Cloudflare-only. Firebase is no longer an approved application backend. The Vite build now selects the Cloudflare AuthContext/AuthPages for every deployment target; Firebase compatibility files are not selected by any build. Legacy files are retained temporarily as migration/test archive only and are not a deploy target.
 
 ## Resources
 - Git branch: `migration/cloudflare-clean-staging`
@@ -10,7 +12,7 @@
 
 ## Environment isolation
 - Cloudflare Pages preview builds use the Cloudflare/D1 AuthContext and Pages Function `/api/*` proxy.
-- Vercel builds select the Firebase AuthContext/AuthPages compatibility modules by default (`VERCEL_ENV` is set by Vercel). The existing Firebase production backend remains the production path until a separately approved and acceptance-tested cutover.
+- Every build target selects the Cloudflare AuthContext/AuthPages and Cloudflare Workers + D1 transport. `VERCEL_ENV` no longer selects Firebase.
 - The Vercel project is not deployed by this migration workflow. Do not infer production readiness from a passing Cloudflare preview.
 - The Cloudflare Pages project has `production_deployments_enabled=false`; only the authorized migration branch is allowlisted for preview builds.
 - Public registration remains disabled on the staging Worker.
@@ -19,7 +21,7 @@
 - The clean D1 database was created separately and contains no imported Firebase production or staging business data.
 - D1 migrations `0001` through `0016` are applied on the staging database.
 - A D1 SQL export was completed before applying migrations `0012` through `0016`.
-- Firebase legacy files and data remain intact. No destructive migration or production Firebase mutation is part of this work.
+- Existing Firebase files/data are not connected to the active POS application. No Firebase deploy or data import is part of the Cloudflare-only release path; legacy source is temporarily retained only as a rollback/test archive.
 
 ## Implemented staging backend scope
 - Tenant-scoped authentication and records, workspace membership, POS orders and payment settlement primitives.

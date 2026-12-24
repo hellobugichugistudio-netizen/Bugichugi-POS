@@ -3,15 +3,6 @@ import { cloudflareGoogleNonce } from './cloudflareTransport';
 
 interface GoogleCredentialResponse {
   credential?: string;
-  select_by?: string;
-}
-
-interface GooglePromptNotification {
-  isNotDisplayed(): boolean;
-  isSkippedMoment(): boolean;
-  isDismissedMoment(): boolean;
-  getNotDisplayedReason?(): string;
-  getSkippedReason?(): string;
 }
 
 interface GoogleIdentityApi {
@@ -23,7 +14,15 @@ interface GoogleIdentityApi {
     cancel_on_tap_outside?: boolean;
     context?: 'signin' | 'signup' | 'use';
   }): void;
-  prompt(callback?: (notification: GooglePromptNotification) => void): void;
+  renderButton(parent: HTMLElement, options: {
+    type?: 'standard' | 'icon';
+    theme?: 'outline' | 'filled_blue' | 'filled_black';
+    size?: 'large' | 'medium' | 'small';
+    text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+    shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+    width?: number;
+    logo_alignment?: 'left' | 'center';
+  }): void;
 }
 
 declare global {
@@ -53,7 +52,10 @@ function loadGoogleIdentity(): Promise<void> {
     const onLoad = () => {
       cleanup();
       if (window.google?.accounts?.id) resolve();
-      else reject(new ApiError('Google Identity Services did not initialize.', 503));
+      else {
+        googleScriptPromise = null;
+        reject(new ApiError('Google Identity Services did not initialize.', 503));
+      }
     };
     const onError = () => {
       cleanup();
@@ -73,44 +75,61 @@ function loadGoogleIdentity(): Promise<void> {
   return googleScriptPromise;
 }
 
-export async function requestGoogleCredential(): Promise<{ credential: string; nonce: string }> {
-  const clientId = getGoogleClientId();
-  const { nonce } = await cloudflareGoogleNonce();
-  await loadGoogleIdentity();
-  const google = window.google?.accounts?.id;
-  if (!google) throw new ApiError('Google Identity Services is unavailable.', 503);
+/**
+ * Mount Google's official sign-in button. Unlike the One Tap prompt API,
+ * renderButton opens the account chooser from a direct user click and works
+ * when One Tap/FedCM prompts are unavailable or suppressed by the browser.
+ */
+export function mountGoogleSignInButton(
+  container: HTMLElement,
+  onCredential: (result: { credential: string; nonce: string }) => void,
+  onError: (error: Error) => void,
+): () => void {
+  let active = true;
 
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const timeout = window.setTimeout(() => finish(new ApiError('Google sign-in timed out. Please try again.', 408)), 60000);
-    const finish = (error?: Error, value?: { credential: string; nonce: string }) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timeout);
-      if (error) reject(error);
-      else if (value) resolve(value);
-      else reject(new ApiError('Google sign-in did not return a credential.', 401));
-    };
+  void (async () => {
+    try {
+      const clientId = getGoogleClientId();
+      const { nonce } = await cloudflareGoogleNonce();
+      await loadGoogleIdentity();
+      if (!active) return;
 
-    google.initialize({
-      client_id: clientId,
-      nonce,
-      auto_select: false,
-      cancel_on_tap_outside: true,
-      context: 'signin',
-      callback: (response) => {
-        if (!response.credential) {
-          finish(new ApiError('Google did not return a valid ID token.', 401));
-          return;
-        }
-        finish(undefined, { credential: response.credential, nonce });
-      },
-    });
-    google.prompt((notification) => {
-      if (notification.isNotDisplayed() || notification.isSkippedMoment() || notification.isDismissedMoment()) {
-        const reason = notification.getNotDisplayedReason?.() || notification.getSkippedReason?.() || 'prompt dismissed';
-        finish(new ApiError(`Google sign-in prompt unavailable: ${reason}.`, 401));
-      }
-    });
-  });
+      const google = window.google?.accounts?.id;
+      if (!google) throw new ApiError('Google Identity Services is unavailable.', 503);
+
+      google.initialize({
+        client_id: clientId,
+        nonce,
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        context: 'signin',
+        callback: (response) => {
+          if (!active) return;
+          if (!response.credential) {
+            onError(new ApiError('Google did not return a valid ID token.', 401));
+            return;
+          }
+          onCredential({ credential: response.credential, nonce });
+        },
+      });
+
+      const width = Math.max(200, Math.min(400, Math.floor(container.getBoundingClientRect().width || 360)));
+      google.renderButton(container, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: 'continue_with',
+        shape: 'rectangular',
+        logo_alignment: 'left',
+        width,
+      });
+    } catch (error) {
+      if (active) onError(error instanceof Error ? error : new ApiError('Google sign-in could not be initialized.', 503));
+    }
+  })();
+
+  return () => {
+    active = false;
+    container.replaceChildren();
+  };
 }
