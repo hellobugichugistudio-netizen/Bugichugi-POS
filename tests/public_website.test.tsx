@@ -85,7 +85,7 @@ describe('Public BUGICHUGI POS Website', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/BUGICHUGI STUDIO PRESENTS/i)).toBeInTheDocument();
+    expect(screen.getByText(/BUGICHUGI DIGITAL PRESENTS/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /One Platform\.Smarter Business\./i })).toBeInTheDocument();
     expect(screen.getByText(/Start Free\. Upgrade Only When You Need More\./i)).toBeInTheDocument();
     expect(screen.getByText(/Your Business Doesn't Stop When the Internet Does\./i)).toBeInTheDocument();
