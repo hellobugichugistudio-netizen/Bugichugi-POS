@@ -1,0 +1,33 @@
+# CODEOWNERS - Auto-assign reviewers for Bugichugi POS repo
+# This file respects the security constraint: NO PR #48 merge without owner approval
+
+# Owner has final approval on all changes
+@mdakibhasan owner
+
+# Workers API changes - requires owner approval (Cloudflare Worker bindings, D1, AI routes)
+# This prevents accidental PR #48 merges without explicit owner sign-off
+workers/api/ @mdakibhasan
+
+# Cloudflare configuration files - requires owner approval
+workers/wrangler.toml @mdakibhasan
+workers/api/src/index.js @mdakibhasan
+
+# Frontend changes - can be reviewed by senior team
+src/pages/ @mdakibhasan
+src/services/ @mdakibhasan
+src/context/ @mdakibhasan
+src/components/ @mdakibhasan
+
+# Test files - quality checks
+tests/ @mdakibhasan
+
+# Configuration files - owner approval
+.env* @mdakibhasan
+wrangler.toml @mdakibhasan
+.vmware.json @mdakibhasan
+
+# Documentation - informational
+docs/ @mdakibhasan
+
+# Anything not explicitly covered - owner approval for safety
+* @mdakibhasan
