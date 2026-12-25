@@ -29,6 +29,17 @@ export const onRequest = async ({ request, env }: PagesContext): Promise<Respons
   headers.delete('host');
   headers.set('x-forwarded-host', incoming.host);
 
+  // The QA Worker intentionally accepts only explicitly allowlisted origins.
+  // Pages preview deployment URLs are generated per build, so normalize only
+  // requests arriving through this dedicated QA Pages project to its already
+  // allowlisted stable origin before forwarding through the private service binding.
+  if (
+    incoming.hostname === 'bugichugi-pos-qa-preview.pages.dev' ||
+    incoming.hostname.endsWith('.bugichugi-pos-qa-preview.pages.dev')
+  ) {
+    headers.set('origin', 'https://migration-cloudflare-only-ba.bugichugi-pos-qa-preview.pages.dev');
+  }
+
   const upstreamRequest = new Request(target, {
     method: request.method,
     headers,
