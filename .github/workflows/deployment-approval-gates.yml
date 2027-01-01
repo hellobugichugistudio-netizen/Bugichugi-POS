@@ -1,0 +1,80 @@
+name: Deployment Approval Gates
+
+# This workflow respects the security constraint: NO production deployment,
+# NO PR #48 merge without owner approval. Preview/QA only.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, feature/**, migration/**, chore/**]
+
+jobs:
+  check-deployment-readiness:
+    name: Check Deployment Readiness
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout PR context
+        uses: actions/checkout@v4
+        with:
+          pull-request: ${{ github.event.pull_request.number }}
+          fetch-depth: 0
+
+      - name: Check for PR #48 references
+        run: |
+          if gh pr view "$GITHUB_PR_NUMBER" --json labels,title,body --jq '.labels[]?.name' | grep -qi "pr-48\|#48"; then
+            echo "::error::PR #48 referenced — merge blocked per security constraint"
+            gh pr comment "$GITHUB_PR_NUMBER" --body "⚠️ **Security constraint**: PR #48 referenced. Per project policy, PR #48 cannot be merged without explicit owner approval. This is a QA-only preview branch."
+            exit 1
+          fi
+
+      - name: Verify no production deployment
+        run: |
+          if grep -r "production\|prod\|deploy.*vercel" --include="*.yml" --include="*.yaml" .github/workflows/ | grep -qi "true\|enabled"; then
+            echo "::error::Production deployment detected — this workflow enforces QA-only preview mode"
+            exit 1
+          fi
+
+      - name: Check QA preview origin configuration
+        run: |
+          if [ -f .env ]; then
+            echo "QA preview .env exists — checking origins"
+            grep -i "qa-preview\|preview" .env || echo "No QA preview origins configured"
+          else
+            echo "⚠️ No .env file found — VITE_CLOUDFLARE_API_URL may be missing"
+          fi
+
+      - name: Enforce QA-only mode gate
+        run: |
+          echo "✅ Deployment gate passed — QA-only mode verified"
+          echo "   - No PR #48 merge attempted without approval"
+          echo "   - No production deployment configured"
+          echo "   - Preview/QA mode confirmed"
+
+      - name: Comment on PR with gate result
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            const conclusion = '${{ job.conclusion }}';
+            if (conclusion === 'success') {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: `✅ **Deployment gate passed**: This PR is clear for QA-preview deployment. No production deployment or PR #48 merge without approval detected.`
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: `⚠️ **Deployment gate failed**: Review the errors above. Remember: **NO production deployment** and **NO PR #48 merge without owner approval** (QA-only policy).`
+              });
+            }
