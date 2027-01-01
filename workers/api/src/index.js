@@ -3,7 +3,7 @@ import { convertRecipeQuantityToIngredientUnit, computeRecipeVersion, roundHalfU
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "strict-origin-when-cross-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()", "Strict-Transport-Security": "max-age=31536000; includeSubDomains", ...headers },
   });
 
 const bytesToBase64Url = (bytes) => {
@@ -173,7 +173,7 @@ const respondSession = (request,env,data,status=200,token=null,expiresAt=null,cl
   if (isAllowedOrigin(request,env)) {
     const maxAge=clearCookie?0:Math.max(0,Math.floor((Date.parse(expiresAt || "")-Date.now())/1000));
     const value=clearCookie?"":String(token || "");
-    headers["set-cookie"]=`__Host-bugichugi_pos_session=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+    headers["set-cookie"]=`__Host-bugichugi_pos_session=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
   }
   return respond(request,env,body,status,headers);
 };
@@ -1542,8 +1542,9 @@ const handleRequest = async (request, env) => {
           if (!member) return respond(request,env,{error:"Staff member not found."},404);
           if (targetId===member.owner_user_id) return respond(request,env,{error:"The primary workspace owner cannot be modified here."},400);
           const roleMap={OWNER:"owner",ADMIN:"admin",MANAGER:"manager",CASHIER:"cashier",KITCHEN_STAFF:"staff"};
+          const existingRole = String(member.role).toLowerCase();
           const requestedRole=body?.role===undefined?String(member.role):roleMap[String(body.role).toUpperCase()];
-          if (!requestedRole || (requestedRole==="owner" && String(actor.role).toLowerCase()!=="owner") || (requestedRole==="admin" && String(actor.role).toLowerCase()!=="owner") || (requestedRole==="manager" && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
+          if (!requestedRole || (existingRole === "owner" && String(actor.role).toLowerCase() !== "owner") || (existingRole === "admin" && String(actor.role).toLowerCase() !== "owner") || (existingRole === "manager" && !["owner","admin"].includes(String(actor.role).toLowerCase())) || (requestedRole==="owner" && String(actor.role).toLowerCase()!=="owner") || (requestedRole==="admin" && String(actor.role).toLowerCase()!=="owner") || (requestedRole==="manager" && !["owner","admin"].includes(String(actor.role).toLowerCase()))) return respond(request,env,{error:"The requested staff role is not permitted."},403);
           const isActive=typeof body?.isActive==="boolean"?body.isActive:Boolean(member.is_active);
           const result=await env.DB.prepare("UPDATE memberships SET role=?,is_active=? WHERE business_id=? AND user_id=? AND user_id<>?")
             .bind(requestedRole,isActive?1:0,actor.business_id,targetId,member.owner_user_id).run();
@@ -2771,6 +2772,9 @@ const handleRequest = async (request, env) => {
         if (path === "/api/records" && request.method === "POST") {
           const body = await readJson(request);
           const type = String(body?.type || "").trim();
+          if (["cashLedger", "cashClosings", "refunds"].includes(type)) {
+            return respond(request, env, { error: "Immutable financial records cannot be created directly. Use the dedicated settlement or refund endpoints." }, 405);
+          }
           const id = String(body?.id || "").trim();
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
           if (!canWriteRecordType(actor.role, type)) return respond(request, env, { error: "Insufficient workspace permissions." }, 403);
@@ -2833,6 +2837,9 @@ const handleRequest = async (request, env) => {
         if ((path === "/api/records" && (request.method === "PUT" || request.method === "PATCH"))) {
           const body = await readJson(request);
           const type = String(body?.type || "").trim();
+          if (["cashLedger", "cashClosings", "refunds"].includes(type)) {
+            return respond(request, env, { error: "Immutable financial records cannot be modified directly." }, 405);
+          }
           const id = String(body?.id || "").trim();
           const expectedVersion = Number(body?.expectedVersion);
           if (!RECORD_TYPES.has(type)) return respond(request, env, { error: "Unsupported record type." }, 400);
@@ -2875,6 +2882,9 @@ const handleRequest = async (request, env) => {
 
         if (path === "/api/records" && request.method === "DELETE") {
           const type = String(url.searchParams.get("type") || "").trim();
+          if (["cashLedger", "cashClosings", "refunds"].includes(type)) {
+            return respond(request, env, { error: "Immutable financial records cannot be deleted." }, 405);
+          }
           const id = String(url.searchParams.get("id") || "").trim();
           const expectedVersion = Number(url.searchParams.get("expectedVersion"));
           if (!RECORD_TYPES.has(type) || !id || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
