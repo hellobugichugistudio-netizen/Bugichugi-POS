@@ -169,7 +169,7 @@ const isAllowedOrigin = (request,env) => {
 const respondSession = (request,env,data,status=200,token=null,expiresAt=null,clearCookie=false) => {
   const body={...data};
   const headers={};
-  if (request.headers.get("Origin")) delete body.token;
+  if (request.headers.get("Origin") && !isAllowedOrigin(request,env)) delete body.token;
   if (isAllowedOrigin(request,env)) {
     const maxAge=clearCookie?0:Math.max(0,Math.floor((Date.parse(expiresAt || "")-Date.now())/1000));
     const value=clearCookie?"":String(token || "");
