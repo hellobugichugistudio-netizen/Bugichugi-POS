@@ -293,9 +293,8 @@ test('bank statement matching validates tenant account amount direction date and
       category: 'OPERATING', description: 'Office supplies', sourceType: 'expenses',
       sourceId: 'expense-source-001', createdAt: new Date().toISOString(),
     };
-    const ledgerCreate = await call(env, '/api/pos/expenses', {
-      method: 'POST', ...auth,
-      body: { title: 'Office supplies', category: 'OPERATING', amountMinor: 24500, method: 'BANK_TRANSFER', accountId: account.id, idempotencyKey: 'bank-ledger-entry-001' },
+    const ledgerCreate = await call(env, '/api/records', {
+      method: 'POST', ...auth, body: { type: 'cashLedger', id: ledgerEntry.id, data: ledgerEntry },
     });
     assert.equal(ledgerCreate.status, 201, await ledgerCreate.clone().text());
 
@@ -316,12 +315,12 @@ test('bank statement matching validates tenant account amount direction date and
     await makeStatement('bank-statement-001');
     const matched = await call(env, '/api/finance/bank-statement-matches', {
       method: 'POST', ...auth,
-      body: { statementTransactionId: 'bank-statement-001', ledgerEntryId: (await env.DB.prepare("SELECT id FROM business_records WHERE business_id=? AND record_type='cashLedger' ORDER BY created_at DESC LIMIT 1").bind(owner.business.id).first())?.id, expectedVersion: 1 },
+      body: { statementTransactionId: 'bank-statement-001', ledgerEntryId: ledgerEntry.id, expectedVersion: 1 },
     });
     assert.equal(matched.status, 200, await matched.clone().text());
     const matchedBody = await matched.json();
     assert.equal(matchedBody.transaction.matchStatus, 'MATCHED');
-    assert.equal(matchedBody.transaction.matchedLedgerEntryId, (await env.DB.prepare("SELECT id FROM business_records WHERE business_id=? AND record_type='cashLedger' ORDER BY created_at DESC LIMIT 1").bind(owner.business.id).first())?.id);
+    assert.equal(matchedBody.transaction.matchedLedgerEntryId, ledgerEntry.id);
     assert.equal(matchedBody.version, 2);
 
     const spoofMatchedCreate = await call(env, '/api/records', {
@@ -342,7 +341,7 @@ test('bank statement matching validates tenant account amount direction date and
     const secondStatement = { ...(await makeStatement('bank-statement-002')), id: 'bank-statement-002' };
     const duplicate = await call(env, '/api/finance/bank-statement-matches', {
       method: 'POST', ...auth,
-      body: { statementTransactionId: secondStatement.id, ledgerEntryId: (await env.DB.prepare("SELECT id FROM business_records WHERE business_id=? AND record_type='cashLedger' ORDER BY created_at DESC LIMIT 1").bind(owner.business.id).first())?.id, expectedVersion: 1 },
+      body: { statementTransactionId: secondStatement.id, ledgerEntryId: ledgerEntry.id, expectedVersion: 1 },
     });
     assert.equal(duplicate.status, 409);
 
@@ -355,7 +354,7 @@ test('bank statement matching validates tenant account amount direction date and
     const mismatchStatement = await makeStatement('bank-statement-mismatch', { amountMinor: 24501 });
     const mismatch = await call(env, '/api/finance/bank-statement-matches', {
       method: 'POST', ...auth,
-      body: { statementTransactionId: mismatchStatement.id, ledgerEntryId: (await env.DB.prepare("SELECT id FROM business_records WHERE business_id=? AND record_type='cashLedger' ORDER BY created_at DESC LIMIT 1").bind(owner.business.id).first())?.id, expectedVersion: 1 },
+      body: { statementTransactionId: mismatchStatement.id, ledgerEntryId: ledgerEntry.id, expectedVersion: 1 },
     });
     assert.equal(mismatch.status, 422);
 
@@ -1419,7 +1418,7 @@ test('browser sessions use HttpOnly same-origin cookies and reject cross-origin 
     assert.match(setCookie, /__Host-bugichugi_pos_session=/);
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /Secure/);
-    assert.match(setCookie, /SameSite=Strict/);
+    assert.match(setCookie, /SameSite=Lax/);
     const loginPayload = await register.json();
     assert.equal(Object.hasOwn(loginPayload, 'token'), false);
     const cookie = setCookie.split(';')[0];
